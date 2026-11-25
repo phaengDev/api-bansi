@@ -94,8 +94,8 @@ const compute = async (month: string, t: Transaction) => {
      FROM tbl_journal_line l
      JOIN tbl_journal_entry e ON e._uuid = l.entry_id
      JOIN tbl_chart_account a ON a._uuid = l.account_id
-     WHERE l.treasury_account_id IS NULL AND l.currency_id IS NOT NULL AND e.entry_date <= :end
-       AND l.account_id IN (SELECT DISTINCT loan_account_id FROM tbl_loan WHERE currency_id IS NOT NULL)
+     WHERE l.treasury_account_id IS NULL AND l.currency_id IS NOT NULL AND e.entry_date <= :end AND ${companySql("e")}
+       AND l.account_id IN (SELECT DISTINCT loan_account_id FROM tbl_loan WHERE currency_id IS NOT NULL AND ${companySql()})
      GROUP BY l.account_id, l.currency_id, a.account_code, a.name_la`,
     { type: QueryTypes.SELECT, replacements: { end }, transaction: t }
   ).catch(() => [] as any[]);

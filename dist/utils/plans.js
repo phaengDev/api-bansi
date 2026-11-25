@@ -35,6 +35,10 @@ exports.MODULES = [
         menus: ["/account/fixed-assets", "/account/closing"],
         api: ["/fixed-asset", "/period-close", "/fx-reval", "/bank-rec"],
     },
+    {
+        code: "loans", name_la: "ເງິນກູ້", name_en: "Loans", requires: ["accounting"],
+        menus: ["/account/loans"], api: ["/loan"],
+    },
     { code: "hr", name_la: "ພະນັກງານ", name_en: "Employees", requires: [], menus: ["/hr/employees"], api: [] },
     {
         code: "attendance", name_la: "ເຂົ້າ-ອອກວຽກ ແລະ ລາພັກ", name_en: "Attendance & leave", requires: ["hr"],
@@ -159,8 +163,8 @@ const DRAFT_PACKAGES = [
     },
     {
         code: "STANDARD", name_la: "ທຸລະກິດ", name_en: "Business", sort: 2, max_users: 10, max_employees: 50,
-        description: "ເລີ່ມຕົ້ນ + ງົບປະມານ, ພະນັກງານ, ເຂົ້າ-ອອກວຽກ / ລາພັກ ຜ່ານ app ແລະ ເງິນເດືອນ (ລົງບັນຊີເອງ)",
-        modules: ["accounting", "arap", "budget", "hr", "attendance", "payroll"],
+        description: "ເລີ່ມຕົ້ນ + ງົບປະມານ, ເງິນກູ້, ພະນັກງານ, ເຂົ້າ-ອອກວຽກ / ລາພັກ ຜ່ານ app ແລະ ເງິນເດືອນ (ລົງບັນຊີເອງ)",
+        modules: ["accounting", "arap", "budget", "loans", "hr", "attendance", "payroll"],
     },
     {
         code: "PRO", name_la: "ຄົບຊຸດ", name_en: "Complete", sort: 3, max_users: 30, max_employees: 200,

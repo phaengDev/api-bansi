@@ -1,6 +1,7 @@
 import { DataTypes, Model } from "sequelize";
 import sequelize from "../config/database";
 import { autoSync } from "../utils/autoSync";
+import { companyScoped } from "../utils/tenant";
 
 /**
  * ເງິນກູ້ (controllers/bansi/loanController):
@@ -168,6 +169,10 @@ LoanAccrual.init(
   { sequelize, modelName: "LoanAccrual", tableName: "tbl_loan_accrual", timestamps: false }
 );
 
+companyScoped(Loan);
+companyScoped(LoanInstallment);
+companyScoped(LoanPayment);
+companyScoped(LoanAccrual);
 autoSync(Loan);
 autoSync(LoanInstallment);
 autoSync(LoanPayment);

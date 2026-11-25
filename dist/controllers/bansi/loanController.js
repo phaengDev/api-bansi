@@ -51,6 +51,7 @@ const glPosting_1 = require("./glPosting");
 const accountMovement_1 = require("./accountMovement");
 const bansiHelpers_1 = require("./bansiHelpers");
 const journalHelpers_1 = require("./journalHelpers");
+const tenant_1 = require("../../utils/tenant");
 const loanSchedule_1 = require("../../utils/loanSchedule");
 /**
  * ເງິນກູ້ຢືມ (direction 1) / ເງິນໃຫ້ກູ້ (direction 2): ສັນຍາ + ຕາຕະລາງຜ່ອນ, ການຈ່າຍ/ຮັບຄືນ ແລະ ດອກເບ້ຍຄ້າງທ້າຍເດືອນ. ລົງບັນຊີ:
@@ -782,6 +783,7 @@ const getAccrualRuns = async (_req, res) => {
        FROM tbl_loan_accrual a
        LEFT JOIN tbl_journal_entry e ON e._uuid = a.entry_id
        LEFT JOIN tbl_journal_entry r ON r._uuid = a.reversal_id
+       WHERE ${(0, tenant_1.companySql)("a")}
        GROUP BY a.period ORDER BY a.period DESC`, { type: sequelize_1.QueryTypes.SELECT });
         res.status(200).json({ data: rows.map((r) => ({ ...r, total: (0, glCore_1.round2)(Number(r.total)), loans: Number(r.loans) })) });
     }

@@ -15,6 +15,7 @@ import { treasurySide } from "./glPosting";
 import { MOVE_IN, MOVE_OUT, moveBalance } from "./accountMovement";
 import { actorOf, sendError, toDateOnly } from "./bansiHelpers";
 import { todayLao } from "./journalHelpers";
+import { companySql } from "../../utils/tenant";
 import {
   METHODS, allocatePaid, buildSchedule, decimalsOf, earnedInterest, roundTo, termsError, withPeriodStart,
   type ScheduleTerms, type StoredInstallment,
@@ -745,6 +746,7 @@ export const getAccrualRuns = async (_req: Request, res: Response) => {
        FROM tbl_loan_accrual a
        LEFT JOIN tbl_journal_entry e ON e._uuid = a.entry_id
        LEFT JOIN tbl_journal_entry r ON r._uuid = a.reversal_id
+       WHERE ${companySql("a")}
        GROUP BY a.period ORDER BY a.period DESC`,
       { type: QueryTypes.SELECT }
     );

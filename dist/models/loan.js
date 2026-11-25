@@ -7,6 +7,7 @@ exports.LoanAccrual = exports.LoanPayment = exports.LoanInstallment = void 0;
 const sequelize_1 = require("sequelize");
 const database_1 = __importDefault(require("../config/database"));
 const autoSync_1 = require("../utils/autoSync");
+const tenant_1 = require("../utils/tenant");
 /**
  * ເງິນກູ້ (controllers/bansi/loanController):
  * - direction 1 = ເງິນກູ້ຢືມ (ບໍລິສັດເປັນໜີ້ — ໜີ້ສິນ, ດອກເບ້ຍຈ່າຍ), 2 = ເງິນໃຫ້ກູ້ (ບໍລິສັດເປັນເຈົ້າໜີ້ — ຊັບສິນ, ດອກເບ້ຍຮັບ)
@@ -101,6 +102,10 @@ LoanAccrual.init({
     entry_id: sequelize_1.DataTypes.INTEGER,
     reversal_id: sequelize_1.DataTypes.INTEGER,
 }, { sequelize: database_1.default, modelName: "LoanAccrual", tableName: "tbl_loan_accrual", timestamps: false });
+(0, tenant_1.companyScoped)(Loan);
+(0, tenant_1.companyScoped)(LoanInstallment);
+(0, tenant_1.companyScoped)(LoanPayment);
+(0, tenant_1.companyScoped)(LoanAccrual);
 (0, autoSync_1.autoSync)(Loan);
 (0, autoSync_1.autoSync)(LoanInstallment);
 (0, autoSync_1.autoSync)(LoanPayment);
