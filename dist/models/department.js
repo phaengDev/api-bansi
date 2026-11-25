@@ -6,6 +6,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 const sequelize_1 = require("sequelize");
 const database_1 = __importDefault(require("../config/database"));
 const autoSync_1 = require("../utils/autoSync");
+const tenant_1 = require("../utils/tenant");
 /** ພະແນກ — executive = 1: ຂັ້ນບໍລິຫານ (ຄະນະບໍລິຫານ) ຄຸມທຸກພະແນກ — ຢູ່ເທິງສຸດຂອງໂຄງຮ່າງ, ບໍ່ນັບເປັນພະແນກ.
  * ລະຫັດບໍ່ຊ້ຳ (UNIQUE depart_code). ຕຳແໜ່ງເປັນລາຍຊື່ກາງ (tbl_position) ບໍ່ຂຶ້ນກັບພະແນກ. status 1 ໃຊ້ງານ, 0 ປິດ */
 class Department extends sequelize_1.Model {
@@ -54,5 +55,6 @@ Department.init({
     tableName: "tbl_department",
     timestamps: true
 });
+(0, tenant_1.companyScoped)(Department);
 (0, autoSync_1.autoSync)(Department);
 exports.default = Department;

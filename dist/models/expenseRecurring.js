@@ -6,6 +6,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 const sequelize_1 = require("sequelize");
 const database_1 = __importDefault(require("../config/database"));
 const autoSync_1 = require("../utils/autoSync");
+const tenant_1 = require("../utils/tenant");
 /**
  * ລາຍຈ່າຍປະຈຳເດືອນ (ຄ່າເຊົ່າ, ຄ່າໄຟ, ອິນເຕີເນັດ…) — ແມ່ແບບທີ່ສ້າງຈາກລາຍຈ່າຍທີ່ເຄີຍບັນທຶກ: ປະເພດ, ບັນຊີທີ່ຈ່າຍ, ຜູ້ຮັບ,
  * ລາຍການ (items JSON [{ name, qty, unit, price }]) ແລະ ວັນທີທີ່ຄົບກຳນົດແຕ່ລະເດືອນ. ບໍ່ບັນທຶກເງິນອອກເອງ —
@@ -31,5 +32,6 @@ ExpenseRecurring.init({
     createdAt: { type: sequelize_1.DataTypes.DATE, allowNull: false, defaultValue: sequelize_1.DataTypes.NOW },
     updatedAt: { type: sequelize_1.DataTypes.DATE, allowNull: false, defaultValue: sequelize_1.DataTypes.NOW },
 }, { sequelize: database_1.default, modelName: "ExpenseRecurring", tableName: "tbl_expense_recurring", timestamps: false });
+(0, tenant_1.companyScoped)(ExpenseRecurring);
 (0, autoSync_1.autoSync)(ExpenseRecurring);
 exports.default = ExpenseRecurring;

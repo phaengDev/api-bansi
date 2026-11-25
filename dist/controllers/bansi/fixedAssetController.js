@@ -45,6 +45,7 @@ const chartAccount_1 = __importDefault(require("../../models/chartAccount"));
 const journalEntry_1 = __importDefault(require("../../models/journalEntry"));
 const glCore_1 = require("./glCore");
 const bansiHelpers_1 = require("./bansiHelpers");
+const tenant_1 = require("../../utils/tenant");
 /**
  * ຊັບສົມບັດຄົງທີ່ (IFRS for SMEs ພາກ 17, ກົດໝາຍບັນຊີ ມາດຕາ 23 ຂໍ້ 3): ທະບຽນ, ຄ່າຫຼຸ້ຍຫ້ຽນແບບເສັ້ນຊື່ລາຍເດືອນ,
  * ການຈຳໜ່າຍ ແລະ ຕາຕະລາງຊັບສົມບັດ. ລົງບັນຊີ:
@@ -74,7 +75,7 @@ const parseMonth = (value) => {
 /** ຄ່າຫຼຸ້ຍຫ້ຽນສະສົມທີ່ລົງແລ້ວ ຕໍ່ຊັບສົມບັດ (ກ່ອນເດືອນ before ຖ້າສົ່ງ) */
 const postedTotals = async (before, t) => {
     const rows = await database_1.default.query(`SELECT asset_id, SUM(amount) AS total, MAX(period) AS last FROM tbl_fixed_asset_depreciation
-     ${before ? "WHERE period < :before" : ""} GROUP BY asset_id`, { type: sequelize_1.QueryTypes.SELECT, replacements: { before }, transaction: t });
+     WHERE ${(0, tenant_1.companySql)()} ${before ? "AND period < :before" : ""} GROUP BY asset_id`, { type: sequelize_1.QueryTypes.SELECT, replacements: { before }, transaction: t });
     return new Map(rows.map((r) => [Number(r.asset_id), { total: (0, glCore_1.round2)(Number(r.total)), last: r.last }]));
 };
 const depreciable = (a) => (0, glCore_1.round2)(Number(a.cost) - Number(a.salvage_value));
@@ -394,6 +395,7 @@ const getDepreciationRuns = async (_req, res) => {
     try {
         const rows = await database_1.default.query(`SELECT d.period, SUM(d.amount) AS total, COUNT(*) AS assets, MAX(e.entry_number) AS entry_number
        FROM tbl_fixed_asset_depreciation d LEFT JOIN tbl_journal_entry e ON e._uuid = d.entry_id
+       WHERE ${(0, tenant_1.companySql)("d")}
        GROUP BY d.period ORDER BY d.period DESC`, { type: sequelize_1.QueryTypes.SELECT });
         res.status(200).json({ data: rows.map((r) => ({ ...r, total: (0, glCore_1.round2)(Number(r.total)), assets: Number(r.assets) })) });
     }
@@ -481,7 +483,7 @@ const getAssetSchedule = async (req, res) => {
             database_1.default.query(`SELECT asset_id,
            SUM(CASE WHEN period < :startMonth THEN amount ELSE 0 END) AS \`before\`,
            SUM(CASE WHEN period >= :startMonth AND period <= :endMonth THEN amount ELSE 0 END) AS within
-         FROM tbl_fixed_asset_depreciation GROUP BY asset_id`, { type: sequelize_1.QueryTypes.SELECT, replacements: { startMonth: monthOf(start), endMonth: monthOf(end) } }),
+         FROM tbl_fixed_asset_depreciation WHERE ${(0, tenant_1.companySql)()} GROUP BY asset_id`, { type: sequelize_1.QueryTypes.SELECT, replacements: { startMonth: monthOf(start), endMonth: monthOf(end) } }),
         ]);
         const data = assets
             .filter((a) => !(Number(a.status) === DISPOSED && a.disposal_date && a.disposal_date < start))

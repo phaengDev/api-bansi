@@ -14,6 +14,7 @@ const push_1 = require("../../utils/push");
 const bansiHelpers_1 = require("../bansi/bansiHelpers");
 const attendanceController_1 = require("./attendanceController");
 const workCalendar_1 = require("./workCalendar");
+const tenantSchema_1 = require("../../utils/tenantSchema");
 /**
  * ແຈ້ງເຕືອນ (ກະດິ່ງຢູ່ຫົວໜ້າຫຼັກຂອງ app ມືຖື):
  * - GET /notification/me — ແຈ້ງເຕືອນຂອງຕົນເອງ (ໃໝ່ສຸດກ່ອນ) + unread
@@ -138,7 +139,8 @@ const notifyTodaysBirthdays = async () => {
  * = ແຈ້ງຂອງມື້ນີ້ທັນທີ (ref ກັນຊ້ຳ ເປີດຄືນຫຼາຍເທື່ອກໍ່ບໍ່ສົ່ງຊ້ຳ)
  */
 const scheduleBirthdayNotifications = () => {
-    const run = () => notifyTodaysBirthdays().catch((error) => console.error("❌ birthday notifications:", error));
+    // ທີລະບໍລິສັດ — ພະນັກງານ ແລະ ການແຈ້ງເຕືອນຂອງແຕ່ລະບໍລິສັດແຍກກັນ
+    const run = () => (0, tenantSchema_1.forEachCompany)(notifyTodaysBirthdays, "birthday notifications").catch((error) => console.error("❌ birthday notifications:", error));
     const next = () => {
         const now = (0, workCalendar_1.nowLao)();
         const at = now.clone().startOf("day").hour(BIRTHDAY_HOUR);

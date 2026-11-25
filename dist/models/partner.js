@@ -6,6 +6,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 const sequelize_1 = require("sequelize");
 const database_1 = __importDefault(require("../config/database"));
 const autoSync_1 = require("../utils/autoSync");
+const tenant_1 = require("../utils/tenant");
 /**
  * ຄູ່ຄ້າ (tbl_partner) — partner_type 1 ລູກຄ້າ (ລູກໜີ້), 2 ຜູ້ສະໜອງ (ເຈົ້າໜີ້), 3 ທັງສອງ.
  * ຕາຕະລາງສ້າງດ້ວຍ autoSync (index ໃສ່ໃຫ້ຕອນເປີດ server — controllers/bansi/glSeed.ts)
@@ -18,10 +19,10 @@ Partner.init({
         primaryKey: true,
         autoIncrement: true
     },
+    // ຫ້າມຊ້ຳພາຍໃນບໍລິສັດ — unique (company_id, partner_code) ສ້າງໃນ utils/tenantSchema
     partner_code: {
         type: sequelize_1.DataTypes.STRING(30),
-        allowNull: false,
-        unique: true
+        allowNull: false
     },
     name: {
         type: sequelize_1.DataTypes.STRING(200),
@@ -90,5 +91,6 @@ Partner.init({
     tableName: "tbl_partner",
     timestamps: true
 });
+(0, tenant_1.companyScoped)(Partner);
 (0, autoSync_1.autoSync)(Partner);
 exports.default = Partner;

@@ -8,6 +8,7 @@ const sequelize_1 = require("sequelize");
 const database_1 = __importDefault(require("../config/database"));
 const autoSync_1 = require("../utils/autoSync");
 const treasuryAcount_1 = __importDefault(require("./treasuryAcount"));
+const tenant_1 = require("../utils/tenant");
 const money = () => ({ type: sequelize_1.DataTypes.DECIMAL(18, 2), allowNull: false, defaultValue: 0 });
 const stamps = () => ({
     createdAt: { type: sequelize_1.DataTypes.DATE, defaultValue: sequelize_1.DataTypes.NOW },
@@ -124,7 +125,10 @@ TaxPayment.init({
     created_by: sequelize_1.DataTypes.INTEGER,
     ...stamps(),
 }, { sequelize: database_1.default, modelName: "TaxPayment", tableName: "tbl_tax_payment", timestamps: true });
+(0, tenant_1.companyScoped)(ProfitTax);
 (0, autoSync_1.autoSync)(ProfitTax);
+(0, tenant_1.companyScoped)(WithholdingTax);
 (0, autoSync_1.autoSync)(WithholdingTax);
+(0, tenant_1.companyScoped)(TaxPayment);
 (0, autoSync_1.autoSync)(TaxPayment);
 TaxPayment.belongsTo(treasuryAcount_1.default, { foreignKey: "treasury_account_id", as: "account", constraints: false });

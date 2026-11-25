@@ -3,6 +3,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 const express_1 = require("express");
 const uploadFile_1 = require("../utils/uploadFile");
 const auth_1 = require("../middleware/auth");
+const platformController_1 = require("../controllers/platformController");
 const permission_1 = require("../middleware/permission");
 const salaryAccess_1 = require("../middleware/salaryAccess");
 const auditRoutes_1 = require("../middleware/auditRoutes");
@@ -94,6 +95,10 @@ router.get("/leave/file/open/:token", leaveController_1.openLeaveFile);
 router.get("/user/type", userController_1.getTypeUser);
 router.get("/currency", currencyController_1.getcurrency);
 router.use(auth_1.verifyToken);
+// ຈັດການບໍລິສັດ (ເຈົ້າຂອງລະບົບ — PLATFORM_ADMIN_PHONES)
+router.get("/platform/company", platformController_1.requirePlatformAdmin, platformController_1.listCompanies);
+router.post("/platform/company", platformController_1.requirePlatformAdmin, platformController_1.createCompany);
+router.put("/platform/company/:id/status", platformController_1.requirePlatformAdmin, platformController_1.setCompanyStatus);
 // ເວັບ bansi ກວດ token ທຸກເທື່ອທີ່ເປີດເວັບ (ກ່ອນ /user/:id)
 router.get("/user/session", auth_1.checkSession);
 router.put("/app/password", appAuthController_1.changeAppPassword);

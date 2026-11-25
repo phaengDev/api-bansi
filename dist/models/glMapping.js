@@ -6,6 +6,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 const sequelize_1 = require("sequelize");
 const database_1 = __importDefault(require("../config/database"));
 const autoSync_1 = require("../utils/autoSync");
+const tenant_1 = require("../utils/tenant");
 /**
  * ການຜູກບັນຊີ (tbl_gl_mapping) — ROLE (source_key = ຊື່ບົດບາດ ເຊັ່ນ VAT_OUTPUT),
  * FINANCE_CATEGORY / TREASURY_ACCOUNT (source_key = _uuid) → ບັນຊີໃນຜັງ (account_id).
@@ -47,5 +48,6 @@ GlMapping.init({
     tableName: "tbl_gl_mapping",
     timestamps: true,
 });
+(0, tenant_1.companyScoped)(GlMapping);
 (0, autoSync_1.autoSync)(GlMapping);
 exports.default = GlMapping;

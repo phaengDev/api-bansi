@@ -6,6 +6,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 const sequelize_1 = require("sequelize");
 const database_1 = __importDefault(require("../config/database"));
 const autoSync_1 = require("../utils/autoSync");
+const tenant_1 = require("../utils/tenant");
 /**
  * ວຽກທີ່ມອບໝາຍ — HR / ຫົວໜ້າ ສ້າງໃນເວັບ, ຫຼື ຫົວໜ້າມອບໝາຍໃຫ້ລູກທີມເອງໃນ app (assigned_by_employee_id);
  * ພະນັກງານທີ່ຮັບຜິດຊອບເຫັນ ແລະ ອັບເດດໃນ app.
@@ -65,5 +66,6 @@ Task.init({
     tableName: "tbl_task",
     timestamps: true
 });
+(0, tenant_1.companyScoped)(Task);
 (0, autoSync_1.autoSync)(Task);
 exports.default = Task;

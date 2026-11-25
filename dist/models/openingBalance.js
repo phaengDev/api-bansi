@@ -6,6 +6,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 const sequelize_1 = require("sequelize");
 const database_1 = __importDefault(require("../config/database"));
 const autoSync_1 = require("../utils/autoSync");
+const tenant_1 = require("../utils/tenant");
 const fiscalYear_1 = __importDefault(require("./fiscalYear"));
 const treasuryAcount_1 = __importDefault(require("./treasuryAcount"));
 /** ຍອດຍົກມາຕົ້ນປີການເງິນ ຂອງແຕ່ລະບັນຊີເງິນຄັງ — ໜຶ່ງບັນຊີມີໄດ້ແຖວດຽວຕໍ່ປີ (UNIQUE fiscal_id + account_id) */
@@ -55,5 +56,6 @@ OpeningBalance.belongsTo(fiscalYear_1.default, {
 OpeningBalance.belongsTo(treasuryAcount_1.default, {
     foreignKey: "account_id", as: "account"
 });
+(0, tenant_1.companyScoped)(OpeningBalance);
 (0, autoSync_1.autoSync)(OpeningBalance);
 exports.default = OpeningBalance;

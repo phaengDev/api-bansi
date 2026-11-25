@@ -6,6 +6,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 const sequelize_1 = require("sequelize");
 const database_1 = __importDefault(require("../config/database"));
 const autoSync_1 = require("../utils/autoSync");
+const tenant_1 = require("../utils/tenant");
 const typeIncomeModel_1 = __importDefault(require("./typeIncomeModel"));
 /**
  * ລາຍການຍ່ອຍຂອງປະເພດລາຍຮັບ / ລາຍຈ່າຍ (ເຊັ່ນ ປະເພດ "ບໍລິຫານຫ້ອງການ" → ຄ່ານ້ຳ, ຄ່າໄຟຟ້າ, ຄ່າຂີ້ເຫຍື້ອ).
@@ -25,5 +26,6 @@ FinanceSubCategory.init({
 }, { sequelize: database_1.default, modelName: "FinanceSubCategory", tableName: "tbl_finance_subcategory", timestamps: true });
 typeIncomeModel_1.default.hasMany(FinanceSubCategory, { foreignKey: "category_id", as: "subs", constraints: false });
 FinanceSubCategory.belongsTo(typeIncomeModel_1.default, { foreignKey: "category_id", as: "category", constraints: false });
+(0, tenant_1.companyScoped)(FinanceSubCategory);
 (0, autoSync_1.autoSync)(FinanceSubCategory);
 exports.default = FinanceSubCategory;

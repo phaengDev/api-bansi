@@ -18,6 +18,7 @@ const bansiHelpers_1 = require("./bansiHelpers");
 const journalHelpers_1 = require("./journalHelpers");
 const glCore_1 = require("./glCore");
 const glPosting_1 = require("./glPosting");
+const tenant_1 = require("../../utils/tenant");
 /**
  * ຜັງບັນຊີ (tbl_chart_account) + ການຜູກບັນຊີ (tbl_gl_mapping) + ສະຖານະ/ລົງບັນຊີຍ້ອນຫຼັງ.
  * ກຸ່ມ = ຕົວເລກທຳອິດຂອງລະຫັດ (1 ຊັບສິນ … 5 ລາຍຈ່າຍ); ບັນຊີແມ່ຕ້ອງເປັນບັນຊີຫົວໃນກຸ່ມດຽວກັນ
@@ -38,7 +39,7 @@ const fail = (res, error, fallback) => {
 const usageByAccount = async () => {
     const rows = await chartAccount_1.default.sequelize.query(
     // LINES ເປັນຄຳສະຫງວນຂອງ MySQL — ໃຊ້ line_count
-    "SELECT account_id, SUM(debit) AS debit, SUM(credit) AS credit, COUNT(*) AS line_count FROM tbl_journal_line GROUP BY account_id", { type: sequelize_1.QueryTypes.SELECT });
+    `SELECT account_id, SUM(debit) AS debit, SUM(credit) AS credit, COUNT(*) AS line_count FROM tbl_journal_line WHERE ${(0, tenant_1.companySql)()} GROUP BY account_id`, { type: sequelize_1.QueryTypes.SELECT });
     return new Map(rows.map((r) => [Number(r.account_id), r]));
 };
 /** GET /chart-account/fetch — ທຸກບັນຊີ ລຽງຕາມລະຫັດ + ຍອດ (debit, credit, lines) + ບົດບາດທີ່ຜູກ */
@@ -334,13 +335,13 @@ const getGlStatus = async (_req, res) => {
             return;
         }
         const [row] = await chartAccount_1.default.sequelize.query(`SELECT
-        (SELECT COUNT(*) FROM tbl_incomes i WHERE i.status = 1 AND NOT EXISTS
+        (SELECT COUNT(*) FROM tbl_incomes i WHERE ${(0, tenant_1.companySql)("i")} AND i.status = 1 AND NOT EXISTS
           (SELECT 1 FROM tbl_journal_entry e WHERE e.source_type = 'INCOME' AND e.source_id = i._uuid)) AS incomes,
-        (SELECT COUNT(*) FROM tbl_expenses x WHERE x.status = 1 AND x.payroll_id IS NULL AND NOT EXISTS
+        (SELECT COUNT(*) FROM tbl_expenses x WHERE ${(0, tenant_1.companySql)("x")} AND x.status = 1 AND x.payroll_id IS NULL AND NOT EXISTS
           (SELECT 1 FROM tbl_journal_entry e WHERE e.source_type = 'EXPENSE' AND e.source_id = x._uuid)) AS expenses,
-        (SELECT COUNT(*) FROM tbl_transfer_money m WHERE m.status = 1 AND NOT EXISTS
+        (SELECT COUNT(*) FROM tbl_transfer_money m WHERE ${(0, tenant_1.companySql)("m")} AND m.status = 1 AND NOT EXISTS
           (SELECT 1 FROM tbl_journal_entry e WHERE e.source_type = 'TRANSFER' AND e.source_id = m._uuid)) AS transfers,
-        (SELECT COUNT(*) FROM tbl_journal_entry) AS entries`, { type: sequelize_1.QueryTypes.SELECT });
+        (SELECT COUNT(*) FROM tbl_journal_entry e WHERE ${(0, tenant_1.companySql)("e")}) AS entries`, { type: sequelize_1.QueryTypes.SELECT });
         res.status(200).json({
             ready: true,
             unposted: { incomes: Number(row.incomes), expenses: Number(row.expenses), transfers: Number(row.transfers) },

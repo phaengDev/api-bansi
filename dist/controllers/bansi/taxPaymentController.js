@@ -18,6 +18,7 @@ const accountMovement_1 = require("./accountMovement");
 const accountSettingController_1 = require("./accountSettingController");
 const bansiHelpers_1 = require("./bansiHelpers");
 const journalHelpers_1 = require("./journalHelpers");
+const tenant_1 = require("../../utils/tenant");
 /**
  * ນຳສົ່ງອາກອນໃຫ້ລັດ (ສະເພາະບັນຊີແບບຄົບຕາມມາດຕະຖານ) — ຍອດຄ້າງຈ່າຍຄິດຈາກສະໝຸດບັນຊີ ຮອດວັນທີສິ້ນງວດ:
  * - ອາກອນມູນຄ່າເພີ່ມ: ຂາອອກ (ມີ − ໜີ້ ຂອງ VAT_OUTPUT) − ຂາເຂົ້າ (ໜີ້ − ມີ ຂອງ VAT_INPUT). ຈ່າຍ = ໜີ້ ຂາອອກ (ຂາເຂົ້າ + ຍອດຈ່າຍ)
@@ -59,7 +60,7 @@ const roleOrNull = async (role, t) => {
 /** ຍອດ (ມີ − ໜີ້) ຂອງບັນຊີ ຮອດວັນທີ — ລາຍການທີ່ກັບແລ້ວ ຫັກກັນເອງໃນຍອດ */
 const creditBalance = async (accountId, end, t) => {
     const [row] = await database_1.default.query(`SELECT SUM(l.credit - l.debit) AS total FROM tbl_journal_line l JOIN tbl_journal_entry e ON e._uuid = l.entry_id
-     WHERE l.account_id = :accountId AND e.entry_date <= :end`, { type: sequelize_1.QueryTypes.SELECT, replacements: { accountId, end }, transaction: t });
+     WHERE l.account_id = :accountId AND e.entry_date <= :end AND ${(0, tenant_1.companySql)("e")}`, { type: sequelize_1.QueryTypes.SELECT, replacements: { accountId, end }, transaction: t });
     return (0, glCore_1.round2)(Number(row?.total) || 0);
 };
 /**
@@ -68,7 +69,7 @@ const creditBalance = async (accountId, end, t) => {
  */
 const paidLater = async (kind, end, t) => {
     const [row] = await database_1.default.query(`SELECT SUM(amount) AS amount, SUM(vat_output) AS vat_output, SUM(vat_input) AS vat_input FROM tbl_tax_payment
-     WHERE status = :active AND tax_kind = :kind AND period_end <= :end AND pay_date > :end`, { type: sequelize_1.QueryTypes.SELECT, replacements: { active: ACTIVE, kind, end }, transaction: t });
+     WHERE status = :active AND tax_kind = :kind AND period_end <= :end AND pay_date > :end AND ${(0, tenant_1.companySql)()}`, { type: sequelize_1.QueryTypes.SELECT, replacements: { active: ACTIVE, kind, end }, transaction: t });
     return { amount: (0, glCore_1.round2)(Number(row?.amount) || 0), output: (0, glCore_1.round2)(Number(row?.vat_output) || 0), input: (0, glCore_1.round2)(Number(row?.vat_input) || 0) };
 };
 /** ຍອດຄ້າງຈ່າຍຂອງປະເພດອາກອນ ສຳລັບງວດທີ່ສິ້ນສຸດວັນທີ end */

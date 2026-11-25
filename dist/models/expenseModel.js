@@ -6,6 +6,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 const sequelize_1 = require("sequelize");
 const database_1 = __importDefault(require("../config/database"));
 const autoSync_1 = require("../utils/autoSync");
+const tenant_1 = require("../utils/tenant");
 const treasuryAcount_1 = __importDefault(require("./treasuryAcount"));
 const expenseItemModel_1 = __importDefault(require("./expenseItemModel"));
 const userModel_1 = __importDefault(require("./userModel"));
@@ -93,5 +94,6 @@ Expenses.belongsTo(userModel_1.default, { foreignKey: "createdbyid", as: "user" 
 Expenses.belongsTo(bankModel_1.default, { foreignKey: "payee_bank_id", as: "payeeBank" });
 Expenses.belongsTo(partner_1.default, { foreignKey: "partner_id", as: "partner", constraints: false });
 Expenses.hasMany(expenseItemModel_1.default, { foreignKey: "expense_id", as: "items" });
+(0, tenant_1.companyScoped)(Expenses);
 (0, autoSync_1.autoSync)(Expenses);
 exports.default = Expenses;

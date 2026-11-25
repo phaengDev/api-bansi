@@ -6,6 +6,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 const sequelize_1 = require("sequelize");
 const database_1 = __importDefault(require("../config/database"));
 const autoSync_1 = require("../utils/autoSync");
+const tenant_1 = require("../utils/tenant");
 const treasuryAcount_1 = __importDefault(require("./treasuryAcount"));
 const userModel_1 = __importDefault(require("./userModel"));
 /**
@@ -83,5 +84,6 @@ AccountMovement.init({
 AccountMovement.belongsTo(treasuryAcount_1.default, { foreignKey: "account_id", as: "account" });
 AccountMovement.belongsTo(treasuryAcount_1.default, { foreignKey: "counterpart_account_id", as: "counterpart" });
 AccountMovement.belongsTo(userModel_1.default, { foreignKey: "created_by", as: "user" });
+(0, tenant_1.companyScoped)(AccountMovement);
 (0, autoSync_1.autoSync)(AccountMovement);
 exports.default = AccountMovement;

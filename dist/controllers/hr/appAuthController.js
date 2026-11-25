@@ -52,7 +52,12 @@ const appLogin = async (req, res) => {
             res.status(401).json({ message: "ເບີໂທ ຫຼື ລະຫັດຜ່ານບໍ່ຖືກຕ້ອງ" });
             return;
         }
-        const token = jsonwebtoken_1.default.sign({ sub: String(employee._uuid), typ: auth_1.EMPLOYEE_TOKEN }, jwtConfig_1.adminJwtConfig.secret, {
+        const companyId = await (0, auth_1.companyOfAccount)(employee.company_id);
+        if (!companyId) {
+            res.status(403).json({ message: "ບໍລິສັດຂອງທ່ານຖືກລະງັບການໃຊ້ງານ" });
+            return;
+        }
+        const token = jsonwebtoken_1.default.sign({ sub: String(employee._uuid), typ: auth_1.EMPLOYEE_TOKEN, cid: companyId }, jwtConfig_1.adminJwtConfig.secret, {
             algorithm: "HS256",
             expiresIn: APP_TOKEN_TTL,
             issuer: jwtConfig_1.adminJwtConfig.issuer,

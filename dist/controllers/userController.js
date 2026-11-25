@@ -14,6 +14,7 @@ const utils_1 = require("../utils");
 const bansiHelpers_1 = require("./bansi/bansiHelpers");
 const permission_1 = require("../middleware/permission");
 const hrHelpers_1 = require("./hr/hrHelpers");
+const tenant_1 = require("../utils/tenant");
 const menuController_1 = require("./menuController");
 /**
  * ບັນຊີຜູ້ໃຊ້ (tbl_users) — ເບີໂທ = ຊື່ເຂົ້າລະບົບ (ບໍ່ຊ້ຳ), ລະຫັດຜ່ານເກັບເປັນ bcrypt hash ແລະ ບໍ່ສົ່ງອອກຈາກ API.
@@ -69,9 +70,10 @@ const parseInput = async (body, exceptId) => {
         const phones = String(body.phones ?? "").replace(/[\s-]/g, "");
         if (!PHONE.test(phones))
             return { error: "ເບີໂທບໍ່ຖືກຕ້ອງ (ຕົວເລກ 6–20 ຕົວ)" };
-        const taken = await userModel_1.default.count({
+        // ເບີໂທ = ຊື່ເຂົ້າລະບົບ — ຫ້າມຊ້ຳທົ່ວລະບົບ (ທຸກບໍລິສັດ)
+        const taken = await (0, tenant_1.runAsSystem)(() => userModel_1.default.count({
             where: { phones, ...(exceptId ? { user_uuid: { [sequelize_1.Op.ne]: exceptId } } : {}) },
-        });
+        }));
         if (taken)
             return { error: `ເບີ ${phones} ມີບັນຊີແລ້ວ` };
         input.phones = phones;

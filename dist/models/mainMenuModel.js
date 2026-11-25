@@ -7,6 +7,7 @@ exports.MainMenu = void 0;
 const sequelize_1 = require("sequelize");
 const database_1 = __importDefault(require("../config/database"));
 const autoSync_1 = require("../utils/autoSync");
+const tenant_1 = require("../utils/tenant");
 // ✅ Define model
 class MainMenu extends sequelize_1.Model {
 }
@@ -73,5 +74,6 @@ MainMenu.init({
 });
 // ✅ Export model
 // ສ້າງ/ປັບຕາຕະລາງເອງຕອນເປີດ server (App.ts → runAutoSync)
+(0, tenant_1.companyScoped)(MainMenu);
 (0, autoSync_1.autoSync)(MainMenu);
 exports.default = MainMenu;

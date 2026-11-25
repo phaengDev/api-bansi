@@ -14,6 +14,7 @@ const bansiHelpers_1 = require("../bansi/bansiHelpers");
 const attendanceController_1 = require("./attendanceController");
 const notificationController_1 = require("./notificationController");
 const workCalendar_1 = require("./workCalendar");
+const tenantSchema_1 = require("../../utils/tenantSchema");
 /**
  * ແຜນວຽກສ່ວນຕົວຂອງພະນັກງານ (app ມືຖື — token ຂອງພະນັກງານ). ໃຊ້ຕາຕະລາງດຽວກັບປະຕິທິນແຜນວຽກຂອງເວັບ (tbl_work_plan):
  * ແຜນຂອງພະນັກງານ = employee_id ເປັນຂອງຕົນເອງ ແລະ userid = 0 (ຖັນເກົ່າຂອງປະຕິທິນແຜນວຽກທີ່ຖືກເອົາອອກແລ້ວ).
@@ -411,7 +412,7 @@ const remindTodaysPlans = async () => {
  * ຕັ້ງເວລາເຕືອນແຜນວຽກທຸກມື້ 07:30 (ເວລາລາວ) — ເອີ້ນເທື່ອດຽວຕອນເປີດ server (App.ts). ເປີດ server ຫຼັງ 07:30 = ເຕືອນຂອງມື້ນີ້ທັນທີ
  */
 const scheduleWorkPlanReminders = () => {
-    const run = () => remindTodaysPlans().catch((error) => console.error("❌ work plan reminders:", error));
+    const run = () => (0, tenantSchema_1.forEachCompany)(remindTodaysPlans, "work plan reminders").catch((error) => console.error("❌ work plan reminders:", error));
     const atOf = (day) => day.clone().startOf("day").hour(REMINDER_HOUR).minute(REMINDER_MINUTE);
     const next = () => {
         const now = (0, workCalendar_1.nowLao)();

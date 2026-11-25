@@ -5,6 +5,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.AUDIT = void 0;
 const audit_1 = require("./audit");
+const tenant_1 = require("../utils/tenant");
 const incomeModel_1 = __importDefault(require("../models/incomeModel"));
 const expenseModel_1 = __importDefault(require("../models/expenseModel"));
 const partnerDoc_1 = __importDefault(require("../models/partnerDoc"));
@@ -66,7 +67,11 @@ exports.AUDIT = {
     periodReopen: (0, audit_1.audit)({ entity: "period", action: "reopen", id: () => null, load: firstRow(accountSetting_1.default), fields: ["lock_date"] }),
     companyUpdate: (0, audit_1.audit)({ entity: "company", action: "update", id: () => null,
         load: async () => {
-            const [company, setting] = await Promise.all([firstRow(company_1.default)(), firstRow(accountSetting_1.default)()]);
+            // tbl_company ເປັນຕາຕະລາງກາງ (ບໍ່ກັ່ນເອງ) — ເອົາແຖວຂອງບໍລິສັດປັດຈຸບັນ
+            const [company, setting] = await Promise.all([
+                company_1.default.findOne({ where: (0, tenant_1.ownCompanyWhere)(), order: [["_uuid", "ASC"]], raw: true }),
+                firstRow(accountSetting_1.default)(),
+            ]);
             return company && { ...company, tax_id: setting?.tax_id ?? null };
         },
         label: (r) => r.name_la, fields: ["name_la", "name_en", "tax_id"] }),

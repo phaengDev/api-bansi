@@ -7,6 +7,7 @@ exports.EmployeeSkill = exports.Skill = exports.SkillType = void 0;
 const sequelize_1 = require("sequelize");
 const database_1 = __importDefault(require("../config/database"));
 const autoSync_1 = require("../utils/autoSync");
+const tenant_1 = require("../utils/tenant");
 const employee_1 = __importDefault(require("./employee"));
 /**
  * ທັກສະ — ໝວດ (ພາສາ, ຄອມພິວເຕີ…) ມີລະດັບຂອງໝວດເອງ (levels: ["A1","A2",…] ຫຼື ["ພື້ນຖານ",…]),
@@ -51,6 +52,9 @@ SkillType.hasMany(Skill, { foreignKey: "type_id", as: "skills" });
 Skill.belongsTo(SkillType, { foreignKey: "type_id", as: "type" });
 EmployeeSkill.belongsTo(Skill, { foreignKey: "skill_id", as: "skill" });
 employee_1.default.hasMany(EmployeeSkill, { foreignKey: "employee_id", as: "skills" });
+(0, tenant_1.companyScoped)(SkillType);
 (0, autoSync_1.autoSync)(SkillType);
+(0, tenant_1.companyScoped)(Skill);
 (0, autoSync_1.autoSync)(Skill);
+(0, tenant_1.companyScoped)(EmployeeSkill);
 (0, autoSync_1.autoSync)(EmployeeSkill);

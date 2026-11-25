@@ -6,6 +6,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 const sequelize_1 = require("sequelize");
 const database_1 = __importDefault(require("../config/database"));
 const autoSync_1 = require("../utils/autoSync");
+const tenant_1 = require("../utils/tenant");
 /**
  * ລາຍຮັບ / ລາຍຈ່າຍ / ໂອນ ຂອງບັນຊີເງິນສ່ວນຕົວ (app) — ເຫັນສະເພາະຂອງຕົນເອງ. ສະກຸນ = ສະກຸນຂອງບັນຊີ (ບໍ່ແປງຄ່າ —
  * ລາຍງານແຍກຕາມສະກຸນ). transfer = ໂອນຈາກ account_id (amount, ສະກຸນບັນຊີຕົ້ນທາງ) ໄປ to_account_id (to_amount,
@@ -72,5 +73,6 @@ MoneyEntry.init({
     timestamps: true,
     indexes: [{ fields: ["employee_id", "entry_date"] }, { fields: ["account_id"] }, { fields: ["to_account_id"] }],
 });
+(0, tenant_1.companyScoped)(MoneyEntry);
 (0, autoSync_1.autoSync)(MoneyEntry);
 exports.default = MoneyEntry;

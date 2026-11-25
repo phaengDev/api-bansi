@@ -10,6 +10,7 @@ const company_1 = __importDefault(require("../../models/company"));
 const holiday_1 = __importDefault(require("../../models/holiday"));
 const attendance_1 = __importDefault(require("../../models/attendance"));
 const journalHelpers_1 = require("../bansi/journalHelpers");
+const tenant_1 = require("../../utils/tenant");
 /**
  * ກົດຂອງວັນເຮັດວຽກ ທີ່ການເຂົ້າ-ອອກວຽກ (attendanceController) ແລະ ເງິນເດືອນ (payrollController) ໃຊ້ຮ່ວມກັນ:
  * ເວລາເຂົ້າ-ອອກ + ວັນພັກປະຈຳອາທິດ ຈາກຂໍ້ມູນບໍລິສັດ, ວັນພັກລັດຖະການ (tbl_holiday), ໄລຍະການເຮັດວຽກຂອງພະນັກງານ
@@ -34,7 +35,7 @@ const minutesOf = (hhmm) => {
     return h * 60 + m;
 };
 exports.minutesOf = minutesOf;
-const findCompany = (t) => company_1.default.findOne({ order: [["_uuid", "ASC"]], transaction: t });
+const findCompany = (t) => company_1.default.findOne({ where: (0, tenant_1.ownCompanyWhere)(), order: [["_uuid", "ASC"]], transaction: t });
 exports.findCompany = findCompany;
 /** ນາທີທີ່ຊ່ວງ from–to ("HH:mm") ທັບກັບເວລາພັກທ່ຽງ */
 const breakOverlap = (rules, from, to) => rules.breakStart && rules.breakEnd

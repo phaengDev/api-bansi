@@ -6,6 +6,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 const sequelize_1 = require("sequelize");
 const database_1 = __importDefault(require("../config/database"));
 const autoSync_1 = require("../utils/autoSync");
+const tenant_1 = require("../utils/tenant");
 const employee_1 = __importDefault(require("./employee"));
 /**
  * ຄຳອວຍພອນວັນເກີດ — ພະນັກງານສົ່ງໃຫ້ເພື່ອນຮ່ວມງານທີ່ມີວັນເກີດມື້ນີ້ ຜ່ານ app ມືຖື.
@@ -59,5 +60,6 @@ BirthdayWish.init({
 });
 BirthdayWish.belongsTo(employee_1.default, { foreignKey: "sender_id", as: "sender", constraints: false });
 BirthdayWish.belongsTo(employee_1.default, { foreignKey: "employee_id", as: "employee", constraints: false });
+(0, tenant_1.companyScoped)(BirthdayWish);
 (0, autoSync_1.autoSync)(BirthdayWish);
 exports.default = BirthdayWish;

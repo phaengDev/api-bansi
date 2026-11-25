@@ -6,6 +6,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 const sequelize_1 = require("sequelize");
 const database_1 = __importDefault(require("../config/database"));
 const autoSync_1 = require("../utils/autoSync");
+const tenant_1 = require("../utils/tenant");
 const department_1 = __importDefault(require("./department"));
 const position_1 = __importDefault(require("./position"));
 const hrOption_1 = __importDefault(require("./hrOption"));
@@ -136,5 +137,6 @@ Employee.belongsTo(hrOption_1.default, { foreignKey: "employee_type_id", as: "em
 Employee.belongsTo(hrOption_1.default, { foreignKey: "education_level_id", as: "educationLevel", constraints: false });
 Employee.belongsTo(district_1.default, { foreignKey: "district_id", as: "district" });
 Employee.belongsTo(bankModel_1.default, { foreignKey: "bank_id", as: "bank", constraints: false });
+(0, tenant_1.companyScoped)(Employee);
 (0, autoSync_1.autoSync)(Employee);
 exports.default = Employee;

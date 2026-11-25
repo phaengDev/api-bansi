@@ -5,6 +5,7 @@ exports.url = url;
 exports.maxid = maxid;
 const async_hooks_1 = require("async_hooks");
 const sequelize_1 = require("sequelize");
+const tenant_1 = require("./tenant");
 /** ທີ່ຢູ່ /image ຂອງ request ປັດຈຸບັນ — ຕັ້ງໂດຍ withImageBase */
 const imageBase = new async_hooks_1.AsyncLocalStorage();
 /**
@@ -17,8 +18,9 @@ exports.withImageBase = withImageBase;
 function url() {
     return imageBase.getStore() ?? `http://localhost:${process.env.PORT || 8888}/image`;
 }
+/** _uuid ຖັດໄປ — ນັບຈາກທັງລະບົບ (ທຸກບໍລິສັດໃຊ້ຕາຕະລາງດຽວກັນ, primary key ຕ້ອງບໍ່ຊ້ຳ) */
 async function maxid(model, column) {
-    const maxResult = await model.max(column);
+    const maxResult = await (0, tenant_1.runAsSystem)(() => model.max(column));
     const nextId = (maxResult ?? 10000) + 1; // starts from 10001
     return nextId;
 }

@@ -7,6 +7,7 @@ const server_1 = __importDefault(require("./server"));
 const database_1 = __importDefault(require("./config/database"));
 const autoSync_1 = require("./utils/autoSync");
 const seedDefaults_1 = require("./utils/seedDefaults");
+const tenantSchema_1 = require("./utils/tenantSchema");
 const glSeed_1 = require("./controllers/bansi/glSeed");
 const notificationController_1 = require("./controllers/hr/notificationController");
 const myWorkPlanController_1 = require("./controllers/hr/myWorkPlanController");
@@ -48,10 +49,16 @@ async function startServer() {
     await connectDatabase();
     // ສ້າງ/ປັບຕາຕະລາງທຸກ model ທີ່ເອີ້ນ autoSync() (ບໍ່ລຶບຂໍ້ມູນ)
     await (0, autoSync_1.runAutoSync)();
-    // ສະກຸນເງິນ + ເມນູບັນຊີ (ສະເພາະທີ່ຍັງບໍ່ມີ)
+    // ຫຼາຍບໍລິສັດ: ບໍລິສັດເລີ່ມຕົ້ນ, ແຖວເກົ່າ → ບໍລິສັດດຽວ, unique/index ຕໍ່ບໍລິສັດ (utils/tenantSchema)
+    await (0, tenantSchema_1.ensureTenantSchema)().catch((error) => console.error("❌ ensureTenantSchema:", error?.parent?.sqlMessage ?? error));
+    // ສ່ວນກາງ: index, ສະກຸນເງິນ, ລະດັບຜູ້ໃຊ້, ແຂວງ/ເມືອງ (ສະເພາະທີ່ຍັງບໍ່ມີ)
     await (0, seedDefaults_1.seedDefaults)().catch((error) => console.error("❌ seedDefaults:", error?.parent?.sqlMessage ?? error));
-    // ຜັງບັນຊີ + ບົດບາດເລີ່ມຕົ້ນ + index ຂອງບັນຊີຄູ່ (ສະເພາະທີ່ຍັງບໍ່ມີ) — ລົ້ມເຫຼວກໍ່ເປີດ server ຕໍ່
     await (0, glSeed_1.seedGlDefaults)().catch((error) => console.error("❌ seedGlDefaults:", error?.parent?.sqlMessage ?? error));
+    // ຂອງແຕ່ລະບໍລິສັດ: ເມນູ, ຕັ້ງຄ່າບັນຊີ, ຜັງບັນຊີ + ບົດບາດ (ສະເພາະທີ່ຍັງບໍ່ມີ) — ລົ້ມເຫຼວກໍ່ເປີດ server ຕໍ່
+    await (0, tenantSchema_1.forEachCompany)(async () => {
+        await (0, seedDefaults_1.seedCompanyDefaults)();
+        await (0, glSeed_1.seedGlCompany)();
+    }, "seed company").catch((error) => console.error("❌ seed companies:", error));
     // ແຈ້ງວັນເກີດທຸກມື້ 08:00 (ເດັ້ງຂຶ້ນຈໍມືຖື)
     (0, notificationController_1.scheduleBirthdayNotifications)();
     // ເຕືອນແຜນວຽກທີ່ຍັງບໍ່ສຳເລັດຂອງມື້ນີ້ທຸກມື້ 07:30 (ເດັ້ງຂຶ້ນຈໍມືຖື)

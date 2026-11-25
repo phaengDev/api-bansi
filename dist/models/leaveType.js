@@ -6,6 +6,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 const sequelize_1 = require("sequelize");
 const database_1 = __importDefault(require("../config/database"));
 const autoSync_1 = require("../utils/autoSync");
+const tenant_1 = require("../utils/tenant");
 /**
  * ປະເພດການລາພັກທີ່ HR ກຳນົດ (ເຊັ່ນ ລາພັກປະຈຳປີ, ລາປ່ວຍ) — ພະນັກງານເລືອກຕອນຂໍລາຜ່ານ app.
  * paid: 1 ໄດ້ເງິນເດືອນ (ອະນຸມັດແລ້ວບັນທຶກ tbl_attendance status 2), 0 ບໍ່ໄດ້ (status 3).
@@ -66,5 +67,6 @@ LeaveType.init({
     tableName: "tbl_leave_type",
     timestamps: true
 });
+(0, tenant_1.companyScoped)(LeaveType);
 (0, autoSync_1.autoSync)(LeaveType);
 exports.default = LeaveType;

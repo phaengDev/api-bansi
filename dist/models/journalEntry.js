@@ -6,6 +6,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 const sequelize_1 = require("sequelize");
 const database_1 = __importDefault(require("../config/database"));
 const autoSync_1 = require("../utils/autoSync");
+const tenant_1 = require("../utils/tenant");
 const journalLine_1 = __importDefault(require("./journalLine"));
 /**
  * ໃບບັນທຶກບັນຊີ (tbl_journal_entry) — ລາຍຮັບ/ລາຍຈ່າຍ/ໂອນ/ຍອດຍົກມາ ລົງໃຫ້ເອງ (source_type + source_id),
@@ -20,10 +21,10 @@ JournalEntry.init({
         primaryKey: true,
         autoIncrement: true
     },
+    // ຫ້າມຊ້ຳພາຍໃນບໍລິສັດ — unique (company_id, entry_number) ສ້າງໃນ utils/tenantSchema
     entry_number: {
         type: sequelize_1.DataTypes.STRING(50),
-        allowNull: false,
-        unique: true
+        allowNull: false
     },
     entry_date: {
         type: sequelize_1.DataTypes.DATEONLY,
@@ -74,5 +75,6 @@ JournalEntry.hasMany(journalLine_1.default, {
     foreignKey: "entry_id", as: "lines",
     constraints: false
 });
+(0, tenant_1.companyScoped)(JournalEntry);
 (0, autoSync_1.autoSync)(JournalEntry);
 exports.default = JournalEntry;

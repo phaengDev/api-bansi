@@ -6,6 +6,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 const sequelize_1 = require("sequelize");
 const database_1 = __importDefault(require("../config/database"));
 const autoSync_1 = require("../utils/autoSync");
+const tenant_1 = require("../utils/tenant");
 /**
  * ກະທົບຍອດທະນາຄານ — ແຕ່ລະຄັ້ງທີ່ທຽບໃບແຈ້ງຍອດ (statement) ຂອງບັນຊີເງິນຄັງ ກັບ ສະໝຸດບັນຊີ:
  * statement_balance = ຍອດໃນໃບແຈ້ງຍອດ ນ statement_date (ສະກຸນຂອງບັນຊີ); ແຖວສະໝຸດບັນຊີທີ່ຕິກວ່າກົງ
@@ -25,5 +26,6 @@ BankReconciliation.init({
     createdAt: { type: sequelize_1.DataTypes.DATE, defaultValue: sequelize_1.DataTypes.NOW },
     updatedAt: { type: sequelize_1.DataTypes.DATE, defaultValue: sequelize_1.DataTypes.NOW },
 }, { sequelize: database_1.default, modelName: "BankReconciliation", tableName: "tbl_bank_reconciliation", timestamps: true });
+(0, tenant_1.companyScoped)(BankReconciliation);
 (0, autoSync_1.autoSync)(BankReconciliation);
 exports.default = BankReconciliation;

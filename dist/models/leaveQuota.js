@@ -6,6 +6,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 const sequelize_1 = require("sequelize");
 const database_1 = __importDefault(require("../config/database"));
 const autoSync_1 = require("../utils/autoSync");
+const tenant_1 = require("../utils/tenant");
 /**
  * ສິດວັນລາພັກສະເພາະພະນັກງານ (HR ຕັ້ງໃນເວັບ → ລາຍລະອຽດພະນັກງານ) — ແທນ max_per_year ຂອງປະເພດສຳລັບຄົນນີ້
  * (ເຊັ່ນ ອາຍຸງານຫຼາຍ = ລາພັກປະຈຳປີຫຼາຍກວ່າ). ບໍ່ມີແຖວ = ໃຊ້ຂອງປະເພດ.
@@ -50,5 +51,6 @@ LeaveQuota.init({
     timestamps: true,
     indexes: [{ unique: true, fields: ["employee_id", "leave_type_id"] }],
 });
+(0, tenant_1.companyScoped)(LeaveQuota);
 (0, autoSync_1.autoSync)(LeaveQuota);
 exports.default = LeaveQuota;

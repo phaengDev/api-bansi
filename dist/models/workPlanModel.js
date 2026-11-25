@@ -7,6 +7,7 @@ exports.WorkPlan = void 0;
 const sequelize_1 = require("sequelize");
 const database_1 = __importDefault(require("../config/database"));
 const autoSync_1 = require("../utils/autoSync");
+const tenant_1 = require("../utils/tenant");
 // ✅ Define model
 class WorkPlan extends sequelize_1.Model {
 }
@@ -92,5 +93,6 @@ WorkPlan.init({
     timestamps: false,
 });
 // ສ້າງ/ປັບຕາຕະລາງເອງຕອນເປີດ server (App.ts → runAutoSync)
+(0, tenant_1.companyScoped)(WorkPlan);
 (0, autoSync_1.autoSync)(WorkPlan);
 exports.default = WorkPlan;

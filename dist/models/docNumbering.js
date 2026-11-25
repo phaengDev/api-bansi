@@ -6,6 +6,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 const sequelize_1 = require("sequelize");
 const database_1 = __importDefault(require("../config/database"));
 const autoSync_1 = require("../utils/autoSync");
+const tenant_1 = require("../utils/tenant");
 const journalType_1 = __importDefault(require("./journalType"));
 /**
  * ຮູບແບບເລກທີເອກະສານ ເຊັ່ນ RV-2026-00015 = prefix + sep + ປີ(+ເດືອນ) + sep + ເລກລຳດັບ (digits ຕົວ).
@@ -84,5 +85,6 @@ DocNumbering.init({
 DocNumbering.belongsTo(journalType_1.default, {
     foreignKey: "journal_id", as: "journal"
 });
+(0, tenant_1.companyScoped)(DocNumbering);
 (0, autoSync_1.autoSync)(DocNumbering);
 exports.default = DocNumbering;

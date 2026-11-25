@@ -6,6 +6,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 const sequelize_1 = require("sequelize");
 const database_1 = __importDefault(require("../config/database"));
 const autoSync_1 = require("../utils/autoSync");
+const tenant_1 = require("../utils/tenant");
 /**
  * ຕັ້ງຄ່າບັນຊີຂອງບໍລິສັດ — ແຖວດຽວຕໍ່ບໍລິສັດ (ອ່ານ/ສ້າງຜ່ານ accountSettingController.loadAccountSetting, ບໍ່ອີງ _uuid):
  * - accounting_mode: 1 = ແບບທຳມະດາ (ເກັບຂໍ້ມູນພາຍໃນບໍລິສັດ — ລະບົບບໍ່ຄິດ/ບໍ່ຕິດຕາມອາກອນ: ບໍ່ມີອາກອນມູນຄ່າເພີ່ມ,
@@ -45,5 +46,6 @@ AccountSetting.init({
     createdAt: { type: sequelize_1.DataTypes.DATE, defaultValue: sequelize_1.DataTypes.NOW },
     updatedAt: { type: sequelize_1.DataTypes.DATE, defaultValue: sequelize_1.DataTypes.NOW },
 }, { sequelize: database_1.default, modelName: "AccountSetting", tableName: "tbl_account_setting", timestamps: true });
+(0, tenant_1.companyScoped)(AccountSetting);
 (0, autoSync_1.autoSync)(AccountSetting);
 exports.default = AccountSetting;

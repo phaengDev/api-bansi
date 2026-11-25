@@ -12,6 +12,7 @@ const bansiHelpers_1 = require("../bansi/bansiHelpers");
 const accountSettingController_1 = require("../bansi/accountSettingController");
 const hrHelpers_1 = require("./hrHelpers");
 const payrollController_1 = require("./payrollController");
+const tenant_1 = require("../../utils/tenant");
 /**
  * ຂໍ້ມູນບໍລິສັດ (ແຖວດຽວ) — ຊື່ ລາວ/ອັງກິດ, ໂລໂກ້, ເບີໂທ 1/2, ເລກອາກອນ, ທີ່ຢູ່, ພິກັດ + ໄລຍະສະແກນເຂົ້າ-ອອກວຽກ,
  * ເວລາເຂົ້າ-ອອກວຽກ, ວັນພັກປະຈຳອາທິດ ແລະ ເຄື່ອງແບບປະຈຳວັນ.
@@ -43,7 +44,7 @@ const present = (row) => {
         logo_url: (0, hrHelpers_1.companyLogoUrl)(r.logo),
     };
 };
-const findCompany = () => company_1.default.findOne({ include: [hrHelpers_1.districtInclude], order: [["_uuid", "ASC"]] });
+const findCompany = () => company_1.default.findOne({ where: (0, tenant_1.ownCompanyWhere)(), include: [hrHelpers_1.districtInclude], order: [["_uuid", "ASC"]] });
 /** ຂໍ້ມູນບໍລິສັດ + ເລກອາກອນ (ຈາກຕັ້ງຄ່າບັນຊີ) — null = ຍັງບໍ່ໄດ້ຕັ້ງ */
 const companyData = async () => {
     const data = present(await findCompany());
@@ -160,7 +161,7 @@ const saveCompany = async (req, res) => {
         const uploaded = uploadedImage(req);
         const removeLogo = Number(req.body?.remove_logo) === 1;
         const actor = Number((0, bansiHelpers_1.actorOf)(req)) || null;
-        const row = await company_1.default.findOne({ order: [["_uuid", "ASC"]] });
+        const row = await company_1.default.findOne({ where: (0, tenant_1.ownCompanyWhere)(), order: [["_uuid", "ASC"]] });
         const oldLogo = row && (uploaded || removeLogo) ? row.logo : null;
         if (uploaded || removeLogo)
             input.logo = uploaded ?? null;
@@ -198,7 +199,7 @@ const saveUniformPhoto = async (req, res) => {
             res.status(400).json({ message: type ? "ກະລຸນາເລືອກຮູບ" : "ປະເພດເສື້ອບໍ່ຖືກຕ້ອງ" });
             return;
         }
-        const row = await company_1.default.findOne({ order: [["_uuid", "ASC"]] });
+        const row = await company_1.default.findOne({ where: (0, tenant_1.ownCompanyWhere)(), order: [["_uuid", "ASC"]] });
         if (!row) {
             discardImage(req);
             res.status(400).json({ message: "ກະລຸນາບັນທຶກຂໍ້ມູນບໍລິສັດກ່ອນ" });
@@ -221,7 +222,7 @@ exports.saveUniformPhoto = saveUniformPhoto;
 const removeUniformPhoto = async (req, res) => {
     try {
         const type = uniformType(req);
-        const row = await company_1.default.findOne({ order: [["_uuid", "ASC"]] });
+        const row = await company_1.default.findOne({ where: (0, tenant_1.ownCompanyWhere)(), order: [["_uuid", "ASC"]] });
         if (!type || !row) {
             res.status(400).json({ message: "ປະເພດເສື້ອບໍ່ຖືກຕ້ອງ" });
             return;
@@ -253,7 +254,7 @@ const presentQr = (row) => ({
 /** GET /company/scan-qr (HR) — ຂໍ້ຄວາມຂອງ QR + ຕ້ອງສະແກນ QR ຫຼືບໍ່; ຍັງບໍ່ເຄີຍສ້າງ = ສ້າງໃຫ້ເລີຍ */
 const getScanQr = async (_req, res) => {
     try {
-        const row = await company_1.default.findOne({ order: [["_uuid", "ASC"]] });
+        const row = await company_1.default.findOne({ where: (0, tenant_1.ownCompanyWhere)(), order: [["_uuid", "ASC"]] });
         if (!row) {
             res.status(400).json({ message: "ກະລຸນາບັນທຶກຂໍ້ມູນບໍລິສັດກ່ອນ" });
             return;
@@ -273,7 +274,7 @@ exports.getScanQr = getScanQr;
  */
 const saveScanQr = async (req, res) => {
     try {
-        const row = await company_1.default.findOne({ order: [["_uuid", "ASC"]] });
+        const row = await company_1.default.findOne({ where: (0, tenant_1.ownCompanyWhere)(), order: [["_uuid", "ASC"]] });
         if (!row) {
             res.status(400).json({ message: "ກະລຸນາບັນທຶກຂໍ້ມູນບໍລິສັດກ່ອນ" });
             return;

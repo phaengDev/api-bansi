@@ -15,6 +15,7 @@ const accountSettingController_1 = require("./accountSettingController");
 const bansiHelpers_1 = require("./bansiHelpers");
 const journalHelpers_1 = require("./journalHelpers");
 const fixedAssetController_1 = require("./fixedAssetController");
+const tenant_1 = require("../../utils/tenant");
 /**
  * ປິດງວດບັນຊີ (ກົດໝາຍບັນຊີ ມາດຕາ 22–23): ສະຖານະແຕ່ລະເດືອນຂອງປີການເງິນ + ລາຍການກວດກ່ອນປິດ,
  * ປິດ/ເປີດງວດຄືນ (tbl_account_setting.lock_date) ແລະ ກະທົບຍອດທະນາຄານ (tbl_bank_reconciliation)
@@ -42,7 +43,7 @@ const treasuries = async () => {
      LEFT JOIN tbl_currency c ON c._id = tt.currencyId
      LEFT JOIN tbl_type_account ta ON ta._uuid = tt.typeId
      LEFT JOIN tbl_banks b ON b._uuid = a.bankId
-     WHERE a.status = 1
+     WHERE a.status = 1 AND ${(0, tenant_1.companySql)("a")}
      ORDER BY a.sort ASC, a._uuid ASC`, { type: sequelize_1.QueryTypes.SELECT });
     return rows.map((r) => ({
         id: Number(r.id), code: r.code ?? null, name: r.name, number: r.number ?? null, bank: r.bank ?? null, currency: r.currency ?? null,
@@ -51,7 +52,7 @@ const treasuries = async () => {
 };
 /** ບັນຊີເງິນຄັງທີ່ຕ້ອງກະທົບຍອດ = ບໍ່ແມ່ນເງິນສົດ ແລະ ມີລາຍການໃນສະໝຸດບັນຊີແລ້ວ */
 const bankAccounts = async () => {
-    const used = await database_1.default.query("SELECT DISTINCT treasury_account_id AS id FROM tbl_journal_line WHERE treasury_account_id IS NOT NULL", { type: sequelize_1.QueryTypes.SELECT });
+    const used = await database_1.default.query(`SELECT DISTINCT treasury_account_id AS id FROM tbl_journal_line WHERE treasury_account_id IS NOT NULL AND ${(0, tenant_1.companySql)()}`, { type: sequelize_1.QueryTypes.SELECT });
     const ids = new Set(used.map((r) => Number(r.id)));
     return (await treasuries()).filter((a) => !a.is_cash && ids.has(a.id));
 };
@@ -59,7 +60,7 @@ const bankAccounts = async () => {
 const bookBalance = async (treasuryId, date) => {
     const [row] = await database_1.default.query(`SELECT COALESCE(SUM(l.amount_currency), 0) AS total
      FROM tbl_journal_line l JOIN tbl_journal_entry e ON e._uuid = l.entry_id
-     WHERE l.treasury_account_id = :treasuryId AND e.entry_date <= :date`, { type: sequelize_1.QueryTypes.SELECT, replacements: { treasuryId, date } });
+     WHERE l.treasury_account_id = :treasuryId AND e.entry_date <= :date AND ${(0, tenant_1.companySql)("e")}`, { type: sequelize_1.QueryTypes.SELECT, replacements: { treasuryId, date } });
     return (0, glCore_1.round2)(Number(row?.total ?? 0));
 };
 const lastReconciliation = (treasuryId) => bankReconciliation_1.default.findOne({ where: { treasury_account_id: treasuryId }, order: [["statement_date", "DESC"], ["_uuid", "DESC"]] });
@@ -67,7 +68,7 @@ const lastReconciliation = (treasuryId) => bankReconciliation_1.default.findOne(
 const checksOf = async (month, setting, banks, foreign) => {
     const end = monthEnd(month);
     const checks = [];
-    const posted = async (sourceType) => (await database_1.default.query(`SELECT COUNT(*) AS n FROM tbl_journal_entry WHERE source_type = :sourceType AND source_id = :month AND reversed_by IS NULL AND reversal_of IS NULL`, { type: sequelize_1.QueryTypes.SELECT, replacements: { sourceType, month } }))[0]?.n > 0;
+    const posted = async (sourceType) => (await database_1.default.query(`SELECT COUNT(*) AS n FROM tbl_journal_entry WHERE source_type = :sourceType AND source_id = :month AND reversed_by IS NULL AND reversal_of IS NULL AND ${(0, tenant_1.companySql)()}`, { type: sequelize_1.QueryTypes.SELECT, replacements: { sourceType, month } }))[0]?.n > 0;
     // ຄ່າຫຼຸ້ຍຫ້ຽນ: ຖາມສະເພາະເມື່ອມີຊັບສົມບັດທີ່ຕ້ອງຄິດເດືອນນີ້ (ຫຼື ລົງແລ້ວ)
     if (Number(setting.use_fixed_assets) === 1) {
         const done = await posted("DEPRECIATION");
@@ -104,7 +105,7 @@ const getPeriodCloseStatus = async (req, res) => {
         const setting = await (0, accountSettingController_1.loadAccountSetting)();
         const lock = setting.lock_date ? String(setting.lock_date) : null;
         const counts = await database_1.default.query(`SELECT DATE_FORMAT(entry_date, '%Y-%m') AS month, COUNT(*) AS n FROM tbl_journal_entry
-       WHERE entry_date BETWEEN :start AND :end GROUP BY DATE_FORMAT(entry_date, '%Y-%m')`, { type: sequelize_1.QueryTypes.SELECT, replacements: { start: fiscal.start_date, end: fiscal.end_date } });
+       WHERE entry_date BETWEEN :start AND :end AND ${(0, tenant_1.companySql)()} GROUP BY DATE_FORMAT(entry_date, '%Y-%m')`, { type: sequelize_1.QueryTypes.SELECT, replacements: { start: fiscal.start_date, end: fiscal.end_date } });
         const banks = await bankAccounts();
         const foreign = (await treasuries()).filter((a) => a.currency && a.currency.toUpperCase() !== "LAK");
         const months = [];
@@ -178,7 +179,7 @@ const getBankRecAccounts = async (_req, res) => {
         const today = (0, moment_1.default)().utcOffset("+07:00").format("YYYY-MM-DD");
         const list = await bankAccounts();
         const pending = await database_1.default.query(`SELECT treasury_account_id AS id, COUNT(*) AS n FROM tbl_journal_line
-       WHERE treasury_account_id IS NOT NULL AND reconciliation_id IS NULL AND amount_currency <> 0 GROUP BY treasury_account_id`, { type: sequelize_1.QueryTypes.SELECT });
+       WHERE treasury_account_id IS NOT NULL AND reconciliation_id IS NULL AND amount_currency <> 0 AND ${(0, tenant_1.companySql)()} GROUP BY treasury_account_id`, { type: sequelize_1.QueryTypes.SELECT });
         const data = [];
         for (const a of list) {
             const last = await lastReconciliation(a.id);
@@ -219,7 +220,7 @@ const openLines = async (treasuryId, date) => {
     const rows = await database_1.default.query(`SELECT l._uuid AS line_id, e._uuid AS entry_id, COALESCE(e.reversal_of, e._uuid) AS pair_id, e.reversal_of, e.reversed_by,
             e.entry_number, e.entry_date, e.source_type, e.reference, COALESCE(l.description, e.description) AS description, l.amount_currency
      FROM tbl_journal_line l JOIN tbl_journal_entry e ON e._uuid = l.entry_id
-     WHERE l.treasury_account_id = :treasuryId AND l.reconciliation_id IS NULL AND e.entry_date <= :date
+     WHERE l.treasury_account_id = :treasuryId AND l.reconciliation_id IS NULL AND e.entry_date <= :date AND ${(0, tenant_1.companySql)("e")}
      ORDER BY e.entry_date ASC, e._uuid ASC, l.line_no ASC`, { type: sequelize_1.QueryTypes.SELECT, replacements: { treasuryId, date } });
     const lines = rows.map((r) => ({
         line_id: Number(r.line_id), entry_id: Number(r.entry_id), pair_id: Number(r.pair_id), entry_number: r.entry_number,

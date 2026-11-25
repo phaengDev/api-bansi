@@ -6,6 +6,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 const sequelize_1 = require("sequelize");
 const database_1 = __importDefault(require("../config/database"));
 const autoSync_1 = require("../utils/autoSync");
+const tenant_1 = require("../utils/tenant");
 /**
  * ວັນພັກທົ່ວບໍລິສັດ (ນອກຈາກວັນພັກປະຈຳອາທິດ) — ພະນັກງານທຸກຄົນພັກ, UNIQUE holiday_date.
  * kind: 1 ທາງການ (ວັນພັກລັດຖະການທີ່ລັດຖະບານກຳນົດ), 2 ບໍ່ເປັນທາງການ (ບໍລິສັດປະກາດພັກເອງ ເຊັ່ນ ພາພະນັກງານໄປທ່ຽວ, ພັກພິເສດ).
@@ -47,5 +48,6 @@ Holiday.init({
     tableName: "tbl_holiday",
     timestamps: true
 });
+(0, tenant_1.companyScoped)(Holiday);
 (0, autoSync_1.autoSync)(Holiday);
 exports.default = Holiday;

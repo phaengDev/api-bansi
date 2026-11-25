@@ -6,6 +6,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 const sequelize_1 = require("sequelize");
 const database_1 = __importDefault(require("../config/database"));
 const autoSync_1 = require("../utils/autoSync");
+const tenant_1 = require("../utils/tenant");
 const salaryAdvance_1 = __importDefault(require("./salaryAdvance"));
 const treasuryAcount_1 = __importDefault(require("./treasuryAcount"));
 /**
@@ -64,5 +65,6 @@ SalaryAdvanceRepayment.init({
 salaryAdvance_1.default.hasMany(SalaryAdvanceRepayment, { foreignKey: "advance_id", as: "repayments", constraints: false });
 SalaryAdvanceRepayment.belongsTo(salaryAdvance_1.default, { foreignKey: "advance_id", as: "advance", constraints: false });
 SalaryAdvanceRepayment.belongsTo(treasuryAcount_1.default, { foreignKey: "account_id", as: "account", constraints: false });
+(0, tenant_1.companyScoped)(SalaryAdvanceRepayment);
 (0, autoSync_1.autoSync)(SalaryAdvanceRepayment);
 exports.default = SalaryAdvanceRepayment;

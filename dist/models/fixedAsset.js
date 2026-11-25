@@ -7,6 +7,7 @@ exports.FixedAssetDepreciation = void 0;
 const sequelize_1 = require("sequelize");
 const database_1 = __importDefault(require("../config/database"));
 const autoSync_1 = require("../utils/autoSync");
+const tenant_1 = require("../utils/tenant");
 /**
  * ທະບຽນຊັບສົມບັດຄົງທີ່ — ຄ່າຫຼຸ້ຍຫ້ຽນແບບເສັ້ນຊື່ ລາຍເດືອນ: (ລາຄາທຶນ − ມູນຄ່າຊາກ) ÷ ອາຍຸການໃຊ້ (ເດືອນ),
  * ເລີ່ມເດືອນຂອງ depreciation_start. opening_accumulated = ຄ່າຫຼຸ້ຍຫ້ຽນສະສົມກ່ອນເຂົ້າລະບົບ.
@@ -54,6 +55,8 @@ FixedAssetDepreciation.init({
     createdAt: { type: sequelize_1.DataTypes.DATE, defaultValue: sequelize_1.DataTypes.NOW },
     updatedAt: { type: sequelize_1.DataTypes.DATE, defaultValue: sequelize_1.DataTypes.NOW },
 }, { sequelize: database_1.default, modelName: "FixedAssetDepreciation", tableName: "tbl_fixed_asset_depreciation", timestamps: true });
+(0, tenant_1.companyScoped)(FixedAsset);
 (0, autoSync_1.autoSync)(FixedAsset);
+(0, tenant_1.companyScoped)(FixedAssetDepreciation);
 (0, autoSync_1.autoSync)(FixedAssetDepreciation);
 exports.default = FixedAsset;

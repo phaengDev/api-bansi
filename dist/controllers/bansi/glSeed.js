@@ -3,11 +3,12 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.seedGlDefaults = void 0;
+exports.seedGlCompany = exports.seedGlDefaults = void 0;
 const sequelize_1 = require("sequelize");
 const database_1 = __importDefault(require("../../config/database"));
 const chartAccount_1 = __importDefault(require("../../models/chartAccount"));
 const glMapping_1 = __importDefault(require("../../models/glMapping"));
+const tenant_1 = require("../../utils/tenant");
 const CHART = [
     [1, "1000", "ຊັບສິນ", "Assets", "资产", null, 1, "CURRENT_ASSET", 1, 0, 1],
     [2, "1100", "ຊັບສິນໝູນວຽນ", "Current assets", "流动资产", 1, 1, "CURRENT_ASSET", 1, 0, 1],
@@ -125,7 +126,6 @@ const ensureLaterAccounts = async () => {
 /** [ຕາຕະລາງ, ຊື່ index, ຖັນ, unique] — ຄືກັບໄຟລ໌ SQL */
 const INDEXES = [
     ["tbl_chart_account", "idx_chart_account_parent", ["parent_id"], false],
-    ["tbl_gl_mapping", "uq_gl_mapping_source", ["source_type", "source_key"], true],
     ["tbl_journal_entry", "idx_journal_entry_date", ["entry_date"], false],
     ["tbl_journal_entry", "idx_journal_entry_source", ["source_type", "source_id"], false],
     ["tbl_journal_line", "idx_journal_line_entry", ["entry_id"], false],
@@ -150,11 +150,21 @@ const ensureIndexes = async () => {
         console.log(`🛠️  ${table}: index ${name}`);
     }
 };
+/** index ຂອງບັນຊີຄູ່ (ສ່ວນກາງ — ເອີ້ນເທື່ອດຽວຕອນເປີດ server) */
 const seedGlDefaults = async () => {
     await ensureIndexes();
+};
+exports.seedGlDefaults = seedGlDefaults;
+/**
+ * ຜັງບັນຊີເລີ່ມຕົ້ນ + ບົດບາດ ຂອງບໍລິສັດ (ເອີ້ນພາຍໃນ runAsCompany). ບໍລິສັດທຳອິດໄດ້ _uuid ຄືເດີມ (1, 2, …);
+ * ບໍລິສັດຕໍ່ໄປ ເລກຕໍ່ຈາກສູງສຸດຂອງທັງລະບົບ (parent ເລື່ອນຕາມ) — primary key ບໍ່ຊ້ຳກັນ
+ */
+const seedGlCompany = async () => {
     if ((await chartAccount_1.default.count()) === 0) {
+        const base = Number(await (0, tenant_1.runAsSystem)(() => chartAccount_1.default.max("_uuid"))) || 0;
+        const idOf = (id) => base + id;
         await chartAccount_1.default.bulkCreate(CHART.map(([id, code, la, en, cn, parent, group, type, side, postable, system]) => ({
-            _uuid: id, account_code: code, name_la: la, name_en: en, name_cn: cn, parent_id: parent,
+            _uuid: idOf(id), account_code: code, name_la: la, name_en: en, name_cn: cn, parent_id: parent === null ? null : idOf(parent),
             account_group: group, account_type: type, normal_side: side, is_postable: postable, is_system: system, status: 1,
         })));
         console.log(`🛠️  tbl_chart_account: seeded ${CHART.length} accounts`);
@@ -170,4 +180,4 @@ const seedGlDefaults = async () => {
         console.log(`🛠️  tbl_gl_mapping: ${role} → ${code}`);
     }
 };
-exports.seedGlDefaults = seedGlDefaults;
+exports.seedGlCompany = seedGlCompany;

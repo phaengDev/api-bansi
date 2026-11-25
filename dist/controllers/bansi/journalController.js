@@ -12,6 +12,7 @@ const userModel_1 = __importDefault(require("../../models/userModel"));
 const bansiHelpers_1 = require("./bansiHelpers");
 const journalHelpers_1 = require("./journalHelpers");
 const glCore_1 = require("./glCore");
+const tenant_1 = require("../../utils/tenant");
 /**
  * ສະໝຸດບັນຊີ (tbl_journal_entry + tbl_journal_line): ລາຍການໃບບັນທຶກ, ບັນທຶກທົ່ວໄປ (MANUAL),
  * ກັບລາຍການ ແລະ ຍອດຕາມບັນຊີ (ງົບທົດລອງ / ໃບສະຫຼຸບຊັບສົມບັດ / ປຶ້ມບັນຊີໃຫຍ່)
@@ -192,7 +193,7 @@ const getGlBalances = async (req, res) => {
         SUM(CASE WHEN :start IS NULL OR e.entry_date >= :start THEN l.credit ELSE 0 END) AS credit
        FROM tbl_journal_line l
        JOIN tbl_journal_entry e ON e._uuid = l.entry_id
-       WHERE e.entry_date <= :end
+       WHERE ${(0, tenant_1.companySql)("e")} AND e.entry_date <= :end
        GROUP BY l.account_id`, { type: sequelize_1.QueryTypes.SELECT, replacements: { start, end } });
         const data = rows.map((r) => {
             const opening = (0, glCore_1.round2)(Number(r.opening));
@@ -221,13 +222,13 @@ const getGlLedger = async (req, res) => {
         const { start, end } = rangeOf(req.body);
         const [opening] = await journalEntry_1.default.sequelize.query(`SELECT COALESCE(SUM(l.debit - l.credit), 0) AS balance
        FROM tbl_journal_line l JOIN tbl_journal_entry e ON e._uuid = l.entry_id
-       WHERE l.account_id = :accountId AND :start IS NOT NULL AND e.entry_date < :start`, { type: sequelize_1.QueryTypes.SELECT, replacements: { accountId, start } });
+       WHERE ${(0, tenant_1.companySql)("e")} AND l.account_id = :accountId AND :start IS NOT NULL AND e.entry_date < :start`, { type: sequelize_1.QueryTypes.SELECT, replacements: { accountId, start } });
         const lines = await journalEntry_1.default.sequelize.query(`SELECT l._uuid, l.line_no, l.description AS line_description, l.debit, l.credit, l.currency_id,
               l.amount_currency, l.exchange_rate, l.treasury_account_id,
               e._uuid AS entry_id, e.entry_number, e.entry_date, e.source_type, e.source_id, e.reference,
               e.description, e.reversal_of, e.reversed_by
        FROM tbl_journal_line l JOIN tbl_journal_entry e ON e._uuid = l.entry_id
-       WHERE l.account_id = :accountId AND e.entry_date <= :end AND (:start IS NULL OR e.entry_date >= :start)
+       WHERE ${(0, tenant_1.companySql)("e")} AND l.account_id = :accountId AND e.entry_date <= :end AND (:start IS NULL OR e.entry_date >= :start)
        ORDER BY e.entry_date ASC, e._uuid ASC, l.line_no ASC`, { type: sequelize_1.QueryTypes.SELECT, replacements: { accountId, start, end } });
         let running = (0, glCore_1.round2)(Number(opening?.balance));
         const data = lines.map((l) => {

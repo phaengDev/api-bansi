@@ -6,6 +6,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 const sequelize_1 = require("sequelize");
 const database_1 = __importDefault(require("../config/database"));
 const autoSync_1 = require("../utils/autoSync");
+const tenant_1 = require("../utils/tenant");
 /**
  * ລາຍການຕັ້ງຄ່າຂອງຂໍ້ມູນພະນັກງານ ທີ່ HR ເພີ່ມ/ແກ້ຊື່ເອງໄດ້ — kind:
  *  employee_type = ປະເພດພະນັກງານ (ປະຈຳ, ຊົ່ວຄາວ, ຝຶກງານ…), education_level = ລະດັບການສຶກສາ (ປະລິນຍາຕີ…).
@@ -22,5 +23,6 @@ HrOption.init({
     createdAt: { type: sequelize_1.DataTypes.DATE, defaultValue: sequelize_1.DataTypes.NOW },
     updatedAt: { type: sequelize_1.DataTypes.DATE, defaultValue: sequelize_1.DataTypes.NOW },
 }, { sequelize: database_1.default, modelName: "HrOption", tableName: "tbl_hr_option", timestamps: true });
+(0, tenant_1.companyScoped)(HrOption);
 (0, autoSync_1.autoSync)(HrOption);
 exports.default = HrOption;

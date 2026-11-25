@@ -6,6 +6,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 const sequelize_1 = require("sequelize");
 const database_1 = __importDefault(require("../config/database"));
 const autoSync_1 = require("../utils/autoSync");
+const tenant_1 = require("../utils/tenant");
 /**
  * ໝວດໝູ່ລາຍຮັບ-ລາຍຈ່າຍສ່ວນຕົວຂອງພະນັກງານ (app) — ແຕ່ລະຄົນມີຊຸດຂອງຕົນເອງ (ສ້າງຊຸດເລີ່ມຕົ້ນໃຫ້ຕອນເປີດເທື່ອທຳອິດ),
  * ເພີ່ມ / ແກ້ໄຂ / ລຶບໄດ້. ລຶບ = status 0 (ລາຍການເກົ່າຍັງສະແດງຊື່ໝວດຢູ່). code "salary" = ໝວດເງິນເດືອນທີ່ລະບົບໃຊ້
@@ -73,5 +74,6 @@ MoneyCategory.init({
     timestamps: true,
     indexes: [{ fields: ["employee_id", "status"] }],
 });
+(0, tenant_1.companyScoped)(MoneyCategory);
 (0, autoSync_1.autoSync)(MoneyCategory);
 exports.default = MoneyCategory;

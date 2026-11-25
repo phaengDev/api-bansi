@@ -7,6 +7,7 @@ exports.TaskLog = exports.TaskComment = exports.TaskFile = exports.TaskStar = ex
 const sequelize_1 = require("sequelize");
 const database_1 = __importDefault(require("../config/database"));
 const autoSync_1 = require("../utils/autoSync");
+const tenant_1 = require("../utils/tenant");
 const task_1 = __importDefault(require("./task"));
 const employee_1 = __importDefault(require("./employee"));
 const userModel_1 = __importDefault(require("./userModel"));
@@ -127,10 +128,17 @@ TaskComment.belongsTo(userModel_1.default, { foreignKey: "user_id", as: "user", 
 TaskLog.belongsTo(employee_1.default, { foreignKey: "employee_id", as: "employee", constraints: false });
 TaskLog.belongsTo(userModel_1.default, { foreignKey: "user_id", as: "user", constraints: false });
 TaskAssignee.belongsTo(employee_1.default, { foreignKey: "employee_id", as: "employee", constraints: false });
+(0, tenant_1.companyScoped)(TaskProject);
 (0, autoSync_1.autoSync)(TaskProject);
+(0, tenant_1.companyScoped)(TaskAssignee);
 (0, autoSync_1.autoSync)(TaskAssignee);
+(0, tenant_1.companyScoped)(TaskItem);
 (0, autoSync_1.autoSync)(TaskItem);
+(0, tenant_1.companyScoped)(TaskStar);
 (0, autoSync_1.autoSync)(TaskStar);
+(0, tenant_1.companyScoped)(TaskFile);
 (0, autoSync_1.autoSync)(TaskFile);
+(0, tenant_1.companyScoped)(TaskComment);
 (0, autoSync_1.autoSync)(TaskComment);
+(0, tenant_1.companyScoped)(TaskLog);
 (0, autoSync_1.autoSync)(TaskLog);

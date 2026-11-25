@@ -6,6 +6,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 const sequelize_1 = require("sequelize");
 const database_1 = __importDefault(require("../config/database"));
 const autoSync_1 = require("../utils/autoSync");
+const tenant_1 = require("../utils/tenant");
 const chartAccount_1 = __importDefault(require("./chartAccount"));
 /**
  * ແຖວຂອງໃບບັນທຶກບັນຊີ (tbl_journal_line) — debit/credit ເປັນສະກຸນຫຼັກ (LAK);
@@ -70,5 +71,6 @@ JournalLine.belongsTo(chartAccount_1.default, {
     foreignKey: "account_id", as: "account",
     constraints: false
 });
+(0, tenant_1.companyScoped)(JournalLine);
 (0, autoSync_1.autoSync)(JournalLine);
 exports.default = JournalLine;

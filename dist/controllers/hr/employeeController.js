@@ -35,6 +35,7 @@ const hrHelpers_1 = require("./hrHelpers");
 const attendanceController_1 = require("./attendanceController");
 const advanceController_1 = require("./advanceController");
 const payrollController_1 = require("./payrollController");
+const tenant_1 = require("../../utils/tenant");
 /**
  * ພະນັກງານ — ຂໍ້ມູນສ່ວນຕົວ, ວຽກ (ພະແນກ / ຕຳແໜ່ງ / ວັນເຂົ້າວຽກ / ເງິນເດືອນ), ທີ່ຢູ່, ຮູບ ແລະ ເອກະສານຄັດຕິດ.
  * ລາອອກ (work_status 2) = ປິດບັນຊີຜູ້ໃຊ້ທີ່ຜູກໄວ້ ແລະ ຍົກເລີກຄຳຮ້ອງທີ່ຍັງຄ້າງ (ລາພັກ, ແຈ້ງລືມສະແກນ, ເບີກເງິນທີ່ຍັງບໍ່ໄດ້ຈ່າຍ) ໃຫ້ອັດຕະໂນມັດ;
@@ -261,7 +262,8 @@ const parseInput = async (body, existing) => {
         const phone = (0, hrHelpers_1.phoneDigits)(body.phone);
         if (!hrHelpers_1.APP_PHONE.test(phone))
             return { error: "ເບີໂທຕ້ອງຂຶ້ນຕົ້ນດ້ວຍ 20 ແລ້ວຕາມດ້ວຍ 8 ຕົວເລກ (ເຊັ່ນ 2052160011)" };
-        const taken = await employee_1.default.count({ where: { phone, ...(existing ? { _uuid: { [sequelize_1.Op.ne]: existing._uuid } } : {}) } });
+        // ເບີ app ພະນັກງານ ຫ້າມຊ້ຳທົ່ວລະບົບ (ທຸກບໍລິສັດ) — login app ຮູ້ບໍລິສັດຈາກເບີ
+        const taken = await (0, tenant_1.runAsSystem)(() => employee_1.default.count({ where: { phone, ...(existing ? { _uuid: { [sequelize_1.Op.ne]: existing._uuid } } : {}) } }));
         if (taken)
             return { error: `ເບີ ${phone} ມີພະນັກງານອື່ນໃຊ້ແລ້ວ` };
         input.phone = phone;

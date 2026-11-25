@@ -7,6 +7,7 @@ exports.PartnerDocLine = void 0;
 const sequelize_1 = require("sequelize");
 const database_1 = __importDefault(require("../config/database"));
 const autoSync_1 = require("../utils/autoSync");
+const tenant_1 = require("../utils/tenant");
 const partner_1 = __importDefault(require("./partner"));
 const chartAccount_1 = __importDefault(require("./chartAccount"));
 /**
@@ -69,10 +70,10 @@ PartnerDoc.init({
         type: sequelize_1.DataTypes.TINYINT,
         allowNull: false
     },
+    // ຫ້າມຊ້ຳພາຍໃນບໍລິສັດ — unique (company_id, doc_number) ສ້າງໃນ utils/tenantSchema
     doc_number: {
         type: sequelize_1.DataTypes.STRING(50),
-        allowNull: false,
-        unique: true
+        allowNull: false
     },
     partner_id: {
         type: sequelize_1.DataTypes.INTEGER,
@@ -138,6 +139,8 @@ PartnerDoc.init({
 PartnerDoc.belongsTo(partner_1.default, { foreignKey: "partner_id", as: "partner", constraints: false });
 PartnerDoc.hasMany(PartnerDocLine, { foreignKey: "doc_id", as: "lines", constraints: false });
 PartnerDocLine.belongsTo(chartAccount_1.default, { foreignKey: "account_id", as: "account", constraints: false });
+(0, tenant_1.companyScoped)(PartnerDoc);
 (0, autoSync_1.autoSync)(PartnerDoc);
+(0, tenant_1.companyScoped)(PartnerDocLine);
 (0, autoSync_1.autoSync)(PartnerDocLine);
 exports.default = PartnerDoc;

@@ -6,6 +6,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 const sequelize_1 = require("sequelize");
 const database_1 = __importDefault(require("../config/database"));
 const autoSync_1 = require("../utils/autoSync");
+const tenant_1 = require("../utils/tenant");
 const fiscalYear_1 = __importDefault(require("./fiscalYear"));
 const typeIncomeModel_1 = __importDefault(require("./typeIncomeModel"));
 const budgetMonth_1 = __importDefault(require("./budgetMonth"));
@@ -62,5 +63,6 @@ Budget.belongsTo(fiscalYear_1.default, { foreignKey: "fiscal_id", as: "fiscal" }
 Budget.belongsTo(typeIncomeModel_1.default, { foreignKey: "category_id", as: "category" });
 Budget.belongsTo(financeSubCategory_1.default, { foreignKey: "sub_category_id", as: "sub", constraints: false });
 Budget.hasMany(budgetMonth_1.default, { foreignKey: "budget_id", as: "months" });
+(0, tenant_1.companyScoped)(Budget);
 (0, autoSync_1.autoSync)(Budget);
 exports.default = Budget;

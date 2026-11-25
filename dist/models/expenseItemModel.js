@@ -6,6 +6,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 const sequelize_1 = require("sequelize");
 const database_1 = __importDefault(require("../config/database"));
 const autoSync_1 = require("../utils/autoSync");
+const tenant_1 = require("../utils/tenant");
 /**
  * ລາຍການຍ່ອຍຂອງລາຍຈ່າຍ (ສ່ວນລາຍລະອຽດ) — ຫຼາຍແຖວຕໍ່ 1 ໃບຈ່າຍ (expense_id → tbl_expenses._uuid).
  * amount = quantity × unit_price − discount (backend ຄິດເອງ ບໍ່ເຊື່ອຄ່າຈາກໜ້າເວັບ).
@@ -63,5 +64,6 @@ ExpenseItems.init({
     tableName: "tbl_expense_items",
     timestamps: true,
 });
+(0, tenant_1.companyScoped)(ExpenseItems);
 (0, autoSync_1.autoSync)(ExpenseItems);
 exports.default = ExpenseItems;

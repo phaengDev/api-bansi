@@ -6,6 +6,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 const sequelize_1 = require("sequelize");
 const database_1 = __importDefault(require("../config/database"));
 const autoSync_1 = require("../utils/autoSync");
+const tenant_1 = require("../utils/tenant");
 /**
  * ຜັງບັນຊີ (tbl_chart_account) — ກຸ່ມ 1 ຊັບສິນ, 2 ໜີ້ສິນ, 3 ທຶນ, 4 ລາຍຮັບ, 5 ລາຍຈ່າຍ.
  * is_postable 0 = ບັນຊີຫົວ (ລວມຍອດລູກ, ລົງລາຍການບໍ່ໄດ້). normal_side 1 ໜີ້ (Dr), 2 ມີ (Cr).
@@ -19,10 +20,10 @@ ChartAccount.init({
         primaryKey: true,
         autoIncrement: true
     },
+    // ຫ້າມຊ້ຳພາຍໃນບໍລິສັດ — unique (company_id, account_code) ສ້າງໃນ utils/tenantSchema
     account_code: {
         type: sequelize_1.DataTypes.STRING(20),
-        allowNull: false,
-        unique: true
+        allowNull: false
     },
     name_la: {
         type: sequelize_1.DataTypes.STRING(200),
@@ -89,5 +90,6 @@ ChartAccount.init({
     tableName: "tbl_chart_account",
     timestamps: true,
 });
+(0, tenant_1.companyScoped)(ChartAccount);
 (0, autoSync_1.autoSync)(ChartAccount);
 exports.default = ChartAccount;

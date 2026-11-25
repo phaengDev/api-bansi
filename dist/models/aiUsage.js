@@ -6,6 +6,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 const sequelize_1 = require("sequelize");
 const database_1 = __importDefault(require("../config/database"));
 const autoSync_1 = require("../utils/autoSync");
+const tenant_1 = require("../utils/tenant");
 /**
  * ການໃຊ້ຜູ້ຊ່ວຍ AI (Claude) ຂອງພະນັກງານແຕ່ລະມື້ — ຈຳກັດຈຳນວນຄັ້ງຕໍ່ມື້ (AI_DAILY_LIMIT) ແລະ ນັບ token ໄວ້ຄິດຄ່າໃຊ້ຈ່າຍ.
  * 1 ແຖວ ຕໍ່ ພະນັກງານ ຕໍ່ ມື້
@@ -63,5 +64,6 @@ AiUsage.init({
     tableName: "tbl_ai_usage",
     timestamps: true
 });
+(0, tenant_1.companyScoped)(AiUsage);
 (0, autoSync_1.autoSync)(AiUsage);
 exports.default = AiUsage;

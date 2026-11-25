@@ -83,6 +83,12 @@ Company.init({
         type: sequelize_1.DataTypes.DATE,
         defaultValue: sequelize_1.DataTypes.NOW
     },
+    /** 1 ເປີດໃຊ້, 0 ລະງັບ — ທຸກບັນຊີຂອງບໍລິສັດ (web + app ພະນັກງານ) login / ໃຊ້ API ບໍ່ໄດ້ */
+    status: {
+        type: sequelize_1.DataTypes.TINYINT,
+        allowNull: false,
+        defaultValue: 1
+    },
 }, {
     sequelize: database_1.default,
     modelName: "Company",

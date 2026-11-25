@@ -6,6 +6,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 const sequelize_1 = require("sequelize");
 const database_1 = __importDefault(require("../config/database"));
 const autoSync_1 = require("../utils/autoSync");
+const tenant_1 = require("../utils/tenant");
 /**
  * ບັນຊີເງິນສ່ວນຕົວຂອງພະນັກງານ (app) — ພະນັກງານສ້າງເອງ (ບໍ່ກ່ຽວກັບຂໍ້ມູນ HR): ເງິນສົດ, ທະນາຄານ (tbl_bank), e-wallet.
  * 1 ບັນຊີ = 1 ສະກຸນເງິນ (ປ່ຽນບໍ່ໄດ້). opening_balance = ຍອດເງິນຕອນສ້າງ (ແກ້ໄຂບໍ່ໄດ້) — ຍອດປັດຈຸບັນ = opening +
@@ -73,5 +74,6 @@ MoneyAccount.init({
     timestamps: true,
     indexes: [{ fields: ["employee_id", "status"] }],
 });
+(0, tenant_1.companyScoped)(MoneyAccount);
 (0, autoSync_1.autoSync)(MoneyAccount);
 exports.default = MoneyAccount;

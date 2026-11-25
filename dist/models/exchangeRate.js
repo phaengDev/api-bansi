@@ -6,6 +6,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 const sequelize_1 = require("sequelize");
 const database_1 = __importDefault(require("../config/database"));
 const autoSync_1 = require("../utils/autoSync");
+const tenant_1 = require("../utils/tenant");
 const currencyModel_1 = __importDefault(require("./currencyModel"));
 /**
  * ປະຫວັດອັດຕາແລກປ່ຽນ (1 ໜ່ວຍສະກຸນເງິນ = rate ກີບ) — ອັດຕາຫຼ້າສຸດຕາມ rate_date ຖືກຂຽນກັບໄປ tbl_currency.reate
@@ -52,5 +53,6 @@ ExchangeRate.init({
 ExchangeRate.belongsTo(currencyModel_1.default, {
     foreignKey: "currencyId", as: "currency"
 });
+(0, tenant_1.companyScoped)(ExchangeRate);
 (0, autoSync_1.autoSync)(ExchangeRate);
 exports.default = ExchangeRate;

@@ -6,6 +6,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 const sequelize_1 = require("sequelize");
 const database_1 = __importDefault(require("../config/database"));
 const autoSync_1 = require("../utils/autoSync");
+const tenant_1 = require("../utils/tenant");
 /**
  * ງົບປະມານແຕ່ລະເດືອນ ຂອງງົບທີ່ແບ່ງລາຍເດືອນ (tbl_budget.is_monthly 1) — period = "YYYY-MM"
  * ພາຍໃນປີການເງິນຂອງງົບ (UNIQUE budget_id + period). ເດືອນທີ່ບໍ່ມີແຖວ = ງົບ 0
@@ -45,5 +46,6 @@ BudgetMonth.init({
     tableName: "tbl_budget_month",
     timestamps: true
 });
+(0, tenant_1.companyScoped)(BudgetMonth);
 (0, autoSync_1.autoSync)(BudgetMonth);
 exports.default = BudgetMonth;

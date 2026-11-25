@@ -6,6 +6,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 const sequelize_1 = require("sequelize");
 const database_1 = __importDefault(require("../config/database"));
 const autoSync_1 = require("../utils/autoSync");
+const tenant_1 = require("../utils/tenant");
 /**
  * ແຈ້ງເຕືອນຂອງພະນັກງານ (app ມືຖື — ກະດິ່ງຢູ່ຫົວໜ້າຫຼັກ). 1 ແຖວຕໍ່ພະນັກງານ 1 ຄົນ — ແຈ້ງທຸກຄົນ = ສ້າງໃຫ້ທຸກຄົນ.
  * type: payroll (ໂອນເງິນເດືອນແລ້ວ), birthday (ວັນເກີດເພື່ອນ / ວັນເກີດຕົນເອງ), birthday_wish (ມີຄົນອວຍພອນ),
@@ -51,5 +52,6 @@ Notification.init({
     tableName: "tbl_notification",
     timestamps: true
 });
+(0, tenant_1.companyScoped)(Notification);
 (0, autoSync_1.autoSync)(Notification);
 exports.default = Notification;

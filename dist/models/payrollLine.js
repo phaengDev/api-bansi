@@ -6,6 +6,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 const sequelize_1 = require("sequelize");
 const database_1 = __importDefault(require("../config/database"));
 const autoSync_1 = require("../utils/autoSync");
+const tenant_1 = require("../utils/tenant");
 const payroll_1 = __importDefault(require("./payroll"));
 /**
  * ເງິນເດືອນລາຍຄົນຂອງໃບເງິນເດືອນ (UNIQUE payroll_id + employee_id). ຊື່/ພະແນກ/ບັນຊີທະນາຄານ ເກັບເປັນສຳເນົາ
@@ -115,5 +116,6 @@ PayrollLine.init({
 });
 payroll_1.default.hasMany(PayrollLine, { foreignKey: "payroll_id", as: "lines", constraints: false });
 PayrollLine.belongsTo(payroll_1.default, { foreignKey: "payroll_id", as: "payroll", constraints: false });
+(0, tenant_1.companyScoped)(PayrollLine);
 (0, autoSync_1.autoSync)(PayrollLine, { rename: { deduction_auto: "deduction_mode", sso_auto: "sso_mode", tax_auto: "tax_mode" } });
 exports.default = PayrollLine;

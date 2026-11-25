@@ -1,6 +1,7 @@
 import { Request } from "express";
 import { ModelStatic, Model } from "sequelize";
 import { audit } from "./audit";
+import { ownCompanyWhere } from "../utils/tenant";
 import Incomes from "../models/incomeModel";
 import Expenses from "../models/expenseModel";
 import PartnerDoc from "../models/partnerDoc";
@@ -68,7 +69,11 @@ export const AUDIT = {
   periodReopen: audit({ entity: "period", action: "reopen", id: () => null, load: firstRow(AccountSetting), fields: ["lock_date"] }),
   companyUpdate: audit({ entity: "company", action: "update", id: () => null,
     load: async () => {
-      const [company, setting] = await Promise.all([firstRow(Company)(), firstRow(AccountSetting)()]);
+      // tbl_company ເປັນຕາຕະລາງກາງ (ບໍ່ກັ່ນເອງ) — ເອົາແຖວຂອງບໍລິສັດປັດຈຸບັນ
+      const [company, setting] = await Promise.all([
+        Company.findOne({ where: ownCompanyWhere(), order: [["_uuid", "ASC"]], raw: true }) as Promise<Record<string, unknown> | null>,
+        firstRow(AccountSetting)(),
+      ]);
       return company && { ...company, tax_id: setting?.tax_id ?? null };
     },
     label: (r: any) => r.name_la, fields: ["name_la", "name_en", "tax_id"] }),

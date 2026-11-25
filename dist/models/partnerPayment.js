@@ -7,6 +7,7 @@ exports.PartnerAllocation = void 0;
 const sequelize_1 = require("sequelize");
 const database_1 = __importDefault(require("../config/database"));
 const autoSync_1 = require("../utils/autoSync");
+const tenant_1 = require("../utils/tenant");
 const partner_1 = __importDefault(require("./partner"));
 const partnerDoc_1 = __importDefault(require("./partnerDoc"));
 const treasuryAcount_1 = __importDefault(require("./treasuryAcount"));
@@ -63,10 +64,10 @@ PartnerPayment.init({
         type: sequelize_1.DataTypes.TINYINT,
         allowNull: false
     },
+    // ຫ້າມຊ້ຳພາຍໃນບໍລິສັດ — unique (company_id, pay_number) ສ້າງໃນ utils/tenantSchema
     pay_number: {
         type: sequelize_1.DataTypes.STRING(50),
-        allowNull: false,
-        unique: true
+        allowNull: false
     },
     partner_id: {
         type: sequelize_1.DataTypes.INTEGER,
@@ -133,6 +134,8 @@ partnerDoc_1.default.hasMany(PartnerAllocation, {
     foreignKey: "doc_id", as: "allocations",
     constraints: false
 });
+(0, tenant_1.companyScoped)(PartnerPayment);
 (0, autoSync_1.autoSync)(PartnerPayment);
+(0, tenant_1.companyScoped)(PartnerAllocation);
 (0, autoSync_1.autoSync)(PartnerAllocation);
 exports.default = PartnerPayment;

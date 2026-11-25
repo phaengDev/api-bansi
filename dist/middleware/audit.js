@@ -4,6 +4,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
 };
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.audit = void 0;
+const async_hooks_1 = require("async_hooks");
 const auditLog_1 = __importDefault(require("../models/auditLog"));
 const paramId = (req) => {
     const raw = req.params?.id;
@@ -45,7 +46,8 @@ const audit = (spec) => async (req, res, next) => {
     catch (error) {
         console.error("audit load", spec.entity, error);
     }
-    res.on("finish", async () => {
+    // ຜູກກັບ context ຂອງ request (ບໍລິສັດປັດຈຸບັນ — AsyncLocalStorage) — event "finish" ອາດຖືກເອີ້ນນອກ context ນັ້ນ
+    res.on("finish", async_hooks_1.AsyncResource.bind(async () => {
         if (res.statusCode < 200 || res.statusCode >= 300)
             return;
         try {
@@ -68,7 +70,7 @@ const audit = (spec) => async (req, res, next) => {
         catch (error) {
             console.error("audit write", spec.entity, error);
         }
-    });
+    }));
     next();
 };
 exports.audit = audit;

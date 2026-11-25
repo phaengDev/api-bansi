@@ -6,6 +6,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 const sequelize_1 = require("sequelize");
 const database_1 = __importDefault(require("../config/database"));
 const autoSync_1 = require("../utils/autoSync");
+const tenant_1 = require("../utils/tenant");
 class TypeAccount extends sequelize_1.Model {
 }
 TypeAccount.init({
@@ -37,5 +38,6 @@ TypeAccount.init({
     tableName: "tbl_type_account",
     timestamps: true,
 });
+(0, tenant_1.companyScoped)(TypeAccount);
 (0, autoSync_1.autoSync)(TypeAccount);
 exports.default = TypeAccount;

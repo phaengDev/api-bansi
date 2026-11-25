@@ -6,6 +6,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 const sequelize_1 = require("sequelize");
 const database_1 = __importDefault(require("../config/database"));
 const autoSync_1 = require("../utils/autoSync");
+const tenant_1 = require("../utils/tenant");
 const employee_1 = __importDefault(require("./employee"));
 /**
  * ຄຳຮ້ອງແຈ້ງລືມສະແກນ / ຂໍແກ້ເວລາເຂົ້າ-ອອກວຽກ — ພະນັກງານສົ່ງຜ່ານ app ມືຖື, HR ອະນຸມັດ/ປະຕິເສດ ຢູ່ໜ້າເວັບ.
@@ -58,5 +59,6 @@ AttendanceRequest.init({
     timestamps: true
 });
 AttendanceRequest.belongsTo(employee_1.default, { foreignKey: "employee_id", as: "employee", constraints: false });
+(0, tenant_1.companyScoped)(AttendanceRequest);
 (0, autoSync_1.autoSync)(AttendanceRequest);
 exports.default = AttendanceRequest;

@@ -10,6 +10,7 @@ const database_1 = __importDefault(require("../../config/database"));
 const journalEntry_1 = __importDefault(require("../../models/journalEntry"));
 const glCore_1 = require("./glCore");
 const bansiHelpers_1 = require("./bansiHelpers");
+const tenant_1 = require("../../utils/tenant");
 /**
  * ປັບມູນຄ່າເງິນຕາຕ່າງປະເທດທ້າຍເດືອນ (IFRS for SMEs ພາກ 30): ຍອດ USD/THB… ຂອງ ບັນຊີເງິນຄັງ, ລູກໜີ້ ແລະ ເຈົ້າໜີ້ ທີ່ຍັງຄ້າງ
  * ຄິດເປັນກີບຕາມອັດຕາທ້າຍເດືອນ — ສ່ວນຕ່າງກັບຍອດກີບໃນບັນຊີ = ກຳໄລ/ຂາດທຶນອັດຕາແລກປ່ຽນ (ທີ່ຍັງບໍ່ເກີດຂຶ້ນ).
@@ -52,7 +53,7 @@ const compute = async (month, t) => {
      FROM tbl_journal_line l
      JOIN tbl_journal_entry e ON e._uuid = l.entry_id
      LEFT JOIN tbl_treasury_account a ON a._uuid = l.treasury_account_id
-     WHERE l.treasury_account_id IS NOT NULL AND l.currency_id IS NOT NULL AND e.entry_date <= :end
+     WHERE l.treasury_account_id IS NOT NULL AND l.currency_id IS NOT NULL AND e.entry_date <= :end AND ${(0, tenant_1.companySql)("e")}
      GROUP BY l.treasury_account_id, l.account_id, l.currency_id, a.account_code, a.acountName`, { type: sequelize_1.QueryTypes.SELECT, replacements: { end }, transaction: t });
     for (const r of treasuries) {
         const currency = foreignName(r.currency_id);
@@ -71,13 +72,13 @@ const compute = async (month, t) => {
      LEFT JOIN (
        SELECT a.doc_id, SUM(a.amount) AS paid FROM tbl_partner_allocation a
        JOIN tbl_partner_payment pp ON pp._uuid = a.payment_id
-       WHERE pp.status = 1 AND pp.pay_date <= :end GROUP BY a.doc_id
+       WHERE pp.status = 1 AND pp.pay_date <= :end AND ${(0, tenant_1.companySql)("pp")} GROUP BY a.doc_id
      ) p ON p.doc_id = d._uuid
-     WHERE d.status = 1 AND d.doc_date <= :end AND d.currency_id IS NOT NULL
+     WHERE d.status = 1 AND d.doc_date <= :end AND d.currency_id IS NOT NULL AND ${(0, tenant_1.companySql)("d")}
      GROUP BY d.doc_kind, d.control_account_id, d.currency_id`, { type: sequelize_1.QueryTypes.SELECT, replacements: { end }, transaction: t }).catch(() => []);
     const previous = await database_1.default.query(`SELECT l.account_id, l.currency_id, SUM(l.debit - l.credit) AS net
      FROM tbl_journal_line l JOIN tbl_journal_entry e ON e._uuid = l.entry_id
-     WHERE e.source_type = 'FX_REVAL' AND e.entry_date <= :end AND l.treasury_account_id IS NULL
+     WHERE e.source_type = 'FX_REVAL' AND e.entry_date <= :end AND l.treasury_account_id IS NULL AND ${(0, tenant_1.companySql)("e")}
        AND l.currency_id IS NOT NULL AND l.amount_currency = 0
      GROUP BY l.account_id, l.currency_id`, { type: sequelize_1.QueryTypes.SELECT, replacements: { end }, transaction: t });
     for (const d of docs) {
@@ -98,7 +99,7 @@ const compute = async (month, t) => {
 /** ໃບປັບຂອງເດືອນທີ່ຍັງມີຜົນ / ເດືອນລ່າສຸດທີ່ລົງແລ້ວ */
 const activeEntry = (month, t) => journalEntry_1.default.findOne({ where: { source_type: "FX_REVAL", source_id: month, reversal_of: null, reversed_by: null }, transaction: t });
 const latestMonth = async (t) => {
-    const [row] = await database_1.default.query("SELECT MAX(source_id) AS month FROM tbl_journal_entry WHERE source_type = 'FX_REVAL' AND reversal_of IS NULL AND reversed_by IS NULL", { type: sequelize_1.QueryTypes.SELECT, transaction: t });
+    const [row] = await database_1.default.query(`SELECT MAX(source_id) AS month FROM tbl_journal_entry WHERE source_type = 'FX_REVAL' AND reversal_of IS NULL AND reversed_by IS NULL AND ${(0, tenant_1.companySql)()}`, { type: sequelize_1.QueryTypes.SELECT, transaction: t });
     return row?.month ?? null;
 };
 /** POST /fx-reval/preview { month } — ລາຍການທີ່ຈະປັບ + ລົງແລ້ວບໍ່ */

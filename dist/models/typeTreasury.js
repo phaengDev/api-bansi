@@ -6,6 +6,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 const sequelize_1 = require("sequelize");
 const database_1 = __importDefault(require("../config/database"));
 const autoSync_1 = require("../utils/autoSync");
+const tenant_1 = require("../utils/tenant");
 const currencyModel_1 = __importDefault(require("./currencyModel"));
 const typeAcount_1 = __importDefault(require("./typeAcount"));
 class TypeTreasury extends sequelize_1.Model {
@@ -41,5 +42,6 @@ TypeTreasury.init({
 });
 TypeTreasury.belongsTo(currencyModel_1.default, { foreignKey: "currencyId", as: "currency" });
 TypeTreasury.belongsTo(typeAcount_1.default, { foreignKey: "typeId", as: "types" });
+(0, tenant_1.companyScoped)(TypeTreasury);
 (0, autoSync_1.autoSync)(TypeTreasury);
 exports.default = TypeTreasury;

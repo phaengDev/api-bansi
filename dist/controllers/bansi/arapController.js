@@ -54,6 +54,7 @@ const docNumberingController_1 = require("./docNumberingController");
 const accountMovement_1 = require("./accountMovement");
 const journalHelpers_1 = require("./journalHelpers");
 const glCore_1 = require("./glCore");
+const tenant_1 = require("../../utils/tenant");
 /**
  * ລູກໜີ້ (AR, kind 1) ແລະ ເຈົ້າໜີ້ (AP, kind 2):
  * - ຄູ່ຄ້າ (tbl_partner)
@@ -145,7 +146,7 @@ const getPartners = async (_req, res) => {
             partner_1.default.findAll({ order: [["partner_code", "ASC"]] }),
             database_1.default.query(`SELECT partner_id, doc_kind, SUM((total - paid) * exchange_rate) AS open_base, COUNT(*) AS docs,
                 SUM(CASE WHEN due_date < :today THEN (total - paid) * exchange_rate ELSE 0 END) AS overdue_base
-         FROM tbl_partner_doc WHERE status = 1 AND total > paid GROUP BY partner_id, doc_kind`, { type: sequelize_1.QueryTypes.SELECT, replacements: { today: (0, journalHelpers_1.todayLao)() } }),
+         FROM tbl_partner_doc WHERE ${(0, tenant_1.companySql)()} AND status = 1 AND total > paid GROUP BY partner_id, doc_kind`, { type: sequelize_1.QueryTypes.SELECT, replacements: { today: (0, journalHelpers_1.todayLao)() } }),
         ]);
         const data = partners.map((p) => {
             const row = (kind) => open.find((o) => Number(o.partner_id) === Number(p._uuid) && Number(o.doc_kind) === kind);
@@ -554,7 +555,7 @@ exports.getPartnerPayments = getPartnerPayments;
 const refreshPaid = async (docIds, t) => {
     for (const id of [...new Set(docIds)]) {
         const [row] = await database_1.default.query(`SELECT COALESCE(SUM(a.amount), 0) AS paid FROM tbl_partner_allocation a
-       JOIN tbl_partner_payment p ON p._uuid = a.payment_id AND p.status = 1 WHERE a.doc_id = :id`, { type: sequelize_1.QueryTypes.SELECT, replacements: { id }, transaction: t });
+       JOIN tbl_partner_payment p ON p._uuid = a.payment_id AND p.status = 1 WHERE ${(0, tenant_1.companySql)("a")} AND a.doc_id = :id`, { type: sequelize_1.QueryTypes.SELECT, replacements: { id }, transaction: t });
         await partnerDoc_1.default.update({ paid: (0, glCore_1.round2)(Number(row?.paid)), updatedAt: new Date() }, { where: { _uuid: id }, transaction: t });
     }
 };

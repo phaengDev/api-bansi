@@ -3,11 +3,14 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.verifyToken = exports.EMPLOYEE_TOKEN = exports.checkSession = exports.login = void 0;
+exports.verifyToken = exports.companyOfAccount = exports.forgetCompanyCache = exports.EMPLOYEE_TOKEN = exports.checkSession = exports.login = void 0;
 const userModel_1 = __importDefault(require("../models/userModel"));
 const bcryptjs_1 = __importDefault(require("bcryptjs"));
 const jsonwebtoken_1 = __importDefault(require("jsonwebtoken"));
 const jwtConfig_1 = require("../config/jwtConfig");
+const employee_1 = __importDefault(require("../models/employee"));
+const company_1 = __importDefault(require("../models/company"));
+const tenant_1 = require("../utils/tenant");
 /**
  * POST /auth/login
  * Body: { phones: string, password: string }
@@ -28,9 +31,13 @@ const login = async (req, res) => {
             return res.status(401).json({ message: "Invalid phones or password====1" });
         if (!jwtConfig_1.adminJwtConfig.secret)
             return res.status(500).json({ message: "JWT secret not configured" });
+        const companyId = await (0, exports.companyOfAccount)(user.get("company_id"));
+        if (!companyId)
+            return res.status(403).json({ message: "ບັນຊີນີ້ບໍ່ໄດ້ຢູ່ໃນບໍລິສັດໃດ ຫຼື ບໍລິສັດຖືກລະງັບ" });
         const payload = {
             sub: String(user.getDataValue("user_uuid")), // <- avoid BigInt
             phones: user.getDataValue("phones"),
+            cid: companyId,
             // role: user.getDataValue("type_user"),        // optional
         };
         let token;
@@ -93,10 +100,62 @@ exports.EMPLOYEE_TOKEN = "employee";
  * ນອກນັ້ນ (ຂໍ້ມູນພະນັກງານທຸກຄົນ, ບັນຊີ, ເງິນເດືອນ…) ສະເພາະຜູ້ໃຊ້ລະບົບ
  */
 const SELF_SERVICE = /^\/(?:[\w-]+\/me(?:\/|$)|attendance\/scan$|app\/)/;
+// ---- ບໍລິສັດຂອງ token ----
+const CACHE_MS = 60000;
+const companyStatus = new Map();
+const accountCompany = new Map();
+let sole = null;
+/** ຕິດຕັ້ງແບບບໍລິສັດດຽວ (ໂດເມນຂອງບໍລິສັດເອງ / ກ່ອນຍ້າຍຂໍ້ມູນ) — ມີບໍລິສັດດຽວ = ບໍລິສັດນັ້ນ */
+const soleCompanyId = async () => {
+    if (sole && Date.now() - sole.at < CACHE_MS)
+        return sole.id;
+    const rows = await company_1.default.findAll({ attributes: ["_uuid"], order: [["_uuid", "ASC"]], limit: 2 });
+    sole = { id: rows.length === 1 ? rows[0]._uuid : null, at: Date.now() };
+    return sole.id;
+};
+const isCompanyActive = async (id) => {
+    const hit = companyStatus.get(id);
+    if (hit && Date.now() - hit.at < CACHE_MS)
+        return hit.active;
+    const row = await company_1.default.findByPk(id, { attributes: ["_uuid", "status"] });
+    const active = !!row && Number(row.status ?? 1) === 1;
+    companyStatus.set(id, { active, at: Date.now() });
+    return active;
+};
+/** ລືມຄ່າທີ່ຈຳໄວ້ (ຫຼັງສ້າງ / ລະງັບ / ຍ້າຍບໍລິສັດ) */
+const forgetCompanyCache = () => {
+    companyStatus.clear();
+    accountCompany.clear();
+    sole = null;
+};
+exports.forgetCompanyCache = forgetCompanyCache;
+/** ບໍລິສັດຂອງບັນຊີ (company_id ຂອງແຖວ; ບໍ່ມີ = ບໍລິສັດດຽວຂອງລະບົບ) — null = ບໍ່ມີ ຫຼື ຖືກລະງັບ */
+const companyOfAccount = async (companyId) => {
+    const id = Number(companyId) || (await soleCompanyId());
+    return id && (await isCompanyActive(id)) ? id : null;
+};
+exports.companyOfAccount = companyOfAccount;
+/** token ໃໝ່ມີ cid; token ເກົ່າ (ກ່ອນມີຫຼາຍບໍລິສັດ) ຊອກຈາກບັນຊີຜູ້ໃຊ້ / ພະນັກງານ */
+const companyOfToken = async (decoded) => {
+    if (Number(decoded.cid))
+        return (0, exports.companyOfAccount)(Number(decoded.cid));
+    const key = `${decoded.typ ?? "user"}:${decoded.sub}`;
+    const hit = accountCompany.get(key);
+    let id = hit && Date.now() - hit.at < CACHE_MS ? hit.id : undefined;
+    if (id === undefined) {
+        const row = decoded.typ === exports.EMPLOYEE_TOKEN
+            ? await employee_1.default.findByPk(Number(decoded.sub), { attributes: ["_uuid", "company_id"] })
+            : await userModel_1.default.findByPk(Number(decoded.sub), { attributes: ["user_uuid", "company_id"] });
+        id = row?.company_id ?? null;
+        accountCompany.set(key, { id: id ?? null, at: Date.now() });
+    }
+    return (0, exports.companyOfAccount)(id);
+};
 /**
- * Middleware: verifies Bearer token, attaches decoded payload to req.user
+ * Middleware: verifies Bearer token, attaches decoded payload to req.user, ແລ້ວເຮັດ request ທັງໝົດ
+ * ໃນນາມບໍລິສັດຂອງ token (runAsCompany — ທຸກ query ຂອງ model ບໍລິສັດຖືກກັ່ນເອງ)
  */
-const verifyToken = (req, res, next) => {
+const verifyToken = async (req, res, next) => {
     const authHeader = req.headers.authorization;
     if (!authHeader) {
         res.status(401).json({ status: "401", message: "No Authorization header provided" });
@@ -114,10 +173,17 @@ const verifyToken = (req, res, next) => {
             return;
         }
         req.user = decoded;
-        next();
     }
     catch {
         res.status(401).json({ status: "401", message: "Invalid or expired token" });
+        return;
     }
+    const companyId = await companyOfToken(req.user);
+    if (!companyId) {
+        res.status(403).json({ status: "403", message: "ບໍລິສັດຂອງບັນຊີນີ້ຖືກລະງັບ ຫຼື ບໍ່ພົບ" });
+        return;
+    }
+    req.companyId = companyId;
+    (0, tenant_1.runAsCompany)(companyId, () => next());
 };
 exports.verifyToken = verifyToken;

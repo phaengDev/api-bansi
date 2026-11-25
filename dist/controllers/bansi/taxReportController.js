@@ -14,6 +14,7 @@ const glCore_1 = require("./glCore");
 const bansiHelpers_1 = require("./bansiHelpers");
 const journalHelpers_1 = require("./journalHelpers");
 const accountSettingController_1 = require("./accountSettingController");
+const tenant_1 = require("../../utils/tenant");
 /**
  * ລາຍງານອາກອນ — ດຶງຈາກສະໝຸດບັນຊີ (tbl_journal_line) ບໍ່ແມ່ນຈາກເອກະສານໂດຍກົງ ຈຶ່ງລວມທຸກແຫຼ່ງ
  * (ລາຍຮັບ, ລາຍຈ່າຍ, ໃບແຈ້ງໜີ້/ໃບບິນ, ບັນທຶກທົ່ວໄປ) ແລະ ໃບກັບລາຍການ (ຍົກເລີກ = ຕິດລົບ) ໃຫ້ເອງ
@@ -73,7 +74,7 @@ const getVatReport = async (req, res) => {
               SUM(CASE WHEN l.account_id = :vatOut THEN l.credit - l.debit ELSE 0 END) AS vat_out,
               SUM(CASE WHEN l.account_id = :vatIn THEN l.debit - l.credit ELSE 0 END) AS vat_in
        FROM tbl_journal_entry e JOIN tbl_journal_line l ON l.entry_id = e._uuid
-       WHERE e.entry_date BETWEEN :start AND :end AND l.account_id IN (:accounts)
+       WHERE e.entry_date BETWEEN :start AND :end AND l.account_id IN (:accounts) AND ${(0, tenant_1.companySql)("e")}
        GROUP BY e._uuid, e.entry_number, e.entry_date, e.source_type, e.source_id, e.reference, e.description, e.total_debit
        ORDER BY e.entry_date ASC, e._uuid ASC`, {
             type: sequelize_1.QueryTypes.SELECT,
@@ -138,7 +139,7 @@ const pnlOf = async (start, end) => {
      FROM tbl_journal_line l
      JOIN tbl_journal_entry e ON e._uuid = l.entry_id
      JOIN tbl_chart_account a ON a._uuid = l.account_id
-     WHERE e.entry_date BETWEEN :start AND :end AND a.account_group IN (4, 5)
+     WHERE e.entry_date BETWEEN :start AND :end AND a.account_group IN (4, 5) AND ${(0, tenant_1.companySql)("e")}
      GROUP BY a.account_group, a.account_type`, { type: sequelize_1.QueryTypes.SELECT, replacements: { start, end } });
     const sum = (pick) => (0, glCore_1.round2)(rows.filter(pick).reduce((n, r) => n + Number(r.net), 0));
     const revenue = -sum((r) => Number(r.account_group) === 4);
