@@ -4,11 +4,19 @@ const express_1 = require("express");
 const uploadFile_1 = require("../utils/uploadFile");
 const auth_1 = require("../middleware/auth");
 const permission_1 = require("../middleware/permission");
+const salaryAccess_1 = require("../middleware/salaryAccess");
+const auditRoutes_1 = require("../middleware/auditRoutes");
+const recurringExpenseController_1 = require("../controllers/bansi/recurringExpenseController");
+const menuAccess_1 = require("../middleware/menuAccess");
+const auditController_1 = require("../controllers/auditController");
+// ເງິນເດືອນ / ເງິນເບີກ / ເງິນ OT ທີ່ຄິດຈາກເງິນເດືອນ — ຊ່ອນສຳລັບຜູ້ທີ່ບໍ່ມີສິດເມນູເງິນເດືອນ (middleware/salaryAccess)
+const hideEmployeeSalary = (0, salaryAccess_1.hideSalaryFields)("basic_salary");
+const hideSummaryMoney = (0, salaryAccess_1.hideSalaryFields)("advance_balance", "last_payroll");
+const hideOvertimeEstimate = (0, salaryAccess_1.hideSalaryFields)("estimate");
 const userController_1 = require("../controllers/userController");
 const currencyController_1 = require("../controllers/currencyController");
 const bankController_1 = require("../controllers/bankController");
 const menuController_1 = require("../controllers/menuController");
-const workPlanController_1 = require("../controllers/workPlanController");
 // ======== bansi (ບັນຊີ)
 const typeAcountController_1 = require("../controllers/bansi/typeAcountController");
 const typeTreasuryController_1 = require("../controllers/bansi/typeTreasuryController");
@@ -26,6 +34,12 @@ const expenseController_1 = require("../controllers/bansi/expenseController");
 const accountMovement_1 = require("../controllers/bansi/accountMovement");
 const docNumberingController_1 = require("../controllers/bansi/docNumberingController");
 const taxController_1 = require("../controllers/bansi/taxController");
+const accountSettingController_1 = require("../controllers/bansi/accountSettingController");
+const taxReportController_1 = require("../controllers/bansi/taxReportController");
+const taxPaymentController_1 = require("../controllers/bansi/taxPaymentController");
+const fxRevalController_1 = require("../controllers/bansi/fxRevalController");
+const closingController_1 = require("../controllers/bansi/closingController");
+const fixedAssetController_1 = require("../controllers/bansi/fixedAssetController");
 const chartAccountController_1 = require("../controllers/bansi/chartAccountController");
 const journalController_1 = require("../controllers/bansi/journalController");
 const arapController_1 = require("../controllers/bansi/arapController");
@@ -40,6 +54,7 @@ const voiceController_1 = require("../controllers/hr/voiceController");
 const appReleaseController_1 = require("../controllers/hr/appReleaseController");
 const myWorkPlanController_1 = require("../controllers/hr/myWorkPlanController");
 const myMoneyController_1 = require("../controllers/hr/myMoneyController");
+const noteController_1 = require("../controllers/hr/noteController");
 const attendanceController_1 = require("../controllers/hr/attendanceController");
 const payrollController_1 = require("../controllers/hr/payrollController");
 const leaveController_1 = require("../controllers/hr/leaveController");
@@ -57,9 +72,11 @@ const hrHelpers_1 = require("../controllers/hr/hrHelpers");
 const advanceController_1 = require("../controllers/hr/advanceController");
 const approvalController_1 = require("../controllers/hr/approvalController");
 const hrSummaryController_1 = require("../controllers/hr/hrSummaryController");
+const companyDocumentController_1 = require("../controllers/hr/companyDocumentController");
 const taskController_1 = require("../controllers/hr/taskController");
 const birthdayController_1 = require("../controllers/hr/birthdayController");
 const notificationController_1 = require("../controllers/hr/notificationController");
+const weatherController_1 = require("../controllers/hr/weatherController");
 const router = (0, express_1.Router)();
 // ================= public — ທຸກ route ທີ່ຢູ່ເທິງ router.use(verifyToken) ບໍ່ຕ້ອງ login
 router.post("/user/login", auth_1.login);
@@ -87,44 +104,41 @@ router.get("/app/release", appReleaseController_1.getLatestAppRelease);
 // ຜູ້ຊ່ວຍ AI ໃນເມນູແຜນວຽກ (Claude) — ວາງແຜນ, ສະຫຼຸບ, ຖາມ-ຕອບ ກ່ຽວກັບແຜນວຽກຂອງຕົນເອງ
 router.post("/app/ai/chat", aiController_1.aiChat);
 router.post("/app/ai/speak", aiController_1.aiSpeak);
+router.post("/app/ai/transcribe", aiController_1.voiceQuestionUpload, aiController_1.aiTranscribe);
 // ສຽງເວົ້າ "ເຂົ້າວຽກຊ້າ / ອອກກ່ອນເວລາ … ນາທີ" (Gemini TTS, ສຽງຕາມເພດ, ເກັບ cache)
 router.get("/app/voice/attendance", voiceController_1.getAttendanceVoice);
-// ================= ເມນູໜ້າ desktop ບັນຊີ (types 2) + ສະຖານະລັອກ
+// ================= ເມນູໜ້າ desktop ບັນຊີ (types 2) + ສະຖານະລັອກ — main = ສະເພາະເມນູທີ່ຜູ້ໃຊ້ໄດ້ສິດ (tbl_users.menu_access),
+// all = ທຸກເມນູ (ຟອມຜູ້ໃຊ້ຕິກສິດ)
 router.get("/menu/main", menuController_1.getMainMenus);
+router.get("/menu/all", menuController_1.getAllMainMenus);
+// ================= ປະຫວັດການແກ້ໄຂ / ຍົກເລີກ / ລຶບ (ເລື່ອງສຳຄັນ) — ສະເພາະຜູ້ມີສິດເມນູ ຕັ້ງຄ່າຂໍ້ມູນພື້ນຖານ
+router.get("/audit/fetch", (0, menuAccess_1.requireMenu)(menuController_1.USER_ADMIN_MENU_PATH, "ທ່ານບໍ່ມີສິດເບິ່ງປະຫວັດການແກ້ໄຂ"), auditController_1.getAuditLogs);
 // ================= ສະກຸນເງິນ
-router.put("/currency/:id", currencyController_1.updateCurrency);
-router.post("/currency/mt", currencyController_1.updateCurrencyMt);
+router.put("/currency/:id", (0, permission_1.requirePermission)("updates"), currencyController_1.updateCurrency);
+router.post("/currency/mt", (0, permission_1.requirePermission)("updates"), currencyController_1.updateCurrencyMt);
 // ========= ບັນຊີຜູ້ໃຊ້ — ສິດກວດຈາກ tbl_users (requirePermission); ປ່ຽນລະຫັດ: ຕົນເອງ (ໃສ່ລະຫັດເກົ່າ) ຫຼື ມີສິດແກ້ໄຂ
 router.post("/user/create", (0, permission_1.requirePermission)("creates"), userController_1.createUser);
 router.post("/user/fetch", userController_1.getUsers);
 router.get("/user/:id", userController_1.getUserById);
-router.put("/user/password/:id", userController_1.updatePassword);
-router.put("/user/:id", (0, permission_1.requirePermission)("updates"), userController_1.updateUser);
-router.delete("/user/:id", (0, permission_1.requirePermission)("deletes"), userController_1.deleteUser);
+router.put("/user/password/:id", auditRoutes_1.AUDIT.userPassword, userController_1.updatePassword);
+router.put("/user/:id", (0, permission_1.requirePermission)("updates"), auditRoutes_1.AUDIT.userUpdate, userController_1.updateUser);
+router.delete("/user/:id", (0, permission_1.requirePermission)("deletes"), auditRoutes_1.AUDIT.userDelete, userController_1.deleteUser);
 // ========= ທະນາຄານ — ໂລໂກ້ field "logo" ຫຼື "logos"
-router.post("/bank/create", (0, uploadFile_1.createUpload)('logo').fields([{ name: "logo", maxCount: 1 }, { name: "logos", maxCount: 1 }]), bankController_1.createBank);
-router.put("/bank/:id", (0, uploadFile_1.createUpload)('logo').fields([{ name: "logo", maxCount: 1 }, { name: "logos", maxCount: 1 }]), bankController_1.updateBank);
-router.delete("/bank/:id", bankController_1.deleteBank);
+router.post("/bank/create", (0, permission_1.requirePermission)("creates"), (0, uploadFile_1.createUpload)('logo').fields([{ name: "logo", maxCount: 1 }, { name: "logos", maxCount: 1 }]), bankController_1.createBank);
+router.put("/bank/:id", (0, permission_1.requirePermission)("updates"), (0, uploadFile_1.createUpload)('logo').fields([{ name: "logo", maxCount: 1 }, { name: "logos", maxCount: 1 }]), bankController_1.updateBank);
+router.delete("/bank/:id", (0, permission_1.requirePermission)("deletes"), bankController_1.deleteBank);
 router.get("/bank/fetch", bankController_1.fetchBank);
 router.get("/bank", bankController_1.getBankOption);
-// ========= Work Plan (ປະຕິທິນແຜນວຽກ — ເມນູ /calendar ຂອງໜ້າ desktop ບັນຊີ)
-router.post("/workplan/create", workPlanController_1.createWorkPlan);
-router.post("/workplan/fetch", workPlanController_1.fetchWorkPlan);
-router.get("/workplan/date/:id", workPlanController_1.getWorkPlanByDate);
-router.get("/workplan/:id", workPlanController_1.getWorkPlanById);
-router.put("/workplan/done/:id", workPlanController_1.doneWorkPlan);
-router.put("/workplan/:id", workPlanController_1.updateWorkPlan);
-router.delete("/workplan/:id", workPlanController_1.deleteWorkPlan);
 // ========= ໝວດບັນຊີ (bansi type account) routes
 router.get("/type-account/fetch", typeAcountController_1.getTypeAcount);
 router.get("/type-account/option", typeAcountController_1.getTypeAcountOption);
-router.post("/type-account/create", typeAcountController_1.createTypeAcount);
-router.put("/type-account/:id", typeAcountController_1.updateTypeAcount);
+router.post("/type-account/create", (0, permission_1.requirePermission)("creates"), typeAcountController_1.createTypeAcount);
+router.put("/type-account/:id", (0, permission_1.requirePermission)("updates"), typeAcountController_1.updateTypeAcount);
 // ========= ປະເພດບັນຊີ (bansi type treasury) routes — fetch ເປັນ POST ເພາະຮັບ filter { typeId, currencyId } ທາງ body
 router.post("/type-treasury/fetch", typeTreasuryController_1.getTypeTreasury);
-router.post("/type-treasury/create", typeTreasuryController_1.createTypeTreasury);
-router.put("/type-treasury/:id", typeTreasuryController_1.updateTypeTreasury);
-router.delete("/type-treasury/:id", typeTreasuryController_1.deleteTypeTreasury);
+router.post("/type-treasury/create", (0, permission_1.requirePermission)("creates"), typeTreasuryController_1.createTypeTreasury);
+router.put("/type-treasury/:id", (0, permission_1.requirePermission)("updates"), typeTreasuryController_1.updateTypeTreasury);
+router.delete("/type-treasury/:id", (0, permission_1.requirePermission)("deletes"), typeTreasuryController_1.deleteTypeTreasury);
 router.get("/type-treasury/option", typeTreasuryController_1.getTypeTreasurOption);
 router.post("/type-treasury/option", typeTreasuryController_1.getTypeTreasurOption);
 router.get("/type-treasury/bytype/:id", typeTreasuryController_1.getTreasurbytype);
@@ -133,118 +147,165 @@ router.post("/treasury-account/fetch", treasuryAcountController_1.getTreasuryAco
 router.get("/treasury-account/option", treasuryAcountController_1.getAcountOption);
 router.post("/treasury-account/option", treasuryAcountController_1.getTreasuryAcountOption);
 router.post("/treasury-account/option/except", treasuryAcountController_1.getAcountOptionExcept);
-router.post("/treasury-account/create", treasuryAcountController_1.createTreasuryAcount);
+router.post("/treasury-account/create", (0, permission_1.requirePermission)("creates"), treasuryAcountController_1.createTreasuryAcount);
 router.get("/treasury-account/typeone/:id", treasuryAcountController_1.getTreasurtypeone);
 // ລາກຍ້າຍບັດ — ກ່ອນ /:id ບໍ່ດັ່ງນັ້ນ "sort" ຈະຖືກຈັບເປັນ :id
 router.put("/treasury-account/sort", (0, permission_1.requirePermission)("updates"), treasuryAcountController_1.sortTreasuryAccounts);
-router.put("/treasury-account/:id", treasuryAcountController_1.updateTreasuryAcount);
+router.put("/treasury-account/:id", (0, permission_1.requirePermission)("updates"), treasuryAcountController_1.updateTreasuryAcount);
 // ========= ໂອນເງິນລະຫວ່າງບັນຊີ (bansi transfer money) routes
 router.post("/transfer-money/fetch", transferMoneyControlle_1.getTransferMoney);
-router.post("/transfer-money/create", transferMoneyControlle_1.createTransferMoney);
+router.post("/transfer-money/create", (0, permission_1.requirePermission)("creates"), transferMoneyControlle_1.createTransferMoney);
 // ປະຫວັດເງິນເຂົ້າ-ອອກ ຂອງບັນຊີດຽວ (ໜ້າປຶ້ມບັນຊີໃຫຍ່)
 router.post("/transfer-money/statement", transferMoneyControlle_1.getAccountStatement);
 // ========= ປະເພດລາຍຮັບ-ລາຍຈ່າຍ (bansi finance categories) routes — :id ຂອງ fetch/option ແມ່ນ typestatus (1 ລາຍຮັບ, 2 ລາຍຈ່າຍ), ບໍ່ແມ່ນ base64
 router.get("/finance-category/fetch/:id", typeinexpController_1.getTypeInexp);
 router.get("/finance-category/option/:id", typeinexpController_1.getTypeInexpOption);
-router.post("/finance-category/create", typeinexpController_1.createTypeInexp);
-router.put("/finance-category/:id", typeinexpController_1.updateTypeInexp);
+router.post("/finance-category/create", (0, permission_1.requirePermission)("creates"), typeinexpController_1.createTypeInexp);
+router.put("/finance-category/:id", (0, permission_1.requirePermission)("updates"), typeinexpController_1.updateTypeInexp);
 // ຟອມລາຍຮັບ/ລາຍຈ່າຍ ເພີ່ມລາຍການຍ່ອຍໃໝ່ໄດ້ເລີຍ (ບໍ່ຕ້ອງໄປໜ້າຕັ້ງຄ່າ)
 router.post("/finance-category/sub/:id", (0, permission_1.requirePermission)("creates", "updates"), typeinexpController_1.addSubCategory);
 // ========= ຕັ້ງຄ່າບັນຊີ (bansi settings)
 // ປີການເງິນ
 router.get("/fiscal-year/fetch", fiscalYearController_1.getFiscalYears);
 router.get("/fiscal-year/option", fiscalYearController_1.getFiscalYearOption);
-router.post("/fiscal-year/create", fiscalYearController_1.createFiscalYear);
-router.put("/fiscal-year/current/:id", fiscalYearController_1.setCurrentFiscalYear);
-router.put("/fiscal-year/close/:id", fiscalYearController_1.closeFiscalYear);
-router.put("/fiscal-year/reopen/:id", fiscalYearController_1.reopenFiscalYear);
-router.put("/fiscal-year/:id", fiscalYearController_1.updateFiscalYear);
-router.delete("/fiscal-year/:id", fiscalYearController_1.deleteFiscalYear);
+router.post("/fiscal-year/create", (0, permission_1.requirePermission)("creates"), fiscalYearController_1.createFiscalYear);
+router.put("/fiscal-year/current/:id", (0, permission_1.requirePermission)("updates"), fiscalYearController_1.setCurrentFiscalYear);
+router.put("/fiscal-year/close/:id", (0, permission_1.requirePermission)("updates"), auditRoutes_1.AUDIT.fiscalClose, fiscalYearController_1.closeFiscalYear);
+router.put("/fiscal-year/reopen/:id", (0, permission_1.requirePermission)("updates"), auditRoutes_1.AUDIT.fiscalReopen, fiscalYearController_1.reopenFiscalYear);
+router.put("/fiscal-year/:id", (0, permission_1.requirePermission)("updates"), auditRoutes_1.AUDIT.fiscalUpdate, fiscalYearController_1.updateFiscalYear);
+router.delete("/fiscal-year/:id", (0, permission_1.requirePermission)("deletes"), auditRoutes_1.AUDIT.fiscalDelete, fiscalYearController_1.deleteFiscalYear);
 // ອັດຕາແລກປ່ຽນ (ປະຫວັດ) — ບັນທຶກແລ້ວອັບເດດ tbl_currency.reate ໃຫ້ເອງ
 router.post("/exchange-rate/fetch", exchangeRateController_1.getExchangeRates);
-router.post("/exchange-rate/create", exchangeRateController_1.createExchangeRate);
-router.delete("/exchange-rate/:id", exchangeRateController_1.deleteExchangeRate);
+router.post("/exchange-rate/create", (0, permission_1.requirePermission)("creates"), exchangeRateController_1.createExchangeRate);
+router.delete("/exchange-rate/:id", (0, permission_1.requirePermission)("deletes"), exchangeRateController_1.deleteExchangeRate);
 // ຍອດຍົກມາ — body { fiscal_id } / { fiscal_id, items[] }
 router.post("/opening-balance/fetch", openingBalanceController_1.getOpeningBalances);
-router.post("/opening-balance/save", openingBalanceController_1.saveOpeningBalances);
+router.post("/opening-balance/save", (0, permission_1.requirePermission)("creates", "updates"), openingBalanceController_1.saveOpeningBalances);
 // ວິທີຊຳລະເງິນ
 router.get("/payment-method/fetch", paymentMethodController_1.getPaymentMethods);
 router.get("/payment-method/option", paymentMethodController_1.getPaymentMethodOption);
-router.post("/payment-method/create", paymentMethodController_1.createPaymentMethod);
-router.put("/payment-method/:id", paymentMethodController_1.updatePaymentMethod);
+router.post("/payment-method/create", (0, permission_1.requirePermission)("creates"), paymentMethodController_1.createPaymentMethod);
+router.put("/payment-method/:id", (0, permission_1.requirePermission)("updates"), paymentMethodController_1.updatePaymentMethod);
 // ປະເພດປຶ້ມບັນຊີ
 router.get("/journal-type/fetch", journalTypeController_1.getJournalTypes);
 router.get("/journal-type/option", journalTypeController_1.getJournalTypeOption);
-router.post("/journal-type/create", journalTypeController_1.createJournalType);
-router.put("/journal-type/:id", journalTypeController_1.updateJournalType);
+router.post("/journal-type/create", (0, permission_1.requirePermission)("creates"), journalTypeController_1.createJournalType);
+router.put("/journal-type/:id", (0, permission_1.requirePermission)("updates"), journalTypeController_1.updateJournalType);
 // ເລກທີເອກະສານ — /next/:code ອອກເລກໃໝ່ (code ເປັນ doc_code ທຳມະດາ ບໍ່ແມ່ນ base64)
 router.get("/doc-numbering/fetch", docNumberingController_1.getDocNumberings);
 router.get("/doc-numbering/option", docNumberingController_1.getDocNumberingOption);
-router.post("/doc-numbering/create", docNumberingController_1.createDocNumbering);
-router.post("/doc-numbering/next/:code", docNumberingController_1.nextDocNumber);
-router.put("/doc-numbering/:id", docNumberingController_1.updateDocNumbering);
+router.post("/doc-numbering/create", (0, permission_1.requirePermission)("creates"), docNumberingController_1.createDocNumbering);
+router.post("/doc-numbering/next/:code", (0, permission_1.requirePermission)("creates"), docNumberingController_1.nextDocNumber);
+router.put("/doc-numbering/:id", (0, permission_1.requirePermission)("updates"), docNumberingController_1.updateDocNumbering);
 // ອາກອນ
 router.get("/tax/fetch", taxController_1.getTaxes);
 router.get("/tax/option", taxController_1.getTaxOption);
-router.post("/tax/create", taxController_1.createTax);
-router.put("/tax/:id", taxController_1.updateTax);
+router.post("/tax/create", (0, permission_1.requirePermission)("creates"), taxController_1.createTax);
+router.put("/tax/:id", (0, permission_1.requirePermission)("updates"), auditRoutes_1.AUDIT.taxUpdate, taxController_1.updateTax);
+// ລາຍງານອາກອນ (ຈາກສະໝຸດບັນຊີ)
+router.post("/tax/vat-report", taxReportController_1.getVatReport);
+router.post("/tax/profit-tax", taxReportController_1.getProfitTax);
+router.post("/tax/profit-tax/post", (0, permission_1.requirePermission)("creates", "updates"), taxReportController_1.postProfitTax);
+// ອາກອນຫັກ ນ ທີ່ຈ່າຍ
+router.post("/wht/fetch", taxReportController_1.getWithholdings);
+router.post("/wht/create", (0, permission_1.requirePermission)("creates"), taxReportController_1.createWithholding);
+router.put("/wht/cancel/:id", (0, permission_1.requirePermission)("deletes"), taxReportController_1.cancelWithholding);
+// ນຳສົ່ງອາກອນໃຫ້ລັດ (ບັນຊີແບບຄົບຕາມມາດຕະຖານ)
+router.post("/tax-payment/outstanding", taxPaymentController_1.getTaxOutstanding);
+router.post("/tax-payment/fetch", taxPaymentController_1.getTaxPayments);
+router.post("/tax-payment/create", (0, permission_1.requirePermission)("creates"), taxPaymentController_1.createTaxPayment);
+router.put("/tax-payment/cancel/:id", (0, permission_1.requirePermission)("deletes"), taxPaymentController_1.cancelTaxPayment);
+// ປັບມູນຄ່າເງິນຕາຕ່າງປະເທດທ້າຍເດືອນ
+router.post("/fx-reval/preview", fxRevalController_1.previewFxReval);
+router.post("/fx-reval/post", (0, permission_1.requirePermission)("creates"), fxRevalController_1.postFxReval);
+router.delete("/fx-reval/:month", (0, permission_1.requirePermission)("deletes"), fxRevalController_1.undoFxReval);
+// ຕັ້ງຄ່າບັນຊີຂອງບໍລິສັດ — ຮູບແບບຕົວເລກ, ເລກອາກອນ, ຜູ້ເຊັນງົບ, ຟັງຊັນທີ່ໃຊ້, ນະໂຍບາຍບັນຊີ
+router.get("/account-setting", accountSettingController_1.getAccountSetting);
+router.put("/account-setting", (0, permission_1.requirePermission)("updates"), auditRoutes_1.AUDIT.settingUpdate, accountSettingController_1.updateAccountSetting);
+// ປິດງວດປະຈຳເດືອນ (lock_date) + ລາຍການກວດ, ກະທົບຍອດທະນາຄານ
+router.get("/period-close/status", closingController_1.getPeriodCloseStatus);
+router.put("/period-close/close", (0, permission_1.requirePermission)("updates"), auditRoutes_1.AUDIT.periodClose, closingController_1.closePeriod);
+router.put("/period-close/reopen", (0, permission_1.requirePermission)("updates"), auditRoutes_1.AUDIT.periodReopen, closingController_1.reopenPeriod);
+router.get("/bank-rec/accounts", closingController_1.getBankRecAccounts);
+router.post("/bank-rec/history", closingController_1.getBankRecHistory);
+router.post("/bank-rec/open", closingController_1.openBankRec);
+router.post("/bank-rec/save", (0, permission_1.requirePermission)("creates", "updates"), closingController_1.saveBankRec);
+router.delete("/bank-rec/:id", (0, permission_1.requirePermission)("deletes"), closingController_1.deleteBankRec);
+// ຊັບສົມບັດຄົງທີ່ — ທະບຽນ, ຄ່າຫຼຸ້ຍຫ້ຽນລາຍເດືອນ, ຈຳໜ່າຍ, ຕາຕະລາງ
+router.get("/fixed-asset/fetch", fixedAssetController_1.getFixedAssets);
+router.get("/fixed-asset/runs", fixedAssetController_1.getDepreciationRuns);
+router.post("/fixed-asset/schedule", fixedAssetController_1.getAssetSchedule);
+router.post("/fixed-asset/depreciation-preview", fixedAssetController_1.previewDepreciation);
+router.post("/fixed-asset/depreciate", (0, permission_1.requirePermission)("creates"), fixedAssetController_1.runDepreciation);
+router.delete("/fixed-asset/depreciate/:month", (0, permission_1.requirePermission)("deletes"), fixedAssetController_1.undoDepreciation);
+router.post("/fixed-asset/create", (0, permission_1.requirePermission)("creates"), fixedAssetController_1.createFixedAsset);
+router.post("/fixed-asset/dispose/:id", (0, permission_1.requirePermission)("updates"), fixedAssetController_1.disposeFixedAsset);
+router.put("/fixed-asset/restore/:id", (0, permission_1.requirePermission)("updates"), fixedAssetController_1.restoreFixedAsset);
+router.put("/fixed-asset/:id", (0, permission_1.requirePermission)("updates"), fixedAssetController_1.updateFixedAsset);
+router.delete("/fixed-asset/:id", (0, permission_1.requirePermission)("deletes"), fixedAssetController_1.deleteFixedAsset);
 // ລະຫັດຜ່ານເຂົ້າເມນູ desktop ບັນຊີ (tbl_main_menu.password) — ລາຍການເມນູ + ສະຖານະລັອກ ຢູ່ GET /menu/main
 router.post("/menu-lock/verify", menuLockController_1.verifyMenuLock);
-router.post("/menu-lock/save", menuLockController_1.saveMenuLock);
-router.post("/menu-lock/remove", menuLockController_1.removeMenuLock);
+router.post("/menu-lock/save", (0, permission_1.requirePermission)("updates"), auditRoutes_1.AUDIT.menuLock, menuLockController_1.saveMenuLock);
+router.post("/menu-lock/remove", (0, permission_1.requirePermission)("updates"), auditRoutes_1.AUDIT.menuUnlock, menuLockController_1.removeMenuLock);
 // ລາຍຮັບ (ບັນທຶກບັນຊີປະຈຳວັນ) — ບັນທຶກແລ້ວເງິນເຂົ້າບັນຊີເງິນຄັງທັນທີ, ຍົກເລີກ = ຫັກຄືນ; ໄຟລ໌ field "file_doct"
 router.post("/income/fetch", incomeController_1.getIncomes);
-router.post("/income/create", (0, uploadFile_1.createUploadFile)("income").single("file_doct"), incomeController_1.createIncome);
-router.put("/income/cancel/:id", incomeController_1.cancelIncome);
+router.post("/income/create", (0, permission_1.requirePermission)("creates"), (0, uploadFile_1.createUploadFile)("income").single("file_doct"), incomeController_1.createIncome);
+router.put("/income/cancel/:id", (0, permission_1.requirePermission)("deletes"), auditRoutes_1.AUDIT.incomeCancel, incomeController_1.cancelIncome);
 router.get("/income/download/:id", incomeController_1.downloadIncomeFile);
 // ປະຫວັດການເຄື່ອນໄຫວຂອງບັນຊີເງິນຄັງ (tbl_account_movement) — ທຸກການປ່ຽນຍອດ: ຍອດກ່ອນ / ເຂົ້າ-ອອກ / ຍອດຫຼັງ
 router.post("/account-movement/fetch", accountMovement_1.getAccountMovements);
-router.put("/income/:id", (0, uploadFile_1.createUploadFile)("income").single("file_doct"), incomeController_1.updateIncome);
+router.put("/income/:id", (0, permission_1.requirePermission)("updates"), (0, uploadFile_1.createUploadFile)("income").single("file_doct"), auditRoutes_1.AUDIT.incomeUpdate, incomeController_1.updateIncome);
 // ລາຍຈ່າຍ (ຫົວ + ລາຍການຍ່ອຍ) — /expense/:id ຢູ່ທ້າຍສຸດ ບໍ່ໃຫ້ທັບ /expense/cancel, /expense/download
 router.post("/expense/fetch", expenseController_1.getExpenses);
-router.post("/expense/create", (0, uploadFile_1.createUploadFile)("expense").single("file_doct"), expenseController_1.createExpense);
-router.put("/expense/cancel/:id", expenseController_1.cancelExpense);
+router.post("/expense/create", (0, permission_1.requirePermission)("creates"), (0, uploadFile_1.createUploadFile)("expense").single("file_doct"), expenseController_1.createExpense);
+// ລາຍຈ່າຍປະຈຳເດືອນ (ແມ່ແບບຈາກລາຍຈ່າຍທີ່ບັນທຶກແລ້ວ) — ບັນທຶກແທ້ຜ່ານ /expense/create (recurring_id)
+router.get("/expense-recurring", recurringExpenseController_1.getRecurringExpenses);
+router.post("/expense-recurring/from-expense/:id", (0, permission_1.requirePermission)("creates"), recurringExpenseController_1.createRecurringFromExpense);
+router.put("/expense-recurring/:id", (0, permission_1.requirePermission)("updates"), recurringExpenseController_1.updateRecurringExpense);
+router.delete("/expense-recurring/:id", (0, permission_1.requirePermission)("deletes"), auditRoutes_1.AUDIT.recurringDelete, recurringExpenseController_1.deleteRecurringExpense);
+router.put("/expense/cancel/:id", (0, permission_1.requirePermission)("deletes"), auditRoutes_1.AUDIT.expenseCancel, expenseController_1.cancelExpense);
 router.get("/expense/download/:id", expenseController_1.downloadExpenseFile);
-router.put("/expense/:id", (0, uploadFile_1.createUploadFile)("expense").single("file_doct"), expenseController_1.updateExpense);
+router.put("/expense/:id", (0, permission_1.requirePermission)("updates"), (0, uploadFile_1.createUploadFile)("expense").single("file_doct"), auditRoutes_1.AUDIT.expenseUpdate, expenseController_1.updateExpense);
 // ========= ບັນຊີຄູ່ (GL) — ຕາຕະລາງ ແລະ ຜັງບັນຊີເລີ່ມຕົ້ນ ສ້າງເອງຕອນເປີດ server (runAutoSync + seedGlDefaults)
 // ຜັງບັນຊີ
 router.get("/chart-account/fetch", chartAccountController_1.getChartAccounts);
 router.get("/chart-account/option", chartAccountController_1.getChartAccountOption);
-router.post("/chart-account/create", chartAccountController_1.createChartAccount);
-router.put("/chart-account/:id", chartAccountController_1.updateChartAccount);
-router.delete("/chart-account/:id", chartAccountController_1.deleteChartAccount);
+router.post("/chart-account/create", (0, permission_1.requirePermission)("creates"), chartAccountController_1.createChartAccount);
+router.put("/chart-account/:id", (0, permission_1.requirePermission)("updates"), auditRoutes_1.AUDIT.accountUpdate, chartAccountController_1.updateChartAccount);
+router.delete("/chart-account/:id", (0, permission_1.requirePermission)("deletes"), auditRoutes_1.AUDIT.accountDelete, chartAccountController_1.deleteChartAccount);
 // ຜູກບັນຊີ (ປະເພດລາຍຮັບ-ລາຍຈ່າຍ, ບັນຊີເງິນຄັງ, ບົດບາດຂອງລະບົບ)
 router.get("/gl-mapping/fetch", chartAccountController_1.getGlMappings);
-router.post("/gl-mapping/save", chartAccountController_1.saveGlMappings);
+router.post("/gl-mapping/save", (0, permission_1.requirePermission)("updates"), chartAccountController_1.saveGlMappings);
 // ສະຖານະ + ລົງບັນຊີຍ້ອນຫຼັງໃຫ້ເອກະສານເກົ່າ
 router.get("/gl/status", chartAccountController_1.getGlStatus);
-router.post("/gl/rebuild", chartAccountController_1.rebuildGl);
+router.post("/gl/rebuild", (0, permission_1.requirePermission)("updates"), chartAccountController_1.rebuildGl);
 // ສະໝຸດບັນຊີ: ລາຍການ, ບັນທຶກທົ່ວໄປ, ກັບລາຍການ
 router.post("/journal-entry/fetch", journalController_1.getJournalEntries);
-router.post("/journal-entry/create", journalController_1.createJournalEntry);
-router.put("/journal-entry/reverse/:id", journalController_1.reverseJournalEntry);
+router.post("/journal-entry/create", (0, permission_1.requirePermission)("creates"), journalController_1.createJournalEntry);
+router.put("/journal-entry/reverse/:id", (0, permission_1.requirePermission)("deletes"), auditRoutes_1.AUDIT.journalReverse, journalController_1.reverseJournalEntry);
 // ຍອດຕາມບັນຊີ (ງົບທົດລອງ, ໃບສະຫຼຸບຊັບສົມບັດ) ແລະ ປຶ້ມບັນຊີໃຫຍ່ຂອງບັນຊີດຽວ
 router.post("/gl/balances", journalController_1.getGlBalances);
 router.post("/gl/ledger", journalController_1.getGlLedger);
 // ========= ລູກໜີ້ (kind 1) / ເຈົ້າໜີ້ (kind 2)
 router.get("/partner/fetch", arapController_1.getPartners);
-router.post("/partner/create", arapController_1.createPartner);
-router.put("/partner/:id", arapController_1.updatePartner);
-// ໃບແຈ້ງໜີ້ / ໃບບິນ — ຍົກເລີກໄດ້ສະເພາະໃບທີ່ຍັງບໍ່ໄດ້ຕັດໜີ້
+router.post("/partner/create", (0, permission_1.requirePermission)("creates"), arapController_1.createPartner);
+router.put("/partner/:id", (0, permission_1.requirePermission)("updates"), arapController_1.updatePartner);
+// ໃບແຈ້ງໜີ້ / ໃບບິນ — ແກ້ໄຂ/ຍົກເລີກໄດ້ສະເພາະໃບທີ່ຍັງບໍ່ໄດ້ຕັດໜີ້ (ສິດ ເພີ່ມ / ແກ້ໄຂ / ລຶບ ຂອງຜູ້ໃຊ້)
 router.post("/partner-doc/fetch", arapController_1.getPartnerDocs);
-router.post("/partner-doc/create", arapController_1.createPartnerDoc);
-router.put("/partner-doc/cancel/:id", arapController_1.cancelPartnerDoc);
+router.post("/partner-doc/create", (0, permission_1.requirePermission)("creates"), arapController_1.createPartnerDoc);
+router.put("/partner-doc/update/:id", (0, permission_1.requirePermission)("updates"), auditRoutes_1.AUDIT.docUpdate, arapController_1.updatePartnerDoc);
+router.put("/partner-doc/cancel/:id", (0, permission_1.requirePermission)("deletes"), auditRoutes_1.AUDIT.docCancel, arapController_1.cancelPartnerDoc);
 // ຮັບ / ຈ່າຍຊຳລະ (ຕັດໜີ້ຫຼາຍໃບໄດ້) — ເງິນເຂົ້າ/ອອກ ບັນຊີເງິນຄັງ
 router.post("/partner-payment/fetch", arapController_1.getPartnerPayments);
-router.post("/partner-payment/create", arapController_1.createPartnerPayment);
-router.put("/partner-payment/cancel/:id", arapController_1.cancelPartnerPayment);
+router.post("/partner-payment/create", (0, permission_1.requirePermission)("creates"), arapController_1.createPartnerPayment);
+router.put("/partner-payment/cancel/:id", (0, permission_1.requirePermission)("deletes"), auditRoutes_1.AUDIT.paymentCancel, arapController_1.cancelPartnerPayment);
 // ========= ງົບປະມານລາຍຈ່າຍ (ຕາມໝວດລາຍຈ່າຍ ຕໍ່ປີການເງິນ) — ຍອດໃຊ້ຈິງຄິດຈາກລາຍຈ່າຍ; /check ໃຫ້ຟອມລາຍຈ່າຍເຕືອນເກີນງົບ
 router.post("/budget/fetch", budgetController_1.getBudgets);
 router.post("/budget/expenses", budgetController_1.getBudgetExpenses);
 router.post("/budget/check", budgetController_1.checkBudget);
-router.post("/budget/create", budgetController_1.createBudget);
-router.put("/budget/:id", budgetController_1.updateBudget);
-router.delete("/budget/:id", budgetController_1.deleteBudget);
+router.post("/budget/create", (0, permission_1.requirePermission)("creates"), budgetController_1.createBudget);
+router.put("/budget/:id", (0, permission_1.requirePermission)("updates"), budgetController_1.updateBudget);
+router.delete("/budget/:id", (0, permission_1.requirePermission)("deletes"), budgetController_1.deleteBudget);
 // ========= ຂໍ້ມູນພື້ນຖານ (HR): ແຂວງ/ເມືອງ, ພະແນກ + ຕຳແໜ່ງ, ພະນັກງານ + ເອກະສານ — ການແກ້ໄຂກວດສິດຂອງຜູ້ໃຊ້
 router.get("/address/province", departmentController_1.getProvinces);
 router.get("/department/fetch", departmentController_1.getDepartments);
@@ -274,13 +335,14 @@ router.delete("/skill-type/:id", (0, permission_1.requirePermission)("deletes"),
 router.post("/skill/create", (0, permission_1.requirePermission)("creates"), skillController_1.saveSkill);
 router.put("/skill/:id", (0, permission_1.requirePermission)("updates"), skillController_1.saveSkill);
 router.delete("/skill/:id", (0, permission_1.requirePermission)("deletes"), skillController_1.deleteSkill);
-router.put("/employee/skills/:id", (0, permission_1.requirePermission)("updates"), skillController_1.setEmployeeSkills);
-router.post("/employee/resume/:id", (0, permission_1.requirePermission)("updates"), hrHelpers_1.documentUpload, resumeController_1.createResume);
-router.put("/employee/resume-line/:id", (0, permission_1.requirePermission)("updates"), hrHelpers_1.documentUpload, resumeController_1.updateResume);
-router.delete("/employee/resume-line/:id", (0, permission_1.requirePermission)("updates"), resumeController_1.deleteResume);
+router.put("/employee/skills/:id", (0, permission_1.requirePermission)("updates"), hideEmployeeSalary, skillController_1.setEmployeeSkills);
+router.post("/employee/resume/:id", (0, permission_1.requirePermission)("updates"), hrHelpers_1.documentUpload, hideEmployeeSalary, resumeController_1.createResume);
+router.put("/employee/resume-line/:id", (0, permission_1.requirePermission)("updates"), hrHelpers_1.documentUpload, hideEmployeeSalary, resumeController_1.updateResume);
+router.delete("/employee/resume-line/:id", (0, permission_1.requirePermission)("updates"), hideEmployeeSalary, resumeController_1.deleteResume);
 router.get("/employee/resume-line/file/:id", resumeController_1.downloadResumeFile);
-router.get("/employee/fetch", employeeController_1.getEmployees);
-router.get("/employee/option", employeeController_1.getEmployeeOption);
+router.get("/employee/fetch", hideEmployeeSalary, employeeController_1.getEmployees);
+router.get("/employee/expiring", hrSummaryController_1.getExpiring);
+router.get("/employee/option", hideEmployeeSalary, employeeController_1.getEmployeeOption);
 // ຂໍ້ມູນຂອງຕົນເອງ (app ມືຖືຂອງພະນັກງານ — ບັນຊີຕ້ອງຜູກກັບພະນັກງານ)
 router.get("/employee/me", employeeController_1.getMyEmployee);
 router.put("/employee/me/profile", hrHelpers_1.profileUpload, employeeController_1.updateMyProfilePhoto);
@@ -293,6 +355,14 @@ router.get("/employee/me/workplan/:id", myWorkPlanController_1.getMyWorkPlan);
 router.put("/employee/me/workplan/:id", myWorkPlanController_1.updateMyWorkPlan);
 router.post("/employee/me/workplan/:id/progress", myWorkPlanController_1.addMyWorkPlanProgress);
 router.delete("/employee/me/workplan/:id", myWorkPlanController_1.deleteMyWorkPlan);
+// ໂນດສ່ວນຕົວ (app → ເມນູ "ໂນດ") — ຂໍ້ຄວາມ + ຮູບຂີດແຕ້ມ, ສະເພາະຂອງຕົນເອງ
+router.get("/note/me", noteController_1.getMyNotes);
+router.post("/note/me", noteController_1.createMyNote);
+router.post("/note/me/folders", noteController_1.createMyNoteFolder);
+router.put("/note/me/folders/:id", noteController_1.renameMyNoteFolder);
+router.delete("/note/me/folders/:id", noteController_1.deleteMyNoteFolder);
+router.put("/note/me/:id", noteController_1.updateMyNote);
+router.delete("/note/me/:id", noteController_1.deleteMyNote);
 // ບັນຊີເງິນສ່ວນຕົວຂອງພະນັກງານ (app) — ເຫັນສະເພາະຂອງຕົນເອງ; ຮູບໃບບິນເປີດຜ່ານ API ນີ້ເທົ່ານັ້ນ
 router.get("/money/me/accounts", myMoneyController_1.getMyMoneyAccounts);
 router.post("/money/me/accounts", myMoneyController_1.createMyMoneyAccount);
@@ -309,21 +379,29 @@ router.get("/money/me/entries/:id/photo", myMoneyController_1.getMyMoneyEntryPho
 router.put("/money/me/entries/:id", hrHelpers_1.receiptUpload, myMoneyController_1.updateMyMoneyEntry);
 router.delete("/money/me/entries/:id", myMoneyController_1.deleteMyMoneyEntry);
 router.get("/money/me/summary", myMoneyController_1.getMyMoneySummary);
-router.get("/employee/summary/:id", hrSummaryController_1.getEmployeeSummary);
-router.post("/employee/create", (0, permission_1.requirePermission)("creates"), hrHelpers_1.profileUpload, employeeController_1.createEmployee);
+router.get("/employee/summary/:id", hideSummaryMoney, hrSummaryController_1.getEmployeeSummary);
+// ປະຫວັດເງິນເດືອນ (ຈາກໃບເງິນເດືອນທີ່ຈ່າຍແລ້ວ + ປະຫວັດການແກ້ໄຂ) — ສະເພາະຜູ້ມີສິດເມນູເງິນເດືອນ
+router.get("/employee/salary-history/:id", salaryAccess_1.requireSalaryAccess, hrSummaryController_1.getSalaryHistory);
+router.post("/employee/create", (0, permission_1.requirePermission)("creates"), hrHelpers_1.profileUpload, hideEmployeeSalary, employeeController_1.createEmployee);
 // ເອກະສານ: POST :id = ພະນັກງານ, GET/DELETE :id = ເອກະສານ — ໄຟລ໌ບໍ່ມີ URL ສາທາລະນະ ດາວໂຫຼດຜ່ານນີ້ເທົ່ານັ້ນ
-router.post("/employee/document/:id", (0, permission_1.requirePermission)("updates"), hrHelpers_1.documentUpload, employeeController_1.uploadEmployeeDocuments);
-router.put("/employee/document/:id", (0, permission_1.requirePermission)("updates"), employeeController_1.updateEmployeeDocument);
+router.post("/employee/document/:id", (0, permission_1.requirePermission)("updates"), hrHelpers_1.documentUpload, hideEmployeeSalary, employeeController_1.uploadEmployeeDocuments);
+router.put("/employee/document/:id", (0, permission_1.requirePermission)("updates"), hideEmployeeSalary, employeeController_1.updateEmployeeDocument);
 router.get("/employee/document/download/:id", employeeController_1.downloadEmployeeDocument);
-router.delete("/employee/document/:id", (0, permission_1.requirePermission)("updates"), employeeController_1.deleteEmployeeDocument);
+router.delete("/employee/document/:id", (0, permission_1.requirePermission)("updates"), hideEmployeeSalary, employeeController_1.deleteEmployeeDocument);
 // ຕັ້ງລະຫັດຜ່ານ app ຂອງພະນັກງານຄືນເປັນຄ່າເລີ່ມຕົ້ນ (ກ່ອນ /employee/:id)
-router.put("/employee/app-password/:id", (0, permission_1.requirePermission)("updates"), employeeController_1.resetAppPassword);
-router.put("/employee/:id", (0, permission_1.requirePermission)("updates"), hrHelpers_1.profileUpload, employeeController_1.updateEmployee);
-router.delete("/employee/:id", (0, permission_1.requirePermission)("deletes"), employeeController_1.deleteEmployee);
+router.put("/employee/app-password/:id", (0, permission_1.requirePermission)("updates"), hideEmployeeSalary, auditRoutes_1.AUDIT.employeeAppPassword, employeeController_1.resetAppPassword);
+router.put("/employee/:id", (0, permission_1.requirePermission)("updates"), hrHelpers_1.profileUpload, hideEmployeeSalary, auditRoutes_1.AUDIT.employeeUpdate, employeeController_1.updateEmployee);
+router.delete("/employee/:id", (0, permission_1.requirePermission)("deletes"), hideEmployeeSalary, auditRoutes_1.AUDIT.employeeDelete, employeeController_1.deleteEmployee);
 // ຂໍ້ມູນບໍລິສັດ (ແຖວດຽວ) — ພິກັດ + ໄລຍະສະແກນ, ເວລາເຂົ້າ-ອອກວຽກ, ວັນພັກ
 router.get("/company", companyController_1.getCompany);
-router.put("/company", (0, permission_1.requirePermission)("updates"), hrHelpers_1.companyLogoUpload, companyController_1.saveCompany);
+router.put("/company", (0, permission_1.requirePermission)("updates"), hrHelpers_1.companyLogoUpload, auditRoutes_1.AUDIT.companyUpdate, companyController_1.saveCompany);
 // ຮູບເສື້ອເຄື່ອງແບບ 1 ໂປໂລບໍລິສັດ, 2 ເສື້ອເຊີດ, 3 ເສື້ອທຳມະດາ
+// ເອກະສານບໍລິສັດ (ໃບທະບຽນ, ໃບອະນຸຍາດ…) ພ້ອມວັນໝົດອາຍຸ — ກ່ອນ /company/uniform
+router.get("/company/document", companyDocumentController_1.getCompanyDocuments);
+router.get("/company/document/download/:id", companyDocumentController_1.downloadCompanyDocument);
+router.post("/company/document", (0, permission_1.requirePermission)("creates"), hrHelpers_1.companyDocUpload, companyDocumentController_1.createCompanyDocument);
+router.put("/company/document/:id", (0, permission_1.requirePermission)("updates"), hrHelpers_1.companyDocUpload, auditRoutes_1.AUDIT.companyDocUpdate, companyDocumentController_1.updateCompanyDocument);
+router.delete("/company/document/:id", (0, permission_1.requirePermission)("deletes"), auditRoutes_1.AUDIT.companyDocDelete, companyDocumentController_1.deleteCompanyDocument);
 router.put("/company/uniform/:type", (0, permission_1.requirePermission)("updates"), hrHelpers_1.uniformPhotoUpload, companyController_1.saveUniformPhoto);
 router.delete("/company/uniform/:type", (0, permission_1.requirePermission)("updates"), companyController_1.removeUniformPhoto);
 // QR ສະແກນເຂົ້າ-ອອກວຽກ (HR) — ລະຫັດລັບຂອງ QR ບໍ່ອອກທາງ GET /company
@@ -338,6 +416,8 @@ router.delete("/app-release/:id", (0, permission_1.requirePermission)("deletes")
 // ========= ການເຂົ້າ-ອອກວຽກ — /scan, /me ສຳລັບ app ມືຖືຂອງພະນັກງານ (ບັນຊີຕ້ອງຜູກກັບພະນັກງານ); ອື່ນໆ ສຳລັບ HR
 router.post("/attendance/scan", attendanceController_1.scanAttendance);
 router.get("/attendance/me", attendanceController_1.getMyAttendance);
+// ອາກາດຕອນນີ້ ທີ່ຕັ້ງບໍລິສັດ (ຫົວໜ້າຫຼັກຂອງແອັບ) — MET Norway, ເກັບໄວ້ 30 ນາທີ
+router.get("/weather/me", weatherController_1.getMyWeather);
 router.post("/attendance/daily", attendanceController_1.getDailyAttendance);
 router.post("/attendance/monthly", attendanceController_1.getMonthlyAttendance);
 router.post("/attendance/records", attendanceController_1.getEmployeeAttendance);
@@ -352,7 +432,7 @@ router.delete("/holiday/:id", (0, permission_1.requirePermission)("deletes"), at
 // ການເຮັດວຽກລ່ວງເວລາ (OT) — HR ບັນທຶກ; ເງິນເດືອນລວມໃຫ້ອັດຕະໂນມັດ
 // OT ຂອງຕົນເອງ (app ມືຖື)
 router.get("/overtime/me", overtimeController_1.getMyOvertime);
-router.post("/overtime/fetch", (0, permission_1.requirePermission)("updates"), overtimeController_1.getOvertimes);
+router.post("/overtime/fetch", (0, permission_1.requirePermission)("updates"), hideOvertimeEstimate, overtimeController_1.getOvertimes);
 router.post("/overtime/create", (0, permission_1.requirePermission)("creates"), overtimeController_1.createOvertime);
 router.put("/overtime/:id", (0, permission_1.requirePermission)("updates"), overtimeController_1.updateOvertime);
 router.delete("/overtime/:id", (0, permission_1.requirePermission)("deletes"), overtimeController_1.deleteOvertime);
@@ -407,17 +487,17 @@ router.put("/advance/me/cancel/:id", advanceController_1.cancelMyAdvance);
 router.get("/approve/me", approvalController_1.getMyApprovals);
 router.get("/approve/me/:kind", approvalController_1.getMyApprovalList);
 router.put("/approve/me/:kind/:id/:action", approvalController_1.decideMyApproval);
-router.post("/advance/fetch", (0, permission_1.requirePermission)("updates"), advanceController_1.getAdvances);
-router.post("/advance/create", (0, permission_1.requirePermission)("creates"), advanceController_1.createAdvance);
-router.put("/advance/approve/:id", (0, permission_1.requirePermission)("updates"), advanceController_1.approveAdvance);
-router.put("/advance/reject/:id", (0, permission_1.requirePermission)("updates"), advanceController_1.rejectAdvance);
-router.put("/advance/cancel/:id", (0, permission_1.requirePermission)("updates"), advanceController_1.cancelAdvance);
-router.put("/advance/pay/:id", (0, permission_1.requirePermission)("updates"), advanceController_1.payAdvance);
-router.put("/advance/unpay/:id", (0, permission_1.requirePermission)("updates"), advanceController_1.unpayAdvance);
-router.put("/advance/schedule/:id", (0, permission_1.requirePermission)("updates"), advanceController_1.updateAdvanceSchedule);
-router.post("/advance/repay/:id", (0, permission_1.requirePermission)("updates"), advanceController_1.repayAdvance);
-router.delete("/advance/repayment/:id", (0, permission_1.requirePermission)("deletes"), advanceController_1.deleteAdvanceRepayment);
-router.get("/advance/:id", (0, permission_1.requirePermission)("updates"), advanceController_1.getAdvance);
+router.post("/advance/fetch", salaryAccess_1.requireSalaryAccess, (0, permission_1.requirePermission)("updates"), advanceController_1.getAdvances);
+router.post("/advance/create", salaryAccess_1.requireSalaryAccess, (0, permission_1.requirePermission)("creates"), advanceController_1.createAdvance);
+router.put("/advance/approve/:id", salaryAccess_1.requireSalaryAccess, (0, permission_1.requirePermission)("updates"), advanceController_1.approveAdvance);
+router.put("/advance/reject/:id", salaryAccess_1.requireSalaryAccess, (0, permission_1.requirePermission)("updates"), advanceController_1.rejectAdvance);
+router.put("/advance/cancel/:id", salaryAccess_1.requireSalaryAccess, (0, permission_1.requirePermission)("updates"), auditRoutes_1.AUDIT.advanceCancel, advanceController_1.cancelAdvance);
+router.put("/advance/pay/:id", salaryAccess_1.requireSalaryAccess, (0, permission_1.requirePermission)("updates"), auditRoutes_1.AUDIT.advancePay, advanceController_1.payAdvance);
+router.put("/advance/unpay/:id", salaryAccess_1.requireSalaryAccess, (0, permission_1.requirePermission)("updates"), auditRoutes_1.AUDIT.advanceUnpay, advanceController_1.unpayAdvance);
+router.put("/advance/schedule/:id", salaryAccess_1.requireSalaryAccess, (0, permission_1.requirePermission)("updates"), advanceController_1.updateAdvanceSchedule);
+router.post("/advance/repay/:id", salaryAccess_1.requireSalaryAccess, (0, permission_1.requirePermission)("updates"), advanceController_1.repayAdvance);
+router.delete("/advance/repayment/:id", salaryAccess_1.requireSalaryAccess, (0, permission_1.requirePermission)("deletes"), advanceController_1.deleteAdvanceRepayment);
+router.get("/advance/:id", salaryAccess_1.requireSalaryAccess, (0, permission_1.requirePermission)("updates"), advanceController_1.getAdvance);
 // ================= ມອບໝາຍວຽກ — HR ມອບໝາຍໃນເວັບ (ແຈ້ງເຕືອນເດັ້ງຂຶ້ນຈໍ), ພະນັກງານອັບເດດໃນ app
 router.get("/task/me", taskController_1.getMyTasks);
 router.put("/task/me/item/:id", taskController_1.updateMyTaskItem);
@@ -449,21 +529,22 @@ router.get("/task/:id", taskController_1.getTask);
 router.put("/task/:id", (0, permission_1.requirePermission)("updates"), taskController_1.updateTask);
 // ຄຳຮ້ອງທີ່ລໍຖ້າ HR (ໜ້າ desktop)
 router.get("/hr/pending", (0, permission_1.requirePermission)("updates"), hrSummaryController_1.getHrPending);
-router.get("/payroll/setting", payrollController_1.getPayrollSetting);
-router.get("/payroll/expense-default", payrollController_1.getPayrollExpenseDefault);
-router.put("/payroll/setting", (0, permission_1.requirePermission)("updates"), payrollController_1.savePayrollSetting);
-router.post("/payroll/fetch", payrollController_1.getPayrolls);
-router.post("/payroll/create", (0, permission_1.requirePermission)("creates"), payrollController_1.createPayroll);
-router.put("/payroll/recalc/:id", (0, permission_1.requirePermission)("updates"), payrollController_1.recalcPayroll);
-router.post("/payroll/line/preview/:id", payrollController_1.previewPayrollLine);
-router.put("/payroll/line/:id", (0, permission_1.requirePermission)("updates"), payrollController_1.updatePayrollLine);
-router.delete("/payroll/line/:id", (0, permission_1.requirePermission)("deletes"), payrollController_1.deletePayrollLine);
-router.put("/payroll/pay/:id", (0, permission_1.requirePermission)("updates"), payrollController_1.payPayroll);
-router.put("/payroll/unpay/:id", (0, permission_1.requirePermission)("updates"), payrollController_1.unpayPayroll);
+router.get("/payroll/setting", salaryAccess_1.requireSalaryAccess, payrollController_1.getPayrollSetting);
+router.get("/payroll/expense-default", salaryAccess_1.requireSalaryAccess, payrollController_1.getPayrollExpenseDefault);
+router.put("/payroll/setting", salaryAccess_1.requireSalaryAccess, (0, permission_1.requirePermission)("updates"), payrollController_1.savePayrollSetting);
+router.post("/payroll/fetch", salaryAccess_1.requireSalaryAccess, payrollController_1.getPayrolls);
+router.post("/payroll/tax-report", salaryAccess_1.requireSalaryAccess, payrollController_1.getPayrollTaxReport);
+router.post("/payroll/create", salaryAccess_1.requireSalaryAccess, (0, permission_1.requirePermission)("creates"), payrollController_1.createPayroll);
+router.put("/payroll/recalc/:id", salaryAccess_1.requireSalaryAccess, (0, permission_1.requirePermission)("updates"), payrollController_1.recalcPayroll);
+router.post("/payroll/line/preview/:id", salaryAccess_1.requireSalaryAccess, payrollController_1.previewPayrollLine);
+router.put("/payroll/line/:id", salaryAccess_1.requireSalaryAccess, (0, permission_1.requirePermission)("updates"), auditRoutes_1.AUDIT.payrollLineUpdate, payrollController_1.updatePayrollLine);
+router.delete("/payroll/line/:id", salaryAccess_1.requireSalaryAccess, (0, permission_1.requirePermission)("deletes"), auditRoutes_1.AUDIT.payrollLineDelete, payrollController_1.deletePayrollLine);
+router.put("/payroll/pay/:id", salaryAccess_1.requireSalaryAccess, (0, permission_1.requirePermission)("updates"), auditRoutes_1.AUDIT.payrollPay, payrollController_1.payPayroll);
+router.put("/payroll/unpay/:id", salaryAccess_1.requireSalaryAccess, (0, permission_1.requirePermission)("updates"), auditRoutes_1.AUDIT.payrollUnpay, payrollController_1.unpayPayroll);
 // ສະລິບເງິນເດືອນຂອງຕົນເອງ (app ມືຖື) — ກ່ອນ /payroll/:id
 router.get("/payroll/me", payrollController_1.getMyPayslips);
 // ກວດເງິນເດືອນຫຼວງໜ້າ (ເດືອນທີ່ຍັງບໍ່ຈ່າຍ) — ຄິດຈາກການເຂົ້າວຽກເຖິງມື້ນີ້ + ເງິນເພີ່ມ/ຫັກໃນໃບຮ່າງ
 router.get("/payroll/me/preview", payrollController_1.getMyPayrollPreview);
-router.get("/payroll/:id", payrollController_1.getPayroll);
-router.delete("/payroll/:id", (0, permission_1.requirePermission)("deletes"), payrollController_1.deletePayroll);
+router.get("/payroll/:id", salaryAccess_1.requireSalaryAccess, payrollController_1.getPayroll);
+router.delete("/payroll/:id", salaryAccess_1.requireSalaryAccess, (0, permission_1.requirePermission)("deletes"), auditRoutes_1.AUDIT.payrollDelete, payrollController_1.deletePayroll);
 exports.default = router;

@@ -273,6 +273,8 @@ const getMyAttendance = async (req, res) => {
                 require_qr: Number(company.scan_require_qr) === 1,
                 work_start: rules.start,
                 work_end: rules.end,
+                break_start: rules.breakStart,
+                break_end: rules.breakEnd,
                 days_off: rules.daysOff,
             },
             today: {
@@ -290,6 +292,8 @@ const getMyAttendance = async (req, res) => {
                 record: (0, exports.presentAttendance)(rows.get(date)),
             })),
             summary: stats,
+            // ນາທີຜ່ອນຜັນ — ມາຊ້າ/ອອກກ່ອນບໍ່ເກີນນີ້ບໍ່ນັບ (ໜ້າເວັບພື້ນທີ່ຂອງຂ້ອຍ)
+            grace: settings.late_grace_minutes,
         });
     }
     catch (error) {
@@ -329,6 +333,8 @@ const getDailyAttendance = async (req, res) => {
             holiday: holidays.get(date) ?? null,
             work_start: rules.start,
             work_end: rules.end,
+            break_start: rules.breakStart,
+            break_end: rules.breakEnd,
             grace: settings.late_grace_minutes,
             locked: await paidPeriod(date),
             data,
@@ -369,6 +375,8 @@ const getMonthlyAttendance = async (req, res) => {
             today,
             work_start: rules.start,
             work_end: rules.end,
+            break_start: rules.breakStart,
+            break_end: rules.breakEnd,
             grace: settings.late_grace_minutes,
             locked,
             days: dates.map((date) => ({ date, workday: (0, workCalendar_1.isWorkday)(date, rules, holidays), holiday: holidays.get(date) ?? null })),
@@ -411,6 +419,8 @@ const getEmployeeAttendance = async (req, res) => {
             employee: employeeRef(employee),
             work_start: rules.start,
             work_end: rules.end,
+            break_start: rules.breakStart,
+            break_end: rules.breakEnd,
             grace: settings.late_grace_minutes,
             days: dates.map((date, i) => ({
                 date,

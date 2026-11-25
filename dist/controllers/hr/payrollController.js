@@ -3,7 +3,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.unpayPayroll = exports.payPayroll = exports.getPayrollExpenseDefault = exports.deletePayroll = exports.deletePayrollLine = exports.updatePayrollLine = exports.previewPayrollLine = exports.syncDraftPayrolls = exports.syncDraftPayrollForDates = exports.syncDraftPayroll = exports.recalcPayroll = exports.createPayroll = exports.getPayroll = exports.getMyPayrollPreview = exports.getMyPayslips = exports.getPayrolls = exports.savePayrollSetting = exports.getPayrollSetting = void 0;
+exports.getPayrollTaxReport = exports.unpayPayroll = exports.payPayroll = exports.getPayrollExpenseDefault = exports.deletePayroll = exports.deletePayrollLine = exports.updatePayrollLine = exports.previewPayrollLine = exports.syncDraftPayrolls = exports.syncDraftPayrollForDates = exports.syncDraftPayroll = exports.recalcPayroll = exports.createPayroll = exports.getPayroll = exports.getMyPayrollPreview = exports.getMyPayslips = exports.getPayrolls = exports.savePayrollSetting = exports.getPayrollSetting = void 0;
 const moment_1 = __importDefault(require("moment"));
 const sequelize_1 = require("sequelize");
 const payroll_1 = __importDefault(require("../../models/payroll"));
@@ -29,6 +29,7 @@ const attendanceController_1 = require("./attendanceController");
 const hrHelpers_1 = require("./hrHelpers");
 const notificationController_1 = require("./notificationController");
 const advanceController_1 = require("./advanceController");
+const accountSettingController_1 = require("../bansi/accountSettingController");
 /**
  * ເງິນເດືອນປະຈຳເດືອນ: ສ້າງໃບ (ຄິດຈາກເງິນເດືອນພື້ນຖານ + ການເຂົ້າວຽກ) → ແກ້ລາຍຄົນ (ເງິນເພີ່ມ / ຫັກ / ປກສ / ອາກອນ)
  * → ຈ່າຍ (ເງິນອອກຈາກບັນຊີເງິນຄັງສະກຸນກີບ + ລົງບັນຊີຄູ່ + ຕັດຍອດເງິນເບີກລ່ວງໜ້າ). ແກ້ໄຂໄດ້ສະເພາະໃບຮ່າງ; ຍົກເລີກການຈ່າຍ = ກັບເປັນຮ່າງ.
@@ -187,7 +188,9 @@ const draftOf = async (id, t) => {
 /** GET /payroll/setting — ຕັ້ງຄ່າປັດຈຸບັນ (ຍັງບໍ່ເຄີຍບັນທຶກ = ຄ່າເລີ່ມຕົ້ນ) + ຄ່າເລີ່ມຕົ້ນ (ປຸ່ມ "ໃຊ້ຄ່າເລີ່ມຕົ້ນ") */
 const getPayrollSetting = async (_req, res) => {
     try {
-        res.status(200).json({ data: await (0, payrollRules_1.loadPayrollSettings)(), defaults: payrollRules_1.DEFAULT_SETTINGS });
+        // ສົ່ງຄ່າທີ່ຕັ້ງໄວ້ແທ້ (ບໍ່ແມ່ນຄ່າທີ່ໃຊ້ຄິດ) ບໍ່ດັ່ງນັ້ນບັນທຶກຈາກໜ້າຕັ້ງຄ່າ ຈະທັບ tax_enabled ເປັນ 0;
+        // tax_locked = ບໍລິສັດແບບທຳມະດາ — ບໍ່ຫັກອາກອນລາຍໄດ້ (ໜ້າຕັ້ງຄ່າປິດສ່ວນອາກອນໄວ້)
+        res.status(200).json({ data: (0, payrollRules_1.presentSettings)(await (0, payrollRules_1.findPayrollSetting)()), defaults: payrollRules_1.DEFAULT_SETTINGS, tax_locked: await (0, accountSettingController_1.isSimpleMode)() });
     }
     catch (error) {
         (0, bansiHelpers_1.sendError)(res, error, "Error getting payroll setting");
@@ -881,3 +884,49 @@ const unpayPayroll = async (req, res) => {
     }
 };
 exports.unpayPayroll = unpayPayroll;
+/**
+ * POST /payroll/tax-report { year } — ອາກອນລາຍໄດ້ເງິນເດືອນ ແລະ ປະກັນສັງຄົມ ລາຍເດືອນ ຕໍ່ພະນັກງານ (ສະເພາະເງິນເດືອນທີ່ຈ່າຍແລ້ວ
+ * = ຫັກແລ້ວແທ້) — ໃຊ້ແຈ້ງອາກອນເງິນເດືອນ ແລະ ປກສ ປະຈຳເດືອນ, ລວມປີຕໍ່ຄົນ
+ */
+const getPayrollTaxReport = async (req, res) => {
+    try {
+        const year = Number(req.body?.year) || Number((0, moment_1.default)().format("YYYY"));
+        if (year < 2000 || year > 2100) {
+            res.status(400).json({ message: "ປີບໍ່ຖືກຕ້ອງ" });
+            return;
+        }
+        const rows = await payroll_1.default.findAll({
+            where: { status: PAID, period: { [sequelize_1.Op.like]: `${year}-%` } },
+            attributes: ["_uuid", "period", "number", "pay_date"],
+            include: [{
+                    model: payrollLine_1.default, as: "lines",
+                    attributes: ["employee_id", "emp_code", "employee_name", "department_name", "gross", "sso_base", "sso_employee", "sso_employer", "taxable", "tax"],
+                }],
+            order: [["period", "ASC"]],
+        });
+        const n = (v) => Math.round((Number(v) || 0) * 100) / 100;
+        // ເລກ ປກສ ແລະ ເລກບັດປະຈຳຕົວ (ຂໍ້ມູນພະນັກງານປັດຈຸບັນ) — ໃຊ້ຂຽນແບບແຈ້ງ ປກສ / ອາກອນ
+        const ids = [...new Set(rows.flatMap((p) => (p.lines ?? []).map((l) => Number(l.employee_id))))];
+        const people = new Map((ids.length
+            ? await employee_1.default.findAll({ where: { _uuid: ids }, attributes: ["_uuid", "sso_no", "id_card_no"], raw: true })
+            : []).map((e) => [Number(e._uuid), e]));
+        res.status(200).json({
+            year,
+            data: rows.map((p) => ({
+                period: p.period,
+                number: p.number,
+                pay_date: p.pay_date,
+                lines: (p.lines ?? []).map((l) => ({
+                    employee_id: Number(l.employee_id), emp_code: l.emp_code, employee_name: l.employee_name, department_name: l.department_name,
+                    sso_no: people.get(Number(l.employee_id))?.sso_no ?? null, id_card_no: people.get(Number(l.employee_id))?.id_card_no ?? null,
+                    gross: n(l.gross), sso_base: n(l.sso_base), sso_employee: n(l.sso_employee), sso_employer: n(l.sso_employer),
+                    taxable: n(l.taxable), tax: n(l.tax),
+                })).sort((a, b) => String(a.emp_code).localeCompare(String(b.emp_code))),
+            })),
+        });
+    }
+    catch (error) {
+        (0, bansiHelpers_1.sendError)(res, error, "Error getting payroll tax report");
+    }
+};
+exports.getPayrollTaxReport = getPayrollTaxReport;

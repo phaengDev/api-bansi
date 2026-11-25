@@ -1,4 +1,5 @@
 import { Op, QueryTypes } from "sequelize";
+import { ensureTreasuryAccountCodes } from "../controllers/bansi/treasuryAcountController";
 import { seedHrOptions } from "../controllers/hr/hrOptionController";
 import { seedSkills } from "../controllers/hr/skillController";
 import moment from "moment";
@@ -163,12 +164,16 @@ const INDEXES: [string, string, string[], boolean][] = [
   ["tbl_transfer_money", "idx_tbl_transfer_money_out", ["account_outid"], false],
   ["tbl_transfer_money", "idx_tbl_transfer_money_in", ["account_inid"], false],
   ["tbl_transfer_money", "idx_tbl_transfer_money_created", ["createdAt"], false],
+  // ປະຫວັດການແກ້ໄຂ — ອ່ານຕາມເດືອນ, ຕາມລາຍການ, ຕາມຜູ້ໃຊ້
+  ["tbl_audit_log", "idx_tbl_audit_log_at", ["at"], false],
+  ["tbl_audit_log", "idx_tbl_audit_log_entity", ["entity", "entity_id"], false],
+  ["tbl_audit_log", "idx_tbl_audit_log_user", ["user_id", "at"], false],
   // sql/create_tbl_work_plan.sql
   ["tbl_work_plan", "idx_tbl_work_plan_userid", ["userid"], false],
   ["tbl_work_plan", "idx_tbl_work_plan_range", ["start_date", "end_date"], false],
   ["tbl_work_plan", "idx_tbl_work_plan_status", ["status"], false],
   // ງົບປະມານລາຍຈ່າຍ (controllers/bansi/budgetController.ts)
-  ["tbl_budget", "uq_budget_fiscal_category", ["fiscal_id", "category_id"], true],
+  ["tbl_budget", "uq_budget_fiscal_category_sub", ["fiscal_id", "category_id", "sub_category_id"], true],
   ["tbl_budget_month", "uq_budget_month_period", ["budget_id", "period"], true],
   // ຂໍ້ມູນພື້ນຖານ (HR) — controllers/hr/*
   ["tbl_district", "idx_district_province", ["province_id"], false],
@@ -219,6 +224,23 @@ const ensureIndexes = async () => {
   }
 };
 
+/** [ຕາຕະລາງ, ຊື່ index] ທີ່ຖືກແທນແລ້ວ — ລຶບຫຼັງສ້າງອັນໃໝ່ (ເຊັ່ນ ງົບແຍກຕາມປະເພດຍ່ອຍ ແທນ unique ປີ + ປະເພດ) */
+const OBSOLETE_INDEXES: [string, string][] = [
+  ["tbl_budget", "uq_budget_fiscal_category"],
+];
+
+const dropObsoleteIndexes = async () => {
+  for (const [table, name] of OBSOLETE_INDEXES) {
+    if (!(await tableExists(table))) continue;
+    if (!(await count(
+      "SELECT COUNT(*) AS n FROM information_schema.statistics WHERE table_schema = DATABASE() AND table_name = :table AND index_name = :name",
+      { table, name }
+    ))) continue;
+    await sequelize.query(`DROP INDEX \`${name}\` ON \`${table}\``);
+    console.log(`🛠️  ${table}: drop index ${name}`);
+  }
+};
+
 const ensureForeignKeys = async () => {
   for (const [table, name, column, refTable, refColumn] of FOREIGN_KEYS) {
     if (!(await tableExists(table)) || !(await tableExists(refTable))) continue;
@@ -259,6 +281,9 @@ const ACCOUNT_MENUS = [
   { name_la: "ມອບໝາຍວຽກ", name_en: "Task Assignment", name_cn: "任务分配", icons: "fa-solid fa-list-check", path: "/hr/tasks" },
   { name_la: "ປະຕິທິນ", name_en: "Calendar", name_cn: "日历", icons: "fa-solid fa-calendar-days", path: "/calendar" },
   { name_la: "ຕັ້ງຄ່າບັນຊີ", name_en: "Accounting Settings", name_cn: "会计设置", icons: "fa-solid fa-gears", path: "/account/setting" },
+  // ມາດຕະຖານບັນຊີລາວ (2026-11-13) — ຊັບສົມບັດຄົງທີ່ (ປິດໄດ້ຢູ່ ຕັ້ງຄ່າບັນຊີ → ຕັ້ງຄ່າທົ່ວໄປ) ແລະ ວຽກທ້າຍເດືອນ/ທ້າຍປີ
+  { name_la: "ຊັບສົມບັດຄົງທີ່", name_en: "Fixed Assets", name_cn: "固定资产", icons: "fa-solid fa-building", path: "/account/fixed-assets" },
+  { name_la: "ປິດງວດບັນຊີ", name_en: "Period Closing", name_cn: "期末结账", icons: "fa-solid fa-clipboard-check", path: "/account/closing" },
 ];
 
 /**
@@ -267,6 +292,7 @@ const ACCOUNT_MENUS = [
  */
 export const seedDefaults = async () => {
   await ensureIndexes();
+  await dropObsoleteIndexes();
   await ensureForeignKeys();
 
   if ((await Currency.count()) === 0) {
@@ -301,6 +327,8 @@ export const seedCompanyDefaults = async () => {
   }
 
   await seedAccountingSettings();
+  // ລະຫັດບັນຊີເງິນຄັງທີ່ຍັງຫວ່າງ — ຂອງແຕ່ລະບໍລິສັດ (seedHrDefaults ເປັນຂອງກາງ ຢູ່ seedDefaults)
+  await ensureTreasuryAccountCodes();
   await seedHrOptions();
   await seedSkills();
 };
