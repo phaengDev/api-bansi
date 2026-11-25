@@ -41,7 +41,8 @@ export const MODULES = [
     code: "payroll", name_la: "ເງິນເດືອນ", name_en: "Payroll", requires: ["hr"],
     menus: ["/hr/payroll", "/me/pay"], api: ["/payroll", "/advance"],
   },
-  { code: "tasks", name_la: "ມອບໝາຍວຽກ", name_en: "Task assignment", requires: ["hr"], menus: ["/hr/tasks", "/me/tasks"], api: ["/task"] },
+  // ໜ້າ "ວຽກຂອງຂ້ອຍ" (/me/tasks) ມີແຜນວຽກ + ບັນທຶກ (ພື້ນຖານ) ນຳ — ໜ້າເວັບຊ່ອນແຕ່ແຖບວຽກທີ່ໄດ້ຮັບ / ມອບໝາຍ
+  { code: "tasks", name_la: "ມອບໝາຍວຽກ", name_en: "Task assignment", requires: ["hr"], menus: ["/hr/tasks"], api: ["/task"] },
   {
     code: "ai", name_la: "ຜູ້ຊ່ວຍ AI ໃນ app ພະນັກງານ", name_en: "AI assistant (staff app)", requires: ["hr"],
     menus: [], api: ["/app/ai", "/app/voice"],
