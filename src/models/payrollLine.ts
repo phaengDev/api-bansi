@@ -1,6 +1,7 @@
 import { DataTypes, Model } from "sequelize";
 import sequelize from "../config/database";
 import { autoSync } from "../utils/autoSync";
+import { companyScoped } from "../utils/tenant";
 import Payroll from "./payroll";
 
 /**
@@ -162,6 +163,7 @@ PayrollLine.init(
 Payroll.hasMany(PayrollLine, { foreignKey: "payroll_id", as: "lines", constraints: false });
 PayrollLine.belongsTo(Payroll, { foreignKey: "payroll_id", as: "payroll", constraints: false });
 
+companyScoped(PayrollLine);
 autoSync(PayrollLine, { rename: { deduction_auto: "deduction_mode", sso_auto: "sso_mode", tax_auto: "tax_mode" } });
 
 export default PayrollLine;

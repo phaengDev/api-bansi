@@ -1,6 +1,7 @@
 import { DataTypes, Model } from "sequelize";
 import sequelize from "../config/database";
 import { autoSync } from "../utils/autoSync";
+import { companyScoped } from "../utils/tenant";
 
 /**
  * ລາຍຮັບ / ລາຍຈ່າຍ / ໂອນ ຂອງບັນຊີເງິນສ່ວນຕົວ (app) — ເຫັນສະເພາະຂອງຕົນເອງ. ສະກຸນ = ສະກຸນຂອງບັນຊີ (ບໍ່ແປງຄ່າ —
@@ -89,5 +90,6 @@ MoneyEntry.init(
   }
 );
 
+companyScoped(MoneyEntry);
 autoSync(MoneyEntry);
 export default MoneyEntry;

@@ -1,6 +1,7 @@
 import { DataTypes, Model } from "sequelize";
 import sequelize from "../config/database";
 import { autoSync } from "../utils/autoSync";
+import { companyScoped } from "../utils/tenant";
 import Employee from "./employee";
 
 /**
@@ -73,5 +74,6 @@ BirthdayWish.init(
 BirthdayWish.belongsTo(Employee, { foreignKey: "sender_id", as: "sender", constraints: false });
 BirthdayWish.belongsTo(Employee, { foreignKey: "employee_id", as: "employee", constraints: false });
 
+companyScoped(BirthdayWish);
 autoSync(BirthdayWish);
 export default BirthdayWish;

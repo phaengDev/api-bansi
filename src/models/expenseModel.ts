@@ -1,6 +1,7 @@
 import { DataTypes, Model } from "sequelize";
 import sequelize from "../config/database";
 import { autoSync } from "../utils/autoSync";
+import { companyScoped } from "../utils/tenant";
 import TreasuryAccount from "./treasuryAcount";
 import ExpenseItems from "./expenseItemModel";
 import Users from "./userModel";
@@ -126,5 +127,6 @@ Expenses.belongsTo(Users, { foreignKey: "createdbyid", as: "user" });
 Expenses.belongsTo(Banks, { foreignKey: "payee_bank_id", as: "payeeBank" });
 Expenses.belongsTo(Partner, { foreignKey: "partner_id", as: "partner", constraints: false });
 Expenses.hasMany(ExpenseItems, { foreignKey: "expense_id", as: "items" });
+companyScoped(Expenses);
 autoSync(Expenses);
 export default Expenses;

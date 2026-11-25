@@ -1,6 +1,7 @@
 import { DataTypes, Model } from "sequelize";
 import sequelize from "../config/database";
 import { autoSync } from "../utils/autoSync";
+import { companyScoped } from "../utils/tenant";
 import Currency from "./currencyModel";
 
 /**
@@ -62,5 +63,6 @@ ExchangeRate.init(
 ExchangeRate.belongsTo(Currency, { 
   foreignKey: "currencyId", as: "currency" });
 
+companyScoped(ExchangeRate);
 autoSync(ExchangeRate);
 export default ExchangeRate;

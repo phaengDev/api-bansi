@@ -1,6 +1,7 @@
 import { DataTypes, Model } from "sequelize";
 import sequelize from "../config/database";
 import { autoSync } from "../utils/autoSync";
+import { companyScoped } from "../utils/tenant";
 
 class FinanceCategories extends Model {
     public _uuid!: number;
@@ -44,5 +45,6 @@ FinanceCategories.init(
         timestamps: true
     }
 );
+companyScoped(FinanceCategories);
 autoSync(FinanceCategories);
 export default FinanceCategories;

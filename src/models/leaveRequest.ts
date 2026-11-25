@@ -1,6 +1,7 @@
 import { DataTypes, Model } from "sequelize";
 import sequelize from "../config/database";
 import { autoSync } from "../utils/autoSync";
+import { companyScoped } from "../utils/tenant";
 import Employee from "./employee";
 import LeaveType from "./leaveType";
 
@@ -91,5 +92,6 @@ LeaveRequest.init(
 LeaveRequest.belongsTo(Employee, { foreignKey: "employee_id", as: "employee", constraints: false });
 LeaveRequest.belongsTo(LeaveType, { foreignKey: "leave_type_id", as: "type", constraints: false });
 
+companyScoped(LeaveRequest);
 autoSync(LeaveRequest);
 export default LeaveRequest;

@@ -1,6 +1,7 @@
 import { DataTypes, Model } from "sequelize";
 import sequelize from "../config/database";
 import { autoSync } from "../utils/autoSync";
+import { companyScoped } from "../utils/tenant";
 
 /**
  * ອາກອນ — tax_kind: 1 ອາກອນມູນຄ່າເພີ່ມ (VAT), 2 ອາກອນຫັກ ນ ບ່ອນຈ່າຍ, 3 ອາກອນລາຍໄດ້/ກຳໄລ, 4 ອື່ນໆ.
@@ -81,5 +82,6 @@ Tax.init(
     timestamps: true
   }
 );
+companyScoped(Tax);
 autoSync(Tax);
 export default Tax;

@@ -1,6 +1,7 @@
 import { DataTypes, Model } from "sequelize";
 import sequelize from "../config/database";
 import { autoSync } from "../utils/autoSync";
+import { companyScoped } from "../utils/tenant";
 import Partner from "./partner";
 import ChartAccount from "./chartAccount";
 
@@ -89,10 +90,10 @@ PartnerDoc.init(
       type: DataTypes.TINYINT,
       allowNull: false
     },
+    // ຫ້າມຊ້ຳພາຍໃນບໍລິສັດ — unique (company_id, doc_number) ສ້າງໃນ utils/tenantSchema
     doc_number: {
       type: DataTypes.STRING(50),
-      allowNull: false,
-      unique: true
+      allowNull: false
     },
     partner_id: {
       type: DataTypes.INTEGER,
@@ -162,6 +163,8 @@ PartnerDoc.belongsTo(Partner, { foreignKey: "partner_id", as: "partner", constra
 PartnerDoc.hasMany(PartnerDocLine, { foreignKey: "doc_id", as: "lines", constraints: false });
 PartnerDocLine.belongsTo(ChartAccount, { foreignKey: "account_id", as: "account", constraints: false });
 
+companyScoped(PartnerDoc);
 autoSync(PartnerDoc);
+companyScoped(PartnerDocLine);
 autoSync(PartnerDocLine);
 export default PartnerDoc;

@@ -1,6 +1,7 @@
 import { DataTypes, Model } from "sequelize";
 import sequelize from "../config/database";
 import { autoSync } from "../utils/autoSync";
+import { companyScoped } from "../utils/tenant";
 import Partner from "./partner";
 import PartnerDoc from "./partnerDoc";
 import TreasuryAccount from "./treasuryAcount";
@@ -85,10 +86,10 @@ PartnerPayment.init(
       type: DataTypes.TINYINT,
       allowNull: false
     },
+    // ຫ້າມຊ້ຳພາຍໃນບໍລິສັດ — unique (company_id, pay_number) ສ້າງໃນ utils/tenantSchema
     pay_number: {
       type: DataTypes.STRING(50),
-      allowNull: false,
-      unique: true
+      allowNull: false
     },
     partner_id: {
       type: DataTypes.INTEGER,
@@ -159,6 +160,8 @@ PartnerDoc.hasMany(PartnerAllocation, {
   constraints: false
 });
 
+companyScoped(PartnerPayment);
 autoSync(PartnerPayment);
+companyScoped(PartnerAllocation);
 autoSync(PartnerAllocation);
 export default PartnerPayment;

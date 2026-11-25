@@ -2,6 +2,7 @@ import { QueryTypes } from "sequelize";
 import sequelize from "../../config/database";
 import ChartAccount from "../../models/chartAccount";
 import GlMapping from "../../models/glMapping";
+import { runAsSystem } from "../../utils/tenant";
 
 /**
  * ເອີ້ນຫຼັງ runAutoSync (App.ts) — ຕາຕະລາງບັນຊີຄູ່/ລູກໜີ້-ເຈົ້າໜີ້ ຖືກສ້າງດ້ວຍ autoSync ແຕ່ autoSync ບໍ່ສ້າງ index
@@ -123,7 +124,6 @@ const ensureLaterAccounts = async () => {
 /** [ຕາຕະລາງ, ຊື່ index, ຖັນ, unique] — ຄືກັບໄຟລ໌ SQL */
 const INDEXES: [string, string, string[], boolean][] = [
   ["tbl_chart_account", "idx_chart_account_parent", ["parent_id"], false],
-  ["tbl_gl_mapping", "uq_gl_mapping_source", ["source_type", "source_key"], true],
   ["tbl_journal_entry", "idx_journal_entry_date", ["entry_date"], false],
   ["tbl_journal_entry", "idx_journal_entry_source", ["source_type", "source_id"], false],
   ["tbl_journal_line", "idx_journal_line_entry", ["entry_id"], false],
@@ -154,12 +154,21 @@ const ensureIndexes = async () => {
   }
 };
 
+/** index ຂອງບັນຊີຄູ່ (ສ່ວນກາງ — ເອີ້ນເທື່ອດຽວຕອນເປີດ server) */
 export const seedGlDefaults = async () => {
   await ensureIndexes();
+};
 
+/**
+ * ຜັງບັນຊີເລີ່ມຕົ້ນ + ບົດບາດ ຂອງບໍລິສັດ (ເອີ້ນພາຍໃນ runAsCompany). ບໍລິສັດທຳອິດໄດ້ _uuid ຄືເດີມ (1, 2, …);
+ * ບໍລິສັດຕໍ່ໄປ ເລກຕໍ່ຈາກສູງສຸດຂອງທັງລະບົບ (parent ເລື່ອນຕາມ) — primary key ບໍ່ຊ້ຳກັນ
+ */
+export const seedGlCompany = async () => {
   if ((await ChartAccount.count()) === 0) {
+    const base = Number(await runAsSystem(() => ChartAccount.max("_uuid"))) || 0;
+    const idOf = (id: number) => base + id;
     await ChartAccount.bulkCreate(CHART.map(([id, code, la, en, cn, parent, group, type, side, postable, system]) => ({
-      _uuid: id, account_code: code, name_la: la, name_en: en, name_cn: cn, parent_id: parent,
+      _uuid: idOf(id), account_code: code, name_la: la, name_en: en, name_cn: cn, parent_id: parent === null ? null : idOf(parent),
       account_group: group, account_type: type, normal_side: side, is_postable: postable, is_system: system, status: 1,
     })));
     console.log(`🛠️  tbl_chart_account: seeded ${CHART.length} accounts`);

@@ -4,6 +4,8 @@ import Employee from "../../models/employee";
 import Notification from "../../models/notification";
 import { notify } from "./notificationController";
 import { PRESENT, WORKING, employedOn, findCompany, minutesOf, nowLao, workRulesOf } from "./workCalendar";
+import { forEachCompany } from "../../utils/tenantSchema";
+import { currentCompanyId } from "../../utils/tenant";
 
 /** ເປີດ server ຊ້າກວ່າເວລາເລີກວຽກເກີນນີ້ (ນາທີ) = ບໍ່ເຕືອນຍ້ອນຫຼັງ */
 const LATE_LIMIT = 60;
@@ -46,17 +48,19 @@ const remindCheckout = async (today: string) => {
  * ກວດທຸກນາທີ ທຽບກັບເວລາເລີກວຽກຂອງບໍລິສັດ (HR ປ່ຽນເວລາ = ໃຊ້ເວລາໃໝ່ທັນທີ) — ເອີ້ນເທື່ອດຽວຕອນເປີດ server (App.ts)
  */
 export const scheduleCheckoutReminders = () => {
-  let doneFor = "";
-  const tick = async () => {
+  // ແຕ່ລະບໍລິສັດມີເວລາເລີກວຽກຂອງຕົນ — ຈື່ມື້ທີ່ເຕືອນແລ້ວແຍກຕາມບໍລິສັດ
+  const doneFor = new Map<number, string>();
+  const tick = () => forEachCompany(async () => {
+    const companyId = currentCompanyId()!;
     const now = nowLao();
     const today = now.format("YYYY-MM-DD");
-    if (doneFor === today) return;
+    if (doneFor.get(companyId) === today) return;
     const { end } = workRulesOf(await findCompany());
     const past = minutesOf(now.format("HH:mm")) - minutesOf(end);
     if (past < 0) return;
-    doneFor = today;
+    doneFor.set(companyId, today);
     if (past <= LATE_LIMIT) await remindCheckout(today);
-  };
+  }, "checkout reminders");
   const run = () => tick().catch((error) => console.error("❌ checkout reminders:", error));
   run();
   setInterval(run, 60 * 1000);

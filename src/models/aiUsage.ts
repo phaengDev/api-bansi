@@ -1,6 +1,7 @@
 import { DataTypes, Model } from "sequelize";
 import sequelize from "../config/database";
 import { autoSync } from "../utils/autoSync";
+import { companyScoped } from "../utils/tenant";
 
 /**
  * ການໃຊ້ຜູ້ຊ່ວຍ AI (Claude) ຂອງພະນັກງານແຕ່ລະມື້ — ຈຳກັດຈຳນວນຄັ້ງຕໍ່ມື້ (AI_DAILY_LIMIT) ແລະ ນັບ token ໄວ້ຄິດຄ່າໃຊ້ຈ່າຍ.
@@ -73,5 +74,6 @@ AiUsage.init(
   }
 );
 
+companyScoped(AiUsage);
 autoSync(AiUsage);
 export default AiUsage;

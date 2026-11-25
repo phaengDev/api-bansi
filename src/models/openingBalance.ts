@@ -1,6 +1,7 @@
 import { DataTypes, Model } from "sequelize";
 import sequelize from "../config/database";
 import { autoSync } from "../utils/autoSync";
+import { companyScoped } from "../utils/tenant";
 import FiscalYear from "./fiscalYear";
 import TreasuryAccount from "./treasuryAcount";
 
@@ -67,5 +68,6 @@ OpeningBalance.belongsTo(TreasuryAccount, {
   foreignKey: "account_id", as: "account"
 });
 
+companyScoped(OpeningBalance);
 autoSync(OpeningBalance);
 export default OpeningBalance;

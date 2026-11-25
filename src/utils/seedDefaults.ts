@@ -16,6 +16,8 @@ import { LAO_DISTRICTS, LAO_PROVINCES } from "./laoAddress";
 import bcrypt from "bcryptjs";
 import Employee from "../models/employee";
 import { DEFAULT_APP_PASSWORD, phoneDigits } from "../controllers/hr/hrHelpers";
+import { maxid } from "./index";
+import type { ModelStatic } from "sequelize";
 
 /**
  * ເອີ້ນຫຼັງ runAutoSync (App.ts) — ໃສ່ສະເພາະສິ່ງທີ່ຍັງບໍ່ມີ, ແລ່ນທຸກເທື່ອທີ່ເປີດ server ກໍ່ບໍ່ທັບຂອງເກົ່າ:
@@ -51,9 +53,11 @@ const PAYMENT_METHODS = [
   { method_code: "CHEQUE", name: "ເຊັກ", method_type: 4, require_ref: 1, sort: 4 },
 ];
 
-/** _uuid ເລີ່ມ 10001 ຄືກັບ maxid() — ໃຊ້ສະເພາະຕອນຕາຕະລາງຍັງຫວ່າງ */
-const withIds = <T extends object>(rows: T[], now: Date) =>
-  rows.map((row, i) => ({ _uuid: 10001 + i, ...row, status: 1, createdAt: now, updatedAt: now }));
+/** _uuid ຕໍ່ຈາກເລກສູງສຸດຂອງທັງລະບົບ (ຄື maxid() — ທຸກບໍລິສັດໃຊ້ຕາຕະລາງດຽວກັນ); ໃຊ້ຕອນບໍລິສັດຍັງບໍ່ມີແຖວ */
+const withIds = async <T extends object>(model: ModelStatic<any>, rows: T[], now: Date) => {
+  const first = await maxid(model, "_uuid");
+  return rows.map((row, i) => ({ _uuid: first + i, ...row, status: 1, createdAt: now, updatedAt: now }));
+};
 
 const seedAccountingSettings = async () => {
   const now = new Date();
@@ -61,14 +65,14 @@ const seedAccountingSettings = async () => {
   if ((await FiscalYear.count()) === 0) {
     const year = moment().utcOffset("+07:00").year();
     await FiscalYear.create({
-      _uuid: 10001, fiscal_code: String(year), fiscal_name: `ປີການເງິນ ${year}`,
+      _uuid: await maxid(FiscalYear, "_uuid"), fiscal_code: String(year), fiscal_name: `ປີການເງິນ ${year}`,
       start_date: `${year}-01-01`, end_date: `${year}-12-31`, is_current: 1, status: 1, createdAt: now, updatedAt: now,
     } as any);
     console.log(`🌱 tbl_fiscal_year: ${year}`);
   }
 
   if ((await JournalType.count()) === 0) {
-    await JournalType.bulkCreate(withIds(JOURNAL_TYPES, now) as any);
+    await JournalType.bulkCreate(await withIds(JournalType, JOURNAL_TYPES, now) as any);
     console.log(`🌱 tbl_journal_type: ${JOURNAL_TYPES.length} rows`);
   }
 
@@ -78,12 +82,12 @@ const seedAccountingSettings = async () => {
     const rows = DOC_NUMBERINGS.map(({ journal, ...doc }) => ({
       ...doc, journal_id: journalId(journal), sep: "-", year_format: 4, with_month: 0, digits: 5, reset_period: 1, next_number: 1,
     }));
-    await DocNumbering.bulkCreate(withIds(rows, now) as any);
+    await DocNumbering.bulkCreate(await withIds(DocNumbering, rows, now) as any);
     console.log(`🌱 tbl_doc_numbering: ${rows.length} rows`);
   }
 
   if ((await PaymentMethod.count()) === 0) {
-    await PaymentMethod.bulkCreate(withIds(PAYMENT_METHODS, now) as any);
+    await PaymentMethod.bulkCreate(await withIds(PaymentMethod, PAYMENT_METHODS, now) as any);
     console.log(`🌱 tbl_payment_method: ${PAYMENT_METHODS.length} rows`);
   }
 };
@@ -145,18 +149,13 @@ const seedEmployeeAppAccounts = async () => {
   if (phones || passwords) console.log(`🛠️  tbl_employee: ${phones} ເບີ → 20XXXXXXXX, ${passwords} ລະຫັດ app ເລີ່ມຕົ້ນ`);
 };
 
-/** [ຕາຕະລາງ, ຊື່ index, ຖັນ, unique] */
+/** [ຕາຕະລາງ, ຊື່ index, ຖັນ, unique] — ລະຫັດທີ່ຫ້າມຊ້ຳພາຍໃນບໍລິສັດ ຢູ່ utils/tenantSchema (COMPANY_UNIQUES) */
 const INDEXES: [string, string, string[], boolean][] = [
   // sql/create_bansi_settings.sql
-  ["tbl_fiscal_year", "uq_fiscal_year_code", ["fiscal_code"], true],
   ["tbl_fiscal_year", "idx_fiscal_year_dates", ["start_date", "end_date"], false],
   ["tbl_exchange_rate", "idx_exchange_rate_currency_date", ["currencyId", "rate_date"], false],
   ["tbl_opening_balance", "uq_opening_balance_fiscal_account", ["fiscal_id", "account_id"], true],
   ["tbl_opening_balance", "idx_opening_balance_account", ["account_id"], false],
-  ["tbl_payment_method", "uq_payment_method_code", ["method_code"], true],
-  ["tbl_journal_type", "uq_journal_type_code", ["journal_code"], true],
-  ["tbl_doc_numbering", "uq_doc_numbering_code", ["doc_code"], true],
-  ["tbl_tax", "uq_tax_code", ["tax_code"], true],
   // sql/create_tbl_account_movement.sql
   ["tbl_account_movement", "idx_account_movement_account_date", ["account_id", "movement_date"], false],
   ["tbl_account_movement", "idx_account_movement_source", ["source_type", "source_id"], false],
@@ -172,9 +171,7 @@ const INDEXES: [string, string, string[], boolean][] = [
   ["tbl_budget", "uq_budget_fiscal_category", ["fiscal_id", "category_id"], true],
   ["tbl_budget_month", "uq_budget_month_period", ["budget_id", "period"], true],
   // ຂໍ້ມູນພື້ນຖານ (HR) — controllers/hr/*
-  ["tbl_department", "uq_department_code", ["depart_code"], true],
   ["tbl_district", "idx_district_province", ["province_id"], false],
-  ["tbl_employee", "uq_employee_code", ["emp_code"], true],
   ["tbl_employee", "idx_employee_department", ["department_id"], false],
   ["tbl_employee", "uq_employee_phone", ["phone"], true],
   ["tbl_employee_document", "idx_employee_document_employee", ["employee_id"], false],
@@ -182,9 +179,7 @@ const INDEXES: [string, string, string[], boolean][] = [
   // ການເຂົ້າ-ອອກວຽກ ແລະ ເງິນເດືອນ — controllers/hr/attendanceController.ts, payrollController.ts
   ["tbl_attendance", "uq_attendance_employee_date", ["employee_id", "work_date"], true],
   ["tbl_attendance", "idx_attendance_date", ["work_date"], false],
-  ["tbl_holiday", "uq_holiday_date", ["holiday_date"], true],
   ["tbl_overtime", "idx_overtime_date", ["work_date", "employee_id"], false],
-  ["tbl_payroll", "uq_payroll_period", ["period"], true],
   ["tbl_payroll_line", "uq_payroll_line_employee", ["payroll_id", "employee_id"], true],
   // ມອບໝາຍວຽກ (controllers/hr/taskController.ts)
   ["tbl_task", "idx_task_archived_status", ["archived", "status"], false],
@@ -266,6 +261,10 @@ const ACCOUNT_MENUS = [
   { name_la: "ຕັ້ງຄ່າບັນຊີ", name_en: "Accounting Settings", name_cn: "会计设置", icons: "fa-solid fa-gears", path: "/account/setting" },
 ];
 
+/**
+ * ສ່ວນກາງຂອງລະບົບ (ເອີ້ນເທື່ອດຽວຕອນເປີດ server, ບໍ່ມີບໍລິສັດໃນ context): index, ສະກຸນເງິນ, ລະດັບຜູ້ໃຊ້,
+ * ແຂວງ/ເມືອງ, ບັນຊີ app ຂອງພະນັກງານເກົ່າ (ທຸກບໍລິສັດ)
+ */
 export const seedDefaults = async () => {
   await ensureIndexes();
   await ensureForeignKeys();
@@ -275,6 +274,15 @@ export const seedDefaults = async () => {
     await Currency.bulkCreate(CURRENCIES.map((c) => ({ ...c, createdAt: now, updatedAt: now })) as any);
     console.log(`🌱 tbl_currency: ${CURRENCIES.length} rows`);
   }
+  await seedHrDefaults();
+  await seedEmployeeAppAccounts();
+};
+
+/**
+ * ຂອງແຕ່ລະບໍລິສັດ — ເອີ້ນພາຍໃນ runAsCompany (ຕອນເປີດ server ວົນທຸກບໍລິສັດ, ແລະ ຕອນສ້າງບໍລິສັດໃໝ່):
+ * ເມນູ desktop (ລະຫັດລັອກເມນູແຍກຕາມບໍລິສັດ), ຕັ້ງຄ່າບັນຊີເລີ່ມຕົ້ນ, ຕົວເລືອກ HR, ທັກສະ
+ */
+export const seedCompanyDefaults = async () => {
 
   const existing = await MainMenu.findAll({
     where: { types: 2, path: { [Op.in]: ACCOUNT_MENUS.map((m) => m.path) } },
@@ -293,8 +301,6 @@ export const seedDefaults = async () => {
   }
 
   await seedAccountingSettings();
-  await seedHrDefaults();
   await seedHrOptions();
   await seedSkills();
-  await seedEmployeeAppAccounts();
 };

@@ -1,6 +1,7 @@
 import { DataTypes, Model } from "sequelize";
 import sequelize from "../config/database";
 import { autoSync } from "../utils/autoSync";
+import { companyScoped } from "../utils/tenant";
 
 /**
  * ໝວດໝູ່ລາຍຮັບ-ລາຍຈ່າຍສ່ວນຕົວຂອງພະນັກງານ (app) — ແຕ່ລະຄົນມີຊຸດຂອງຕົນເອງ (ສ້າງຊຸດເລີ່ມຕົ້ນໃຫ້ຕອນເປີດເທື່ອທຳອິດ),
@@ -86,5 +87,6 @@ MoneyCategory.init(
   }
 );
 
+companyScoped(MoneyCategory);
 autoSync(MoneyCategory);
 export default MoneyCategory;

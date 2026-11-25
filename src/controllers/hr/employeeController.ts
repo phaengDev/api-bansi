@@ -33,6 +33,7 @@ import {
 import { selfEmployee } from "./attendanceController";
 import { advanceBalanceOf, closeAdvancesOfResigned } from "./advanceController";
 import { syncDraftPayrolls } from "./payrollController";
+import { runAsSystem } from "../../utils/tenant";
 
 /**
  * ພະນັກງານ — ຂໍ້ມູນສ່ວນຕົວ, ວຽກ (ພະແນກ / ຕຳແໜ່ງ / ວັນເຂົ້າວຽກ / ເງິນເດືອນ), ທີ່ຢູ່, ຮູບ ແລະ ເອກະສານຄັດຕິດ.
@@ -257,7 +258,8 @@ const parseInput = async (body: any, existing?: Employee): Promise<EmployeeInput
   if (has("phone") || !existing) {
     const phone = phoneDigits(body.phone);
     if (!APP_PHONE.test(phone)) return { error: "ເບີໂທຕ້ອງຂຶ້ນຕົ້ນດ້ວຍ 20 ແລ້ວຕາມດ້ວຍ 8 ຕົວເລກ (ເຊັ່ນ 2052160011)" };
-    const taken = await Employee.count({ where: { phone, ...(existing ? { _uuid: { [Op.ne]: existing._uuid } } : {}) } });
+    // ເບີ app ພະນັກງານ ຫ້າມຊ້ຳທົ່ວລະບົບ (ທຸກບໍລິສັດ) — login app ຮູ້ບໍລິສັດຈາກເບີ
+    const taken = await runAsSystem(() => Employee.count({ where: { phone, ...(existing ? { _uuid: { [Op.ne]: existing._uuid } } : {}) } }));
     if (taken) return { error: `ເບີ ${phone} ມີພະນັກງານອື່ນໃຊ້ແລ້ວ` };
     input.phone = phone;
   }

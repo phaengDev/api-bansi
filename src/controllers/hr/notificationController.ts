@@ -9,6 +9,7 @@ import { sendPush, type Voice } from "../../utils/push";
 import { actorOf, decodeId, sendError } from "../bansi/bansiHelpers";
 import { selfEmployee } from "./attendanceController";
 import { WORKING, employedOn, nowLao, todayLao } from "./workCalendar";
+import { forEachCompany } from "../../utils/tenantSchema";
 
 /**
  * ແຈ້ງເຕືອນ (ກະດິ່ງຢູ່ຫົວໜ້າຫຼັກຂອງ app ມືຖື):
@@ -152,7 +153,8 @@ const notifyTodaysBirthdays = async () => {
  * = ແຈ້ງຂອງມື້ນີ້ທັນທີ (ref ກັນຊ້ຳ ເປີດຄືນຫຼາຍເທື່ອກໍ່ບໍ່ສົ່ງຊ້ຳ)
  */
 export const scheduleBirthdayNotifications = () => {
-  const run = () => notifyTodaysBirthdays().catch((error) => console.error("❌ birthday notifications:", error));
+  // ທີລະບໍລິສັດ — ພະນັກງານ ແລະ ການແຈ້ງເຕືອນຂອງແຕ່ລະບໍລິສັດແຍກກັນ
+  const run = () => forEachCompany(notifyTodaysBirthdays, "birthday notifications").catch((error) => console.error("❌ birthday notifications:", error));
   const next = () => {
     const now = nowLao();
     const at = now.clone().startOf("day").hour(BIRTHDAY_HOUR);

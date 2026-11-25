@@ -35,6 +35,7 @@ class Company extends Model {
   public uniform_photo_2!: string | null;
   public uniform_photo_3!: string | null;
   public updatedbyid!: number | null;
+  public status!: number;
   public createdAt!: Date;
   public updatedAt!: Date;
 }
@@ -101,6 +102,12 @@ Company.init(
     updatedAt: {
       type: DataTypes.DATE,
       defaultValue: DataTypes.NOW
+    },
+    /** 1 ເປີດໃຊ້, 0 ລະງັບ — ທຸກບັນຊີຂອງບໍລິສັດ (web + app ພະນັກງານ) login / ໃຊ້ API ບໍ່ໄດ້ */
+    status: {
+      type: DataTypes.TINYINT,
+      allowNull: false,
+      defaultValue: 1
     },
   },
   {

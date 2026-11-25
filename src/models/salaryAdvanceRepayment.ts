@@ -1,6 +1,7 @@
 import { DataTypes, Model } from "sequelize";
 import sequelize from "../config/database";
 import { autoSync } from "../utils/autoSync";
+import { companyScoped } from "../utils/tenant";
 import SalaryAdvance from "./salaryAdvance";
 import TreasuryAccount from "./treasuryAcount";
 
@@ -79,5 +80,6 @@ SalaryAdvance.hasMany(SalaryAdvanceRepayment, { foreignKey: "advance_id", as: "r
 SalaryAdvanceRepayment.belongsTo(SalaryAdvance, { foreignKey: "advance_id", as: "advance", constraints: false });
 SalaryAdvanceRepayment.belongsTo(TreasuryAccount, { foreignKey: "account_id", as: "account", constraints: false });
 
+companyScoped(SalaryAdvanceRepayment);
 autoSync(SalaryAdvanceRepayment);
 export default SalaryAdvanceRepayment;

@@ -4,6 +4,7 @@ import Company from "../../models/company";
 import Holiday from "../../models/holiday";
 import Attendance from "../../models/attendance";
 import { BUSINESS_OFFSET } from "../bansi/journalHelpers";
+import { ownCompanyWhere } from "../../utils/tenant";
 
 /**
  * ກົດຂອງວັນເຮັດວຽກ ທີ່ການເຂົ້າ-ອອກວຽກ (attendanceController) ແລະ ເງິນເດືອນ (payrollController) ໃຊ້ຮ່ວມກັນ:
@@ -35,7 +36,7 @@ export const minutesOf = (hhmm: string) => {
   return h * 60 + m;
 };
 
-export const findCompany = (t?: Transaction) => Company.findOne({ order: [["_uuid", "ASC"]], transaction: t });
+export const findCompany = (t?: Transaction) => Company.findOne({ where: ownCompanyWhere(), order: [["_uuid", "ASC"]], transaction: t });
 
 /** ເວລາເຮັດວຽກຂອງບໍລິສັດ — ຍັງບໍ່ໄດ້ຕັ້ງ = 08:00–17:00, ພັກ ເສົາ-ອາທິດ (ຄືຄ່າເລີ່ມຕົ້ນຂອງ tbl_company) */
 export const workRulesOf = (company: Company | null): WorkRules => {

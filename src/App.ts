@@ -1,8 +1,9 @@
 import app from "./server";
 import sequelize from "./config/database";
 import { runAutoSync } from "./utils/autoSync";
-import { seedDefaults } from "./utils/seedDefaults";
-import { seedGlDefaults } from "./controllers/bansi/glSeed";
+import { seedCompanyDefaults, seedDefaults } from "./utils/seedDefaults";
+import { ensureTenantSchema, forEachCompany } from "./utils/tenantSchema";
+import { seedGlCompany, seedGlDefaults } from "./controllers/bansi/glSeed";
 import { scheduleBirthdayNotifications } from "./controllers/hr/notificationController";
 import { scheduleWorkPlanReminders } from "./controllers/hr/myWorkPlanController";
 import { scheduleCheckoutReminders } from "./controllers/hr/checkoutReminder";
@@ -52,10 +53,16 @@ async function startServer() {
     await connectDatabase();
     // ສ້າງ/ປັບຕາຕະລາງທຸກ model ທີ່ເອີ້ນ autoSync() (ບໍ່ລຶບຂໍ້ມູນ)
     await runAutoSync();
-    // ສະກຸນເງິນ + ເມນູບັນຊີ (ສະເພາະທີ່ຍັງບໍ່ມີ)
+    // ຫຼາຍບໍລິສັດ: ບໍລິສັດເລີ່ມຕົ້ນ, ແຖວເກົ່າ → ບໍລິສັດດຽວ, unique/index ຕໍ່ບໍລິສັດ (utils/tenantSchema)
+    await ensureTenantSchema().catch((error) => console.error("❌ ensureTenantSchema:", (error as any)?.parent?.sqlMessage ?? error));
+    // ສ່ວນກາງ: index, ສະກຸນເງິນ, ລະດັບຜູ້ໃຊ້, ແຂວງ/ເມືອງ (ສະເພາະທີ່ຍັງບໍ່ມີ)
     await seedDefaults().catch((error) => console.error("❌ seedDefaults:", (error as any)?.parent?.sqlMessage ?? error));
-    // ຜັງບັນຊີ + ບົດບາດເລີ່ມຕົ້ນ + index ຂອງບັນຊີຄູ່ (ສະເພາະທີ່ຍັງບໍ່ມີ) — ລົ້ມເຫຼວກໍ່ເປີດ server ຕໍ່
     await seedGlDefaults().catch((error) => console.error("❌ seedGlDefaults:", (error as any)?.parent?.sqlMessage ?? error));
+    // ຂອງແຕ່ລະບໍລິສັດ: ເມນູ, ຕັ້ງຄ່າບັນຊີ, ຜັງບັນຊີ + ບົດບາດ (ສະເພາະທີ່ຍັງບໍ່ມີ) — ລົ້ມເຫຼວກໍ່ເປີດ server ຕໍ່
+    await forEachCompany(async () => {
+      await seedCompanyDefaults();
+      await seedGlCompany();
+    }, "seed company").catch((error) => console.error("❌ seed companies:", error));
     // ແຈ້ງວັນເກີດທຸກມື້ 08:00 (ເດັ້ງຂຶ້ນຈໍມືຖື)
     scheduleBirthdayNotifications();
     // ເຕືອນແຜນວຽກທີ່ຍັງບໍ່ສຳເລັດຂອງມື້ນີ້ທຸກມື້ 07:30 (ເດັ້ງຂຶ້ນຈໍມືຖື)

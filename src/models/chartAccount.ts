@@ -1,6 +1,7 @@
 import { DataTypes, Model } from "sequelize";
 import sequelize from "../config/database";
 import { autoSync } from "../utils/autoSync";
+import { companyScoped } from "../utils/tenant";
 
 /**
  * ຜັງບັນຊີ (tbl_chart_account) — ກຸ່ມ 1 ຊັບສິນ, 2 ໜີ້ສິນ, 3 ທຶນ, 4 ລາຍຮັບ, 5 ລາຍຈ່າຍ.
@@ -33,10 +34,10 @@ ChartAccount.init(
       primaryKey: true,
       autoIncrement: true
     },
+    // ຫ້າມຊ້ຳພາຍໃນບໍລິສັດ — unique (company_id, account_code) ສ້າງໃນ utils/tenantSchema
     account_code: {
       type: DataTypes.STRING(20),
-      allowNull: false,
-      unique: true
+      allowNull: false
     },
     name_la: {
       type: DataTypes.STRING(200),
@@ -106,5 +107,6 @@ ChartAccount.init(
   }
 );
 
+companyScoped(ChartAccount);
 autoSync(ChartAccount);
 export default ChartAccount;

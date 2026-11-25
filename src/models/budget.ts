@@ -1,6 +1,7 @@
 import { DataTypes, Model } from "sequelize";
 import sequelize from "../config/database";
 import { autoSync } from "../utils/autoSync";
+import { companyScoped } from "../utils/tenant";
 import FiscalYear from "./fiscalYear";
 import FinanceCategories from "./typeIncomeModel";
 import BudgetMonth from "./budgetMonth";
@@ -70,5 +71,6 @@ Budget.belongsTo(FiscalYear, { foreignKey: "fiscal_id", as: "fiscal" });
 Budget.belongsTo(FinanceCategories, { foreignKey: "category_id", as: "category" });
 Budget.hasMany(BudgetMonth, { foreignKey: "budget_id", as: "months" });
 
+companyScoped(Budget);
 autoSync(Budget);
 export default Budget;

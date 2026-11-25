@@ -1,0 +1,143 @@
+import { QueryTypes } from "sequelize";
+import sequelize from "../config/database";
+import Company from "../models/company";
+import { companyScopedModels, runAsCompany } from "./tenant";
+
+/**
+ * ໂຄງສ້າງ DB ສຳລັບຫຼາຍບໍລິສັດ — ເອີ້ນຫຼັງ runAutoSync (autoSync ເພີ່ມຖັນ company_id ໃຫ້ແລ້ວ), ກ່ອນ seed.
+ * ແລ່ນທຸກເທື່ອທີ່ເປີດ server ກໍ່ໄດ້ (ເຮັດສະເພາະສິ່ງທີ່ຍັງບໍ່ມີ):
+ * 1. ຍັງບໍ່ມີບໍລິສັດ → ສ້າງບໍລິສັດເລີ່ມຕົ້ນ (ຕິດຕັ້ງໃໝ່ / ຕິດຕັ້ງໃຫ້ບໍລິສັດດຽວໃນໂດເມນຂອງເຂົາເອງ)
+ * 2. ມີບໍລິສັດດຽວ → ແຖວເກົ່າທີ່ company_id ຍັງຫວ່າງ (ກ່ອນມີຫຼາຍບໍລິສັດ) ເປັນຂອງບໍລິສັດນັ້ນ
+ * 3. ລະຫັດທີ່ຫ້າມຊ້ຳ → ຫ້າມຊ້ຳພາຍໃນບໍລິສັດ (ລຶບ unique ເກົ່າທີ່ທັງລະບົບ, ສ້າງ (company_id, …))
+ * 4. index company_id ທຸກຕາຕະລາງຂອງບໍລິສັດ + (company_id, ວັນທີ) ຂອງຕາຕະລາງໃຫຍ່ — ລາຍງານ/ລາຍການຕາມຊ່ວງບໍ່ຊ້າເມື່ອຂໍ້ມູນຫຼາຍປີ
+ */
+
+/** [ຕາຕະລາງ, ຊື່ index ໃໝ່, ຖັນ] — unique ເກົ່າ (ຖັນດຽວກັນ ແຕ່ບໍ່ມີ company_id) ຖືກລຶບ */
+const COMPANY_UNIQUES: [string, string, string[]][] = [
+  ["tbl_fiscal_year", "uq_fiscal_year_company_code", ["company_id", "fiscal_code"]],
+  ["tbl_payment_method", "uq_payment_method_company_code", ["company_id", "method_code"]],
+  ["tbl_journal_type", "uq_journal_type_company_code", ["company_id", "journal_code"]],
+  ["tbl_doc_numbering", "uq_doc_numbering_company_code", ["company_id", "doc_code"]],
+  ["tbl_tax", "uq_tax_company_code", ["company_id", "tax_code"]],
+  ["tbl_department", "uq_department_company_code", ["company_id", "depart_code"]],
+  ["tbl_employee", "uq_employee_company_code", ["company_id", "emp_code"]],
+  ["tbl_holiday", "uq_holiday_company_date", ["company_id", "holiday_date"]],
+  ["tbl_payroll", "uq_payroll_company_period", ["company_id", "period"]],
+  ["tbl_gl_mapping", "uq_gl_mapping_company_source", ["company_id", "source_type", "source_key"]],
+  ["tbl_chart_account", "uq_chart_account_company_code", ["company_id", "account_code"]],
+  ["tbl_journal_entry", "uq_journal_entry_company_number", ["company_id", "entry_number"]],
+  ["tbl_partner", "uq_partner_company_code", ["company_id", "partner_code"]],
+  ["tbl_partner_payment", "uq_partner_payment_company_number", ["company_id", "pay_number"]],
+  ["tbl_partner_doc", "uq_partner_doc_company_number", ["company_id", "doc_number"]],
+];
+
+/** [ຕາຕະລາງ, ຊື່ index, ຖັນ] — ຕາຕະລາງທີ່ເຕີບໂຕໄວ ຖືກຄົ້ນຕາມບໍລິສັດ + ຊ່ວງວັນທີ */
+const COMPANY_INDEXES: [string, string, string[]][] = [
+  ["tbl_incomes", "idx_incomes_company_date", ["company_id", "income_date"]],
+  ["tbl_expenses", "idx_expenses_company_date", ["company_id", "expense_date"]],
+  ["tbl_journal_entry", "idx_journal_entry_company_date", ["company_id", "entry_date"]],
+  ["tbl_journal_line", "idx_journal_line_company_account", ["company_id", "account_id"]],
+  ["tbl_attendance", "idx_attendance_company_date", ["company_id", "work_date"]],
+  ["tbl_transfer_money", "idx_transfer_money_company_created", ["company_id", "createdAt"]],
+  ["tbl_account_movement", "idx_account_movement_company_date", ["company_id", "movement_date"]],
+  ["tbl_partner_doc", "idx_partner_doc_company_due", ["company_id", "doc_kind", "status", "due_date"]],
+  ["tbl_notification", "idx_notification_company_created", ["company_id", "createdAt"]],
+];
+
+const select = <T extends object>(sql: string, replacements: Record<string, unknown> = {}) =>
+  sequelize.query<T>(sql, { type: QueryTypes.SELECT, replacements });
+
+const tableExists = async (table: string) => {
+  const [row] = await select<{ n: number }>(
+    "SELECT COUNT(*) AS n FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = :table",
+    { table }
+  );
+  return Number(row?.n) > 0;
+};
+
+/** index ຂອງຕາຕະລາງ: ຊື່ → { unique, ຖັນຕາມລຳດັບ } */
+const indexesOf = async (table: string) => {
+  const rows = await select<{ index_name: string; non_unique: number; column_name: string; seq: number }>(
+    `SELECT index_name AS index_name, non_unique AS non_unique, column_name AS column_name, seq_in_index AS seq
+     FROM information_schema.statistics WHERE table_schema = DATABASE() AND table_name = :table ORDER BY index_name, seq_in_index`,
+    { table }
+  );
+  const map = new Map<string, { unique: boolean; columns: string[] }>();
+  for (const r of rows) {
+    const entry = map.get(r.index_name) ?? { unique: Number(r.non_unique) === 0, columns: [] };
+    entry.columns.push(r.column_name);
+    map.set(r.index_name, entry);
+  }
+  return map;
+};
+
+const createIndex = async (table: string, name: string, columns: string[], unique: boolean) => {
+  await sequelize.query(`CREATE ${unique ? "UNIQUE " : ""}INDEX \`${name}\` ON \`${table}\` (${columns.map((c) => `\`${c}\``).join(", ")})`);
+  console.log(`🏢 ${table}: index ${name} (${columns.join(", ")})`);
+};
+
+/** ບໍລິສັດເລີ່ມຕົ້ນ + ແຖວເກົ່າທີ່ຍັງບໍ່ມີບໍລິສັດ */
+const ensureCompanyRows = async () => {
+  let companies = await Company.findAll({ attributes: ["_uuid"], order: [["_uuid", "ASC"]] });
+  if (!companies.length) {
+    await Company.create({ name_la: process.env.COMPANY_NAME?.trim() || "ບໍລິສັດຂອງຂ້ອຍ" } as any);
+    companies = await Company.findAll({ attributes: ["_uuid"], order: [["_uuid", "ASC"]] });
+    console.log(`🏢 tbl_company: ສ້າງບໍລິສັດເລີ່ມຕົ້ນ #${companies[0]._uuid}`);
+  }
+  if (companies.length !== 1) return;
+  const id = companies[0]._uuid;
+  for (const model of companyScopedModels()) {
+    const table = model.tableName;
+    if (!(await tableExists(table))) continue;
+    const [, meta]: any = await sequelize.query(`UPDATE \`${table}\` SET company_id = :id WHERE company_id IS NULL`, { replacements: { id } });
+    const changed = Number(meta?.affectedRows ?? meta ?? 0);
+    if (changed) console.log(`🏢 ${table}: ${changed} ແຖວເກົ່າ → ບໍລິສັດ #${id}`);
+  }
+};
+
+const ensureCompanyIndexes = async () => {
+  const composite = new Set(COMPANY_INDEXES.map(([table]) => table));
+  for (const model of companyScopedModels()) {
+    const table = model.tableName;
+    if (!(await tableExists(table))) continue;
+    const indexes = await indexesOf(table);
+
+    // unique ເກົ່າທີ່ທັງລະບົບ → ຕໍ່ບໍລິສັດ
+    for (const [, name, columns] of COMPANY_UNIQUES.filter(([t]) => t === table)) {
+      if (indexes.has(name)) continue;
+      const old = columns.filter((c) => c !== "company_id").join(",");
+      for (const [oldName, info] of indexes) {
+        if (info.unique && oldName !== "PRIMARY" && info.columns.join(",") === old) {
+          await sequelize.query(`ALTER TABLE \`${table}\` DROP INDEX \`${oldName}\``);
+          console.log(`🏢 ${table}: ລຶບ unique ເກົ່າ ${oldName} (${old})`);
+        }
+      }
+      await createIndex(table, name, columns, true);
+    }
+
+    for (const [, name, columns] of COMPANY_INDEXES.filter(([t]) => t === table)) {
+      if (!indexes.has(name)) await createIndex(table, name, columns, false);
+    }
+
+    // ຕາຕະລາງອື່ນ: index company_id ຢ່າງດຽວ (ຕາຕະລາງທີ່ມີ unique / composite ຂຶ້ນຕົ້ນດ້ວຍ company_id ແລ້ວບໍ່ຕ້ອງ)
+    const covered = composite.has(table) || COMPANY_UNIQUES.some(([t]) => t === table)
+      || [...indexes.values()].some((info) => info.columns[0] === "company_id");
+    if (!covered) await createIndex(table, "idx_company", ["company_id"], false);
+  }
+};
+
+export const ensureTenantSchema = async () => {
+  await ensureCompanyRows();
+  await ensureCompanyIndexes();
+};
+
+/** ບໍລິສັດທີ່ເປີດໃຊ້ທັງໝົດ — seed / ວຽກຕາມເວລາ ວົນເຮັດທີລະບໍລິສັດ */
+export const activeCompanyIds = async () =>
+  (await Company.findAll({ where: { status: 1 }, attributes: ["_uuid"], order: [["_uuid", "ASC"]] })).map((c) => c._uuid);
+
+/** ເຮັດ fn ທີລະບໍລິສັດ (ທີ່ເປີດໃຊ້) ໃນນາມບໍລິສັດນັ້ນ — ບໍລິສັດໜຶ່ງລົ້ມ ບໍລິສັດອື່ນຍັງເຮັດຕໍ່ */
+export const forEachCompany = async (fn: () => Promise<unknown>, label = "job") => {
+  for (const id of await activeCompanyIds()) {
+    await runAsCompany(id, fn).catch((error) => console.error(`❌ ${label} (ບໍລິສັດ #${id}):`, error));
+  }
+};

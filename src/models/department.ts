@@ -1,6 +1,7 @@
 import { DataTypes, Model } from "sequelize";
 import sequelize from "../config/database";
 import { autoSync } from "../utils/autoSync";
+import { companyScoped } from "../utils/tenant";
 
 /** ພະແນກ — executive = 1: ຂັ້ນບໍລິຫານ (ຄະນະບໍລິຫານ) ຄຸມທຸກພະແນກ — ຢູ່ເທິງສຸດຂອງໂຄງຮ່າງ, ບໍ່ນັບເປັນພະແນກ.
  * ລະຫັດບໍ່ຊ້ຳ (UNIQUE depart_code). ຕຳແໜ່ງເປັນລາຍຊື່ກາງ (tbl_position) ບໍ່ຂຶ້ນກັບພະແນກ. status 1 ໃຊ້ງານ, 0 ປິດ */
@@ -64,5 +65,6 @@ Department.init(
   }
 );
 
+companyScoped(Department);
 autoSync(Department);
 export default Department;

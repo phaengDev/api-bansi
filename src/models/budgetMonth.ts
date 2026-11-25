@@ -1,6 +1,7 @@
 import { DataTypes, Model } from "sequelize";
 import sequelize from "../config/database";
 import { autoSync } from "../utils/autoSync";
+import { companyScoped } from "../utils/tenant";
 
 /**
  * ງົບປະມານແຕ່ລະເດືອນ ຂອງງົບທີ່ແບ່ງລາຍເດືອນ (tbl_budget.is_monthly 1) — period = "YYYY-MM"
@@ -52,5 +53,6 @@ BudgetMonth.init(
   }
 );
 
+companyScoped(BudgetMonth);
 autoSync(BudgetMonth);
 export default BudgetMonth;

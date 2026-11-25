@@ -1,6 +1,7 @@
 import { DataTypes, Model } from "sequelize";
 import sequelize from "../config/database";
 import { autoSync } from "../utils/autoSync";
+import { companyScoped } from "../utils/tenant";
 import TreasuryAccount from "./treasuryAcount";
 
 /**
@@ -81,5 +82,6 @@ PaymentMethod.init(
 );
 PaymentMethod.belongsTo(TreasuryAccount, { foreignKey: "account_id", as: "account" });
 
+companyScoped(PaymentMethod);
 autoSync(PaymentMethod);
 export default PaymentMethod;

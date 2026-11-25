@@ -4,6 +4,9 @@ import Users from "../models/userModel";
 import bcrypt from "bcryptjs";
 import jwt, { JwtPayload } from "jsonwebtoken";
 import { adminJwtConfig } from "../config/jwtConfig";
+import Employee from "../models/employee";
+import Company from "../models/company";
+import { runAsCompany } from "../utils/tenant";
 // import TypeUser from "../models/typeUserModel";
 // import * as jwt,{ JwtPayload } from "jsonwebtoken"; // if NO esModuleInterop
 
@@ -16,7 +19,10 @@ declare global {
         phones?: string;
         role?: string;
         typ?: string;         // "employee" = token ຂອງ app ພະນັກງານ (appAuthController)
+        cid?: number;         // ບໍລິສັດ (tbl_company._uuid) — token ເກົ່າບໍ່ມີ: ຊອກຈາກບັນຊີ (companyOfToken)
       };
+      /** ບໍລິສັດຂອງ request ນີ້ (ຈາກ token) */
+      companyId?: number;
     }
   }
 }
@@ -40,9 +46,12 @@ export const login = async (req: Request, res: Response) => {
     if (!ok) return res.status(401).json({ message: "Invalid phones or password====1" });
 
     if (!adminJwtConfig.secret) return res.status(500).json({ message: "JWT secret not configured" });
+    const companyId = await companyOfAccount((user as any).get("company_id"));
+    if (!companyId) return res.status(403).json({ message: "ບັນຊີນີ້ບໍ່ໄດ້ຢູ່ໃນບໍລິສັດໃດ ຫຼື ບໍລິສັດຖືກລະງັບ" });
     const payload = {
       sub: String(user.getDataValue("user_uuid")),   // <- avoid BigInt
       phones: user.getDataValue("phones"),
+      cid: companyId,
       // role: user.getDataValue("type_user"),        // optional
     };
     let token: string;
@@ -103,10 +112,63 @@ export const EMPLOYEE_TOKEN = "employee";
  */
 const SELF_SERVICE = /^\/(?:[\w-]+\/me(?:\/|$)|attendance\/scan$|app\/)/;
 
+// ---- ບໍລິສັດຂອງ token ----
+const CACHE_MS = 60_000;
+const companyStatus = new Map<number, { active: boolean; at: number }>();
+const accountCompany = new Map<string, { id: number | null; at: number }>();
+let sole: { id: number | null; at: number } | null = null;
+
+/** ຕິດຕັ້ງແບບບໍລິສັດດຽວ (ໂດເມນຂອງບໍລິສັດເອງ / ກ່ອນຍ້າຍຂໍ້ມູນ) — ມີບໍລິສັດດຽວ = ບໍລິສັດນັ້ນ */
+const soleCompanyId = async () => {
+  if (sole && Date.now() - sole.at < CACHE_MS) return sole.id;
+  const rows = await Company.findAll({ attributes: ["_uuid"], order: [["_uuid", "ASC"]], limit: 2 });
+  sole = { id: rows.length === 1 ? rows[0]._uuid : null, at: Date.now() };
+  return sole.id;
+};
+
+const isCompanyActive = async (id: number) => {
+  const hit = companyStatus.get(id);
+  if (hit && Date.now() - hit.at < CACHE_MS) return hit.active;
+  const row = await Company.findByPk(id, { attributes: ["_uuid", "status"] });
+  const active = !!row && Number(row.status ?? 1) === 1;
+  companyStatus.set(id, { active, at: Date.now() });
+  return active;
+};
+
+/** ລືມຄ່າທີ່ຈຳໄວ້ (ຫຼັງສ້າງ / ລະງັບ / ຍ້າຍບໍລິສັດ) */
+export const forgetCompanyCache = () => {
+  companyStatus.clear();
+  accountCompany.clear();
+  sole = null;
+};
+
+/** ບໍລິສັດຂອງບັນຊີ (company_id ຂອງແຖວ; ບໍ່ມີ = ບໍລິສັດດຽວຂອງລະບົບ) — null = ບໍ່ມີ ຫຼື ຖືກລະງັບ */
+export const companyOfAccount = async (companyId: number | null | undefined) => {
+  const id = Number(companyId) || (await soleCompanyId());
+  return id && (await isCompanyActive(id)) ? id : null;
+};
+
+/** token ໃໝ່ມີ cid; token ເກົ່າ (ກ່ອນມີຫຼາຍບໍລິສັດ) ຊອກຈາກບັນຊີຜູ້ໃຊ້ / ພະນັກງານ */
+const companyOfToken = async (decoded: JwtPayload) => {
+  if (Number(decoded.cid)) return companyOfAccount(Number(decoded.cid));
+  const key = `${decoded.typ ?? "user"}:${decoded.sub}`;
+  const hit = accountCompany.get(key);
+  let id = hit && Date.now() - hit.at < CACHE_MS ? hit.id : undefined;
+  if (id === undefined) {
+    const row: any = decoded.typ === EMPLOYEE_TOKEN
+      ? await Employee.findByPk(Number(decoded.sub), { attributes: ["_uuid", "company_id"] })
+      : await Users.findByPk(Number(decoded.sub), { attributes: ["user_uuid", "company_id"] });
+    id = row?.company_id ?? null;
+    accountCompany.set(key, { id: id ?? null, at: Date.now() });
+  }
+  return companyOfAccount(id);
+};
+
 /**
- * Middleware: verifies Bearer token, attaches decoded payload to req.user
+ * Middleware: verifies Bearer token, attaches decoded payload to req.user, ແລ້ວເຮັດ request ທັງໝົດ
+ * ໃນນາມບໍລິສັດຂອງ token (runAsCompany — ທຸກ query ຂອງ model ບໍລິສັດຖືກກັ່ນເອງ)
  */
-export const verifyToken = (req: Request, res: Response, next: NextFunction) => {
+export const verifyToken = async (req: Request, res: Response, next: NextFunction) => {
   const authHeader = req.headers.authorization;
   if (!authHeader) {
     res.status(401).json({ status: "401", message: "No Authorization header provided" });
@@ -124,8 +186,15 @@ export const verifyToken = (req: Request, res: Response, next: NextFunction) => 
       return;
     }
     req.user = decoded;
-    next();
   } catch {
     res.status(401).json({ status: "401", message: "Invalid or expired token" });
+    return;
   }
+  const companyId = await companyOfToken(req.user!);
+  if (!companyId) {
+    res.status(403).json({ status: "403", message: "ບໍລິສັດຂອງບັນຊີນີ້ຖືກລະງັບ ຫຼື ບໍ່ພົບ" });
+    return;
+  }
+  req.companyId = companyId;
+  runAsCompany(companyId, () => next());
 };

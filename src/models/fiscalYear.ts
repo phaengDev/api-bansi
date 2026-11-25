@@ -1,6 +1,7 @@
 import { DataTypes, Model } from "sequelize";
 import sequelize from "../config/database";
 import { autoSync } from "../utils/autoSync";
+import { companyScoped } from "../utils/tenant";
 
 /** ປີການເງິນ — ມີປີປັດຈຸບັນ (is_current) ໄດ້ປີດຽວ; status 1 = ເປີດ, 2 = ປິດບັນຊີແລ້ວ (ລັອກຍອດຍົກມາ) */
 class FiscalYear extends Model {
@@ -64,5 +65,6 @@ FiscalYear.init(
   { sequelize, modelName: "FiscalYear", tableName: "tbl_fiscal_year", timestamps: true }
 );
 
+companyScoped(FiscalYear);
 autoSync(FiscalYear);
 export default FiscalYear;

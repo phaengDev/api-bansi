@@ -1,6 +1,7 @@
 import { DataTypes, Model } from "sequelize";
 import sequelize from "../config/database";
 import { autoSync } from "../utils/autoSync";
+import { companyScoped } from "../utils/tenant";
 import JournalLine from "./journalLine";
 
 /**
@@ -33,10 +34,10 @@ JournalEntry.init(
       primaryKey: true,
       autoIncrement: true
     },
+    // ຫ້າມຊ້ຳພາຍໃນບໍລິສັດ — unique (company_id, entry_number) ສ້າງໃນ utils/tenantSchema
     entry_number: {
       type: DataTypes.STRING(50),
-      allowNull: false,
-      unique: true
+      allowNull: false
     },
     entry_date: {
       type: DataTypes.DATEONLY,
@@ -91,5 +92,6 @@ JournalEntry.hasMany(JournalLine, {
   constraints: false
 });
 
+companyScoped(JournalEntry);
 autoSync(JournalEntry);
 export default JournalEntry;

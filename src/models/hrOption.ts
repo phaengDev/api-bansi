@@ -1,6 +1,7 @@
 import { DataTypes, Model } from "sequelize";
 import sequelize from "../config/database";
 import { autoSync } from "../utils/autoSync";
+import { companyScoped } from "../utils/tenant";
 
 /**
  * ລາຍການຕັ້ງຄ່າຂອງຂໍ້ມູນພະນັກງານ ທີ່ HR ເພີ່ມ/ແກ້ຊື່ເອງໄດ້ — kind:
@@ -30,5 +31,6 @@ HrOption.init(
   { sequelize, modelName: "HrOption", tableName: "tbl_hr_option", timestamps: true }
 );
 
+companyScoped(HrOption);
 autoSync(HrOption);
 export default HrOption;

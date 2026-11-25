@@ -1,6 +1,7 @@
 import { DataTypes, Model } from "sequelize";
 import sequelize from "../config/database";
 import { autoSync } from "../utils/autoSync";
+import { companyScoped } from "../utils/tenant";
 import Employee from "./employee";
 
 /**
@@ -68,5 +69,6 @@ EmployeeDocument.init(
 
 Employee.hasMany(EmployeeDocument, { foreignKey: "employee_id", as: "documents" });
 
+companyScoped(EmployeeDocument);
 autoSync(EmployeeDocument);
 export default EmployeeDocument;

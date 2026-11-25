@@ -1,6 +1,7 @@
 import { DataTypes, Model } from "sequelize";
 import sequelize from "../config/database";
 import { autoSync } from "../utils/autoSync";
+import { companyScoped } from "../utils/tenant";
 import JournalType from "./journalType";
 
 /**
@@ -101,5 +102,6 @@ DocNumbering.init(
 DocNumbering.belongsTo(JournalType, { 
   foreignKey: "journal_id", as: "journal" });
 
+companyScoped(DocNumbering);
 autoSync(DocNumbering);
 export default DocNumbering;

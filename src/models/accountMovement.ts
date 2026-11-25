@@ -1,6 +1,7 @@
 import { DataTypes, Model } from "sequelize";
 import sequelize from "../config/database";
 import { autoSync } from "../utils/autoSync";
+import { companyScoped } from "../utils/tenant";
 import TreasuryAccount from "./treasuryAcount";
 import Users from "./userModel";
 
@@ -103,5 +104,6 @@ AccountMovement.belongsTo(TreasuryAccount, { foreignKey: "account_id", as: "acco
 AccountMovement.belongsTo(TreasuryAccount, { foreignKey: "counterpart_account_id", as: "counterpart" });
 AccountMovement.belongsTo(Users, { foreignKey: "created_by", as: "user" });
 
+companyScoped(AccountMovement);
 autoSync(AccountMovement);
 export default AccountMovement;

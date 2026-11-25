@@ -1,6 +1,7 @@
 import { DataTypes, Model } from "sequelize";
 import sequelize from "../config/database";
 import { autoSync } from "../utils/autoSync";
+import { companyScoped } from "../utils/tenant";
 import TypeTreasury from "./typeTreasury";
 import Banks from "./bankModel";
 class TreasuryAccount extends Model {
@@ -59,5 +60,6 @@ TreasuryAccount.init(
 
 TreasuryAccount.belongsTo(TypeTreasury, { foreignKey: "type_treasuryid",as:"treasury" });
 TreasuryAccount.belongsTo(Banks, { foreignKey: "bankId",as:"banks" });
+companyScoped(TreasuryAccount);
 autoSync(TreasuryAccount);
 export default TreasuryAccount;

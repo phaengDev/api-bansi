@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from "async_hooks";
 import { RequestHandler } from "express";
 import { Model, ModelStatic, Op } from "sequelize";
+import { runAsSystem } from "./tenant";
 
 /** ທີ່ຢູ່ /image ຂອງ request ປັດຈຸບັນ — ຕັ້ງໂດຍ withImageBase */
 const imageBase = new AsyncLocalStorage<string>();
@@ -17,8 +18,9 @@ export function url() {
   return imageBase.getStore() ?? `http://localhost:${process.env.PORT || 8888}/image`;
 }
 
+/** _uuid ຖັດໄປ — ນັບຈາກທັງລະບົບ (ທຸກບໍລິສັດໃຊ້ຕາຕະລາງດຽວກັນ, primary key ຕ້ອງບໍ່ຊ້ຳ) */
 export async function maxid(model: ModelStatic<any>, column: string): Promise<number> {
-  const maxResult = await model.max(column) as number | null;
+  const maxResult = await runAsSystem(() => model.max(column)) as number | null;
   const nextId = (maxResult ?? 10000) + 1; // starts from 10001
   return nextId;
 }

@@ -1,6 +1,7 @@
 import { DataTypes, Model } from "sequelize";
 import sequelize from "../config/database";
 import { autoSync } from "../utils/autoSync";
+import { companyScoped } from "../utils/tenant";
 import Employee from "./employee";
 
 /**
@@ -74,6 +75,9 @@ Skill.belongsTo(SkillType, { foreignKey: "type_id", as: "type" });
 EmployeeSkill.belongsTo(Skill, { foreignKey: "skill_id", as: "skill" });
 Employee.hasMany(EmployeeSkill, { foreignKey: "employee_id", as: "skills" });
 
+companyScoped(SkillType);
 autoSync(SkillType);
+companyScoped(Skill);
 autoSync(Skill);
+companyScoped(EmployeeSkill);
 autoSync(EmployeeSkill);

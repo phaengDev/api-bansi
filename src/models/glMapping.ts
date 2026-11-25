@@ -1,6 +1,7 @@
 import { DataTypes, Model } from "sequelize";
 import sequelize from "../config/database";
 import { autoSync } from "../utils/autoSync";
+import { companyScoped } from "../utils/tenant";
 
 /**
  * ການຜູກບັນຊີ (tbl_gl_mapping) — ROLE (source_key = ຊື່ບົດບາດ ເຊັ່ນ VAT_OUTPUT),
@@ -54,5 +55,6 @@ GlMapping.init(
   }
 );
 
+companyScoped(GlMapping);
 autoSync(GlMapping);
 export default GlMapping;

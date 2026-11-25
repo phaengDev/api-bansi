@@ -1,6 +1,7 @@
 import { DataTypes, Model } from "sequelize";
 import sequelize from "../config/database";
 import { autoSync } from "../utils/autoSync";
+import { companyScoped } from "../utils/tenant";
 
 /**
  * ຄູ່ຄ້າ (tbl_partner) — partner_type 1 ລູກຄ້າ (ລູກໜີ້), 2 ຜູ້ສະໜອງ (ເຈົ້າໜີ້), 3 ທັງສອງ.
@@ -32,10 +33,10 @@ Partner.init(
       primaryKey: true,
       autoIncrement: true
     },
+    // ຫ້າມຊ້ຳພາຍໃນບໍລິສັດ — unique (company_id, partner_code) ສ້າງໃນ utils/tenantSchema
     partner_code: {
       type: DataTypes.STRING(30),
-      allowNull: false,
-      unique: true
+      allowNull: false
     },
     name: {
       type: DataTypes.STRING(200),
@@ -107,5 +108,6 @@ Partner.init(
   }
 );
 
+companyScoped(Partner);
 autoSync(Partner);
 export default Partner;

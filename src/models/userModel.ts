@@ -1,6 +1,7 @@
 import { DataTypes, Model, Optional } from "sequelize";
 import sequelize from "../config/database";
 import { autoSync } from "../utils/autoSync";
+import { companyScoped } from "../utils/tenant";
 import TypeUser from "./typeUserModel";
 import Employee from "./employee";
 // ✅ Define attributes
@@ -117,6 +118,7 @@ Users.belongsTo(TypeUser, {
 Users.belongsTo(Employee, { foreignKey: "employee_id", as: "employee", constraints: false });
 // ✅ Export model
 // ສ້າງ/ປັບຕາຕະລາງເອງຕອນເປີດ server (App.ts → runAutoSync)
+companyScoped(Users);
 autoSync(Users);
 
 export default Users;

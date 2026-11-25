@@ -1,6 +1,7 @@
 import { DataTypes, Model } from "sequelize";
 import sequelize from "../config/database";
 import { autoSync } from "../utils/autoSync";
+import { companyScoped } from "../utils/tenant";
 
 /**
  * ລາຍການຍ່ອຍຂອງລາຍຈ່າຍ (ສ່ວນລາຍລະອຽດ) — ຫຼາຍແຖວຕໍ່ 1 ໃບຈ່າຍ (expense_id → tbl_expenses._uuid).
@@ -75,5 +76,6 @@ ExpenseItems.init(
   }
 );
 
+companyScoped(ExpenseItems);
 autoSync(ExpenseItems);
 export default ExpenseItems;

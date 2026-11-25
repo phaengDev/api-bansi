@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { createUpload, createUploadFile } from "../utils/uploadFile";
 import { verifyToken, login, checkSession } from "../middleware/auth";
+import { createCompany, listCompanies, requirePlatformAdmin, setCompanyStatus } from "../controllers/platformController";
 import { requirePermission } from "../middleware/permission";
 import { getUsers, createUser, getUserById, updateUser, deleteUser, updatePassword, getTypeUser } from "../controllers/userController";
 import { getcurrency, updateCurrency, updateCurrencyMt } from "../controllers/currencyController";
@@ -138,6 +139,11 @@ router.get("/user/type", getTypeUser);
 router.get("/currency", getcurrency);
 
 router.use(verifyToken);
+
+// ຈັດການບໍລິສັດ (ເຈົ້າຂອງລະບົບ — PLATFORM_ADMIN_PHONES)
+router.get("/platform/company", requirePlatformAdmin, listCompanies);
+router.post("/platform/company", requirePlatformAdmin, createCompany);
+router.put("/platform/company/:id/status", requirePlatformAdmin, setCompanyStatus);
 
 // ເວັບ bansi ກວດ token ທຸກເທື່ອທີ່ເປີດເວັບ (ກ່ອນ /user/:id)
 router.get("/user/session", checkSession);

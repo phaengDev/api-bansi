@@ -1,6 +1,7 @@
 import { DataTypes, Model } from "sequelize";
 import sequelize from "../config/database";
 import { autoSync } from "../utils/autoSync";
+import { companyScoped } from "../utils/tenant";
 
 /**
  * ແຈ້ງເຕືອນຂອງພະນັກງານ (app ມືຖື — ກະດິ່ງຢູ່ຫົວໜ້າຫຼັກ). 1 ແຖວຕໍ່ພະນັກງານ 1 ຄົນ — ແຈ້ງທຸກຄົນ = ສ້າງໃຫ້ທຸກຄົນ.
@@ -62,5 +63,6 @@ Notification.init(
   }
 );
 
+companyScoped(Notification);
 autoSync(Notification);
 export default Notification;

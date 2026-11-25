@@ -1,6 +1,7 @@
 import { DataTypes, Model } from "sequelize";
 import sequelize from "../config/database";
 import { autoSync } from "../utils/autoSync";
+import { companyScoped } from "../utils/tenant";
 
 /**
  * ບັນຊີເງິນສ່ວນຕົວຂອງພະນັກງານ (app) — ພະນັກງານສ້າງເອງ (ບໍ່ກ່ຽວກັບຂໍ້ມູນ HR): ເງິນສົດ, ທະນາຄານ (tbl_bank), e-wallet.
@@ -86,5 +87,6 @@ MoneyAccount.init(
   }
 );
 
+companyScoped(MoneyAccount);
 autoSync(MoneyAccount);
 export default MoneyAccount;

@@ -1,6 +1,7 @@
 import { DataTypes, Model } from "sequelize";
 import sequelize from "../config/database";
 import { autoSync } from "../utils/autoSync";
+import { companyScoped } from "../utils/tenant";
 import Employee from "./employee";
 
 /**
@@ -99,5 +100,6 @@ Attendance.init(
 
 Attendance.belongsTo(Employee, { foreignKey: "employee_id", as: "employee", constraints: false });
 
+companyScoped(Attendance);
 autoSync(Attendance);
 export default Attendance;

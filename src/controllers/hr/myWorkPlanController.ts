@@ -9,6 +9,7 @@ import { decodeId, sendError, toDateOnly } from "../bansi/bansiHelpers";
 import { selfEmployee } from "./attendanceController";
 import { notify } from "./notificationController";
 import { WORKING, employedOn, nowLao, todayLao } from "./workCalendar";
+import { forEachCompany } from "../../utils/tenantSchema";
 
 /**
  * ແຜນວຽກສ່ວນຕົວຂອງພະນັກງານ (app ມືຖື — token ຂອງພະນັກງານ). ໃຊ້ຕາຕະລາງດຽວກັບປະຕິທິນແຜນວຽກຂອງເວັບ (tbl_work_plan):
@@ -404,7 +405,7 @@ const remindTodaysPlans = async () => {
  * ຕັ້ງເວລາເຕືອນແຜນວຽກທຸກມື້ 07:30 (ເວລາລາວ) — ເອີ້ນເທື່ອດຽວຕອນເປີດ server (App.ts). ເປີດ server ຫຼັງ 07:30 = ເຕືອນຂອງມື້ນີ້ທັນທີ
  */
 export const scheduleWorkPlanReminders = () => {
-  const run = () => remindTodaysPlans().catch((error) => console.error("❌ work plan reminders:", error));
+  const run = () => forEachCompany(remindTodaysPlans, "work plan reminders").catch((error) => console.error("❌ work plan reminders:", error));
   const atOf = (day: moment.Moment) => day.clone().startOf("day").hour(REMINDER_HOUR).minute(REMINDER_MINUTE);
   const next = () => {
     const now = nowLao();

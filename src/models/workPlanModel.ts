@@ -1,6 +1,7 @@
 import { DataTypes, Model, Optional } from "sequelize";
 import sequelize from "../config/database";
 import { autoSync } from "../utils/autoSync";
+import { companyScoped } from "../utils/tenant";
 import Users from "./userModel";
 
 // ✅ Define attributes — ຕາຕະລາງເກັບແຜນວຽກ (ປະຕິທິນແຜນວຽກ)
@@ -137,5 +138,6 @@ WorkPlan.belongsTo(Users, { foreignKey: "userid", targetKey: "user_uuid", as: "u
 Users.hasMany(WorkPlan, { foreignKey: "userid", sourceKey: "user_uuid", as: "workPlans" });
 
 // ສ້າງ/ປັບຕາຕະລາງເອງຕອນເປີດ server (App.ts → runAutoSync)
+companyScoped(WorkPlan);
 autoSync(WorkPlan);
 export default WorkPlan;

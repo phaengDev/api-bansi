@@ -1,6 +1,7 @@
 import { DataTypes, Model } from "sequelize";
 import sequelize from "../config/database";
 import { autoSync } from "../utils/autoSync";
+import { companyScoped } from "../utils/tenant";
 import LeaveRequest from "./leaveRequest";
 
 /**
@@ -67,6 +68,7 @@ LeaveFile.init(
 LeaveRequest.hasMany(LeaveFile, { foreignKey: "leave_id", as: "files", constraints: false });
 LeaveFile.belongsTo(LeaveRequest, { foreignKey: "leave_id", as: "leave", constraints: false });
 
+companyScoped(LeaveFile);
 autoSync(LeaveFile);
 
 export default LeaveFile;

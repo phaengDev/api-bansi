@@ -1,6 +1,7 @@
 import { DataTypes, Model } from "sequelize";
 import sequelize from "../config/database";
 import { autoSync } from "../utils/autoSync";
+import { companyScoped } from "../utils/tenant";
 
 /**
  * ປະເພດການລາພັກທີ່ HR ກຳນົດ (ເຊັ່ນ ລາພັກປະຈຳປີ, ລາປ່ວຍ) — ພະນັກງານເລືອກຕອນຂໍລາຜ່ານ app.
@@ -80,5 +81,6 @@ LeaveType.init(
   }
 );
 
+companyScoped(LeaveType);
 autoSync(LeaveType);
 export default LeaveType;

@@ -1,6 +1,7 @@
 import { DataTypes, Model, Optional } from "sequelize";
 import sequelize from "../config/database";
 import { autoSync } from "../utils/autoSync";
+import { companyScoped } from "../utils/tenant";
 // ✅ Define attributes
 interface MainMenuAttributes {
    _uuid: number;
@@ -98,6 +99,7 @@ MainMenu.init(
 
 // ✅ Export model
 // ສ້າງ/ປັບຕາຕະລາງເອງຕອນເປີດ server (App.ts → runAutoSync)
+companyScoped(MainMenu);
 autoSync(MainMenu);
 
 export default MainMenu

@@ -1,6 +1,7 @@
 import { DataTypes, Model } from "sequelize";
 import sequelize from "../config/database";
 import { autoSync } from "../utils/autoSync";
+import { companyScoped } from "../utils/tenant";
 import FinanceCategories from "./typeIncomeModel";
 
 /**
@@ -34,5 +35,6 @@ FinanceSubCategory.init(
 FinanceCategories.hasMany(FinanceSubCategory, { foreignKey: "category_id", as: "subs", constraints: false });
 FinanceSubCategory.belongsTo(FinanceCategories, { foreignKey: "category_id", as: "category", constraints: false });
 
+companyScoped(FinanceSubCategory);
 autoSync(FinanceSubCategory);
 export default FinanceSubCategory;

@@ -1,6 +1,7 @@
 import { DataTypes, Model } from "sequelize";
 import sequelize from "../config/database";
 import { autoSync } from "../utils/autoSync";
+import { companyScoped } from "../utils/tenant";
 
 /**
  * ວຽກທີ່ມອບໝາຍ — HR / ຫົວໜ້າ ສ້າງໃນເວັບ, ຫຼື ຫົວໜ້າມອບໝາຍໃຫ້ລູກທີມເອງໃນ app (assigned_by_employee_id);
@@ -84,5 +85,6 @@ Task.init(
   }
 );
 
+companyScoped(Task);
 autoSync(Task);
 export default Task;

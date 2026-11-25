@@ -1,6 +1,7 @@
 import { DataTypes, Model } from "sequelize";
 import sequelize from "../config/database";
 import { autoSync } from "../utils/autoSync";
+import { companyScoped } from "../utils/tenant";
 import TreasuryAcount from "./treasuryAcount";
 class TransferMoney extends Model {
     public _uuid!: number;
@@ -64,5 +65,6 @@ TransferMoney.init(
 
 TransferMoney.belongsTo(TreasuryAcount, { foreignKey: "account_outid", as: "acounts" });
 TransferMoney.belongsTo(TreasuryAcount, { foreignKey: "account_inid", as: "acounte" });
+companyScoped(TransferMoney);
 autoSync(TransferMoney);
 export default TransferMoney;

@@ -1,6 +1,7 @@
 import { DataTypes, Model } from "sequelize";
 import sequelize from "../config/database";
 import { autoSync } from "../utils/autoSync";
+import { companyScoped } from "../utils/tenant";
 import ChartAccount from "./chartAccount";
 
 /**
@@ -84,5 +85,6 @@ JournalLine.belongsTo(ChartAccount, {
   constraints: false
 });
 
+companyScoped(JournalLine);
 autoSync(JournalLine);
 export default JournalLine;

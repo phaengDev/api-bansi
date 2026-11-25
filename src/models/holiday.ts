@@ -1,6 +1,7 @@
 import { DataTypes, Model } from "sequelize";
 import sequelize from "../config/database";
 import { autoSync } from "../utils/autoSync";
+import { companyScoped } from "../utils/tenant";
 
 /**
  * ວັນພັກທົ່ວບໍລິສັດ (ນອກຈາກວັນພັກປະຈຳອາທິດ) — ພະນັກງານທຸກຄົນພັກ, UNIQUE holiday_date.
@@ -55,5 +56,6 @@ Holiday.init(
   }
 );
 
+companyScoped(Holiday);
 autoSync(Holiday);
 export default Holiday;

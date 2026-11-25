@@ -1,6 +1,7 @@
 import { DataTypes, Model } from "sequelize";
 import sequelize from "../config/database";
 import { autoSync } from "../utils/autoSync";
+import { companyScoped } from "../utils/tenant";
 import TreasuryAccount from "./treasuryAcount";
 
 /**
@@ -101,5 +102,6 @@ Payroll.init(
 
 Payroll.belongsTo(TreasuryAccount, { foreignKey: "account_id", as: "account", constraints: false });
 
+companyScoped(Payroll);
 autoSync(Payroll);
 export default Payroll;

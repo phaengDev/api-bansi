@@ -1,6 +1,7 @@
 import { DataTypes, Model } from "sequelize";
 import sequelize from "../config/database";
 import { autoSync } from "../utils/autoSync";
+import { companyScoped } from "../utils/tenant";
 import Department from "./department";
 import Position from "./position";
 import HrOption from "./hrOption";
@@ -200,5 +201,6 @@ Employee.belongsTo(HrOption, { foreignKey: "education_level_id", as: "educationL
 Employee.belongsTo(District, { foreignKey: "district_id", as: "district" });
 Employee.belongsTo(Banks, { foreignKey: "bank_id", as: "bank", constraints: false });
 
+companyScoped(Employee);
 autoSync(Employee);
 export default Employee;

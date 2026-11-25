@@ -6,6 +6,7 @@ import { deleteFile } from "../../utils/uploadFile";
 import { actorOf, sendError } from "../bansi/bansiHelpers";
 import { COMPANY_FOLDER, companyLogoUrl, districtInclude } from "./hrHelpers";
 import { syncDraftPayrolls } from "./payrollController";
+import { ownCompanyWhere } from "../../utils/tenant";
 
 /**
  * ຂໍ້ມູນບໍລິສັດ (ແຖວດຽວ) — ຊື່ ລາວ/ອັງກິດ, ໂລໂກ້, ເບີໂທ 1/2, ທີ່ຢູ່, ພິກັດ + ໄລຍະສະແກນເຂົ້າ-ອອກວຽກ,
@@ -40,7 +41,7 @@ const present = (row: Company | null) => {
   };
 };
 
-const findCompany = () => Company.findOne({ include: [districtInclude], order: [["_uuid", "ASC"]] });
+const findCompany = () => Company.findOne({ where: ownCompanyWhere(), include: [districtInclude], order: [["_uuid", "ASC"]] });
 
 /** GET /company — null = ຍັງບໍ່ໄດ້ຕັ້ງ */
 export const getCompany = async (_req: Request, res: Response) => {
@@ -134,7 +135,7 @@ export const saveCompany = async (req: Request, res: Response) => {
     const uploaded = uploadedImage(req);
     const removeLogo = Number(req.body?.remove_logo) === 1;
     const actor = Number(actorOf(req)) || null;
-    const row = await Company.findOne({ order: [["_uuid", "ASC"]] });
+    const row = await Company.findOne({ where: ownCompanyWhere(), order: [["_uuid", "ASC"]] });
     const oldLogo = row && (uploaded || removeLogo) ? row.logo : null;
     if (uploaded || removeLogo) input.logo = uploaded ?? null;
 
@@ -168,7 +169,7 @@ export const saveUniformPhoto = async (req: Request<{ type: string }>, res: Resp
       res.status(400).json({ message: type ? "ກະລຸນາເລືອກຮູບ" : "ປະເພດເສື້ອບໍ່ຖືກຕ້ອງ" });
       return;
     }
-    const row = await Company.findOne({ order: [["_uuid", "ASC"]] });
+    const row = await Company.findOne({ where: ownCompanyWhere(), order: [["_uuid", "ASC"]] });
     if (!row) {
       discardImage(req);
       res.status(400).json({ message: "ກະລຸນາບັນທຶກຂໍ້ມູນບໍລິສັດກ່ອນ" });
@@ -189,7 +190,7 @@ export const saveUniformPhoto = async (req: Request<{ type: string }>, res: Resp
 export const removeUniformPhoto = async (req: Request<{ type: string }>, res: Response) => {
   try {
     const type = uniformType(req);
-    const row = await Company.findOne({ order: [["_uuid", "ASC"]] });
+    const row = await Company.findOne({ where: ownCompanyWhere(), order: [["_uuid", "ASC"]] });
     if (!type || !row) {
       res.status(400).json({ message: "ປະເພດເສື້ອບໍ່ຖືກຕ້ອງ" });
       return;
@@ -223,7 +224,7 @@ const presentQr = (row: Company) => ({
 /** GET /company/scan-qr (HR) — ຂໍ້ຄວາມຂອງ QR + ຕ້ອງສະແກນ QR ຫຼືບໍ່; ຍັງບໍ່ເຄີຍສ້າງ = ສ້າງໃຫ້ເລີຍ */
 export const getScanQr = async (_req: Request, res: Response) => {
   try {
-    const row = await Company.findOne({ order: [["_uuid", "ASC"]] });
+    const row = await Company.findOne({ where: ownCompanyWhere(), order: [["_uuid", "ASC"]] });
     if (!row) {
       res.status(400).json({ message: "ກະລຸນາບັນທຶກຂໍ້ມູນບໍລິສັດກ່ອນ" });
       return;
@@ -241,7 +242,7 @@ export const getScanQr = async (_req: Request, res: Response) => {
  */
 export const saveScanQr = async (req: Request, res: Response) => {
   try {
-    const row = await Company.findOne({ order: [["_uuid", "ASC"]] });
+    const row = await Company.findOne({ where: ownCompanyWhere(), order: [["_uuid", "ASC"]] });
     if (!row) {
       res.status(400).json({ message: "ກະລຸນາບັນທຶກຂໍ້ມູນບໍລິສັດກ່ອນ" });
       return;

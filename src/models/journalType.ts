@@ -1,6 +1,7 @@
 import { DataTypes, Model } from "sequelize";
 import sequelize from "../config/database";
 import { autoSync } from "../utils/autoSync";
+import { companyScoped } from "../utils/tenant";
 
 /**
  * ປະເພດປຶ້ມບັນຊີ (journal) — journal_kind: 1 ລາຍວັນທົ່ວໄປ, 2 ລາຍຮັບ, 3 ລາຍຈ່າຍ, 4 ເງິນສົດ, 5 ທະນາຄານ,
@@ -58,5 +59,6 @@ JournalType.init(
     timestamps: true
   }
 );
+companyScoped(JournalType);
 autoSync(JournalType);
 export default JournalType;

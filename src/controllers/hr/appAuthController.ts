@@ -7,7 +7,7 @@ import Department from "../../models/department";
 import Position from "../../models/position";
 import OTP from "../../models/otpModel";
 import { adminJwtConfig } from "../../config/jwtConfig";
-import { EMPLOYEE_TOKEN } from "../../middleware/auth";
+import { EMPLOYEE_TOKEN, companyOfAccount } from "../../middleware/auth";
 import { generateOTP, generatePass } from "../../utils/helper";
 import { SmsError, sendSms } from "../../utils/sms";
 import { sendError } from "../bansi/bansiHelpers";
@@ -50,7 +50,12 @@ export const appLogin = async (req: Request, res: Response) => {
       res.status(401).json({ message: "ເບີໂທ ຫຼື ລະຫັດຜ່ານບໍ່ຖືກຕ້ອງ" });
       return;
     }
-    const token = jwt.sign({ sub: String(employee._uuid), typ: EMPLOYEE_TOKEN }, adminJwtConfig.secret, {
+    const companyId = await companyOfAccount((employee as any).company_id);
+    if (!companyId) {
+      res.status(403).json({ message: "ບໍລິສັດຂອງທ່ານຖືກລະງັບການໃຊ້ງານ" });
+      return;
+    }
+    const token = jwt.sign({ sub: String(employee._uuid), typ: EMPLOYEE_TOKEN, cid: companyId }, adminJwtConfig.secret, {
       algorithm: "HS256",
       expiresIn: APP_TOKEN_TTL,
       issuer: adminJwtConfig.issuer,

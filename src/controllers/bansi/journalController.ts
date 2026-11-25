@@ -7,6 +7,7 @@ import Users from "../../models/userModel";
 import { actorOf, decodeId, sendError, toDateOnly } from "./bansiHelpers";
 import { todayLao } from "./journalHelpers";
 import { CREDIT, DEBIT, DraftLine, GlError, glReady, postEntry, rateOf, reverseEntry, round2 } from "./glCore";
+import { companySql } from "../../utils/tenant";
 
 /**
  * ສະໝຸດບັນຊີ (tbl_journal_entry + tbl_journal_line): ລາຍການໃບບັນທຶກ, ບັນທຶກທົ່ວໄປ (MANUAL),
@@ -181,7 +182,7 @@ export const getGlBalances = async (req: Request, res: Response) => {
         SUM(CASE WHEN :start IS NULL OR e.entry_date >= :start THEN l.credit ELSE 0 END) AS credit
        FROM tbl_journal_line l
        JOIN tbl_journal_entry e ON e._uuid = l.entry_id
-       WHERE e.entry_date <= :end
+       WHERE ${companySql("e")} AND e.entry_date <= :end
        GROUP BY l.account_id`,
       { type: QueryTypes.SELECT, replacements: { start, end } }
     );
@@ -210,7 +211,7 @@ export const getGlLedger = async (req: Request, res: Response) => {
     const [opening] = await JournalEntry.sequelize!.query<{ balance: string }>(
       `SELECT COALESCE(SUM(l.debit - l.credit), 0) AS balance
        FROM tbl_journal_line l JOIN tbl_journal_entry e ON e._uuid = l.entry_id
-       WHERE l.account_id = :accountId AND :start IS NOT NULL AND e.entry_date < :start`,
+       WHERE ${companySql("e")} AND l.account_id = :accountId AND :start IS NOT NULL AND e.entry_date < :start`,
       { type: QueryTypes.SELECT, replacements: { accountId, start } }
     );
     const lines = await JournalEntry.sequelize!.query<any>(
@@ -219,7 +220,7 @@ export const getGlLedger = async (req: Request, res: Response) => {
               e._uuid AS entry_id, e.entry_number, e.entry_date, e.source_type, e.source_id, e.reference,
               e.description, e.reversal_of, e.reversed_by
        FROM tbl_journal_line l JOIN tbl_journal_entry e ON e._uuid = l.entry_id
-       WHERE l.account_id = :accountId AND e.entry_date <= :end AND (:start IS NULL OR e.entry_date >= :start)
+       WHERE ${companySql("e")} AND l.account_id = :accountId AND e.entry_date <= :end AND (:start IS NULL OR e.entry_date >= :start)
        ORDER BY e.entry_date ASC, e._uuid ASC, l.line_no ASC`,
       { type: QueryTypes.SELECT, replacements: { accountId, start, end } }
     );

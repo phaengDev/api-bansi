@@ -13,6 +13,7 @@ import { actorOf, decodeId, pickFields, sendError } from "./bansiHelpers";
 import { CASH_CLASS_CODE } from "./journalHelpers";
 import { GROUP_SIDE, GlError, ROLES, TYPES_BY_GROUP, glReady } from "./glCore";
 import { rebuildFromDocuments } from "./glPosting";
+import { companySql } from "../../utils/tenant";
 
 /**
  * ຜັງບັນຊີ (tbl_chart_account) + ການຜູກບັນຊີ (tbl_gl_mapping) + ສະຖານະ/ລົງບັນຊີຍ້ອນຫຼັງ.
@@ -39,7 +40,7 @@ const fail = (res: Response, error: unknown, fallback: string) => {
 const usageByAccount = async () => {
   const rows = await ChartAccount.sequelize!.query<{ account_id: number; debit: string; credit: string; line_count: number }>(
     // LINES ເປັນຄຳສະຫງວນຂອງ MySQL — ໃຊ້ line_count
-    "SELECT account_id, SUM(debit) AS debit, SUM(credit) AS credit, COUNT(*) AS line_count FROM tbl_journal_line GROUP BY account_id",
+    `SELECT account_id, SUM(debit) AS debit, SUM(credit) AS credit, COUNT(*) AS line_count FROM tbl_journal_line WHERE ${companySql()} GROUP BY account_id`,
     { type: QueryTypes.SELECT }
   );
   return new Map(rows.map((r) => [Number(r.account_id), r]));
@@ -314,13 +315,13 @@ export const getGlStatus = async (_req: Request, res: Response) => {
     }
     const [row] = await ChartAccount.sequelize!.query<Record<string, number>>(
       `SELECT
-        (SELECT COUNT(*) FROM tbl_incomes i WHERE i.status = 1 AND NOT EXISTS
+        (SELECT COUNT(*) FROM tbl_incomes i WHERE ${companySql("i")} AND i.status = 1 AND NOT EXISTS
           (SELECT 1 FROM tbl_journal_entry e WHERE e.source_type = 'INCOME' AND e.source_id = i._uuid)) AS incomes,
-        (SELECT COUNT(*) FROM tbl_expenses x WHERE x.status = 1 AND x.payroll_id IS NULL AND NOT EXISTS
+        (SELECT COUNT(*) FROM tbl_expenses x WHERE ${companySql("x")} AND x.status = 1 AND x.payroll_id IS NULL AND NOT EXISTS
           (SELECT 1 FROM tbl_journal_entry e WHERE e.source_type = 'EXPENSE' AND e.source_id = x._uuid)) AS expenses,
-        (SELECT COUNT(*) FROM tbl_transfer_money m WHERE m.status = 1 AND NOT EXISTS
+        (SELECT COUNT(*) FROM tbl_transfer_money m WHERE ${companySql("m")} AND m.status = 1 AND NOT EXISTS
           (SELECT 1 FROM tbl_journal_entry e WHERE e.source_type = 'TRANSFER' AND e.source_id = m._uuid)) AS transfers,
-        (SELECT COUNT(*) FROM tbl_journal_entry) AS entries`,
+        (SELECT COUNT(*) FROM tbl_journal_entry e WHERE ${companySql("e")}) AS entries`,
       { type: QueryTypes.SELECT }
     );
     res.status(200).json({

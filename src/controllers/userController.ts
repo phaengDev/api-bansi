@@ -9,6 +9,7 @@ import { maxid } from "../utils";
 import { decodeId, sendError } from "./bansi/bansiHelpers";
 import { currentUser, hasPermission } from "../middleware/permission";
 import { profileUrl } from "./hr/hrHelpers";
+import { runAsSystem } from "../utils/tenant";
 
 /**
  * ບັນຊີຜູ້ໃຊ້ (tbl_users) — ເບີໂທ = ຊື່ເຂົ້າລະບົບ (ບໍ່ຊ້ຳ), ລະຫັດຜ່ານເກັບເປັນ bcrypt hash ແລະ ບໍ່ສົ່ງອອກຈາກ API.
@@ -76,9 +77,10 @@ const parseInput = async (body: any, exceptId?: number): Promise<UserInput | { e
   if (body.phones !== undefined) {
     const phones = String(body.phones ?? "").replace(/[\s-]/g, "");
     if (!PHONE.test(phones)) return { error: "ເບີໂທບໍ່ຖືກຕ້ອງ (ຕົວເລກ 6–20 ຕົວ)" };
-    const taken = await Users.count({
+    // ເບີໂທ = ຊື່ເຂົ້າລະບົບ — ຫ້າມຊ້ຳທົ່ວລະບົບ (ທຸກບໍລິສັດ)
+    const taken = await runAsSystem(() => Users.count({
       where: { phones, ...(exceptId ? { user_uuid: { [Op.ne]: exceptId } } : {}) },
-    });
+    }));
     if (taken) return { error: `ເບີ ${phones} ມີບັນຊີແລ້ວ` };
     input.phones = phones;
   }

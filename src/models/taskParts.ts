@@ -1,6 +1,7 @@
 import { DataTypes, Model } from "sequelize";
 import sequelize from "../config/database";
 import { autoSync } from "../utils/autoSync";
+import { companyScoped } from "../utils/tenant";
 import Task from "./task";
 import Employee from "./employee";
 import Users from "./userModel";
@@ -198,10 +199,17 @@ TaskLog.belongsTo(Employee, { foreignKey: "employee_id", as: "employee", constra
 TaskLog.belongsTo(Users, { foreignKey: "user_id", as: "user", constraints: false });
 TaskAssignee.belongsTo(Employee, { foreignKey: "employee_id", as: "employee", constraints: false });
 
+companyScoped(TaskProject);
 autoSync(TaskProject);
+companyScoped(TaskAssignee);
 autoSync(TaskAssignee);
+companyScoped(TaskItem);
 autoSync(TaskItem);
+companyScoped(TaskStar);
 autoSync(TaskStar);
+companyScoped(TaskFile);
 autoSync(TaskFile);
+companyScoped(TaskComment);
 autoSync(TaskComment);
+companyScoped(TaskLog);
 autoSync(TaskLog);
