@@ -1,6 +1,8 @@
 import { Request, Response, NextFunction } from "express";
 import Users from "../models/userModel";
 import { EMPLOYEE_TOKEN } from "./auth";
+import { EXPIRED_MESSAGE } from "../utils/plans";
+import { companyExpired } from "./planAccess";
 
 /** ສິດຂອງຜູ້ໃຊ້ (tbl_users) — 1 = ອະນຸຍາດ (ຄືກັບ getPermission ຂອງໜ້າເວັບ) */
 export type PermissionFlag = "creates" | "updates" | "deletes";
@@ -23,13 +25,18 @@ const LABELS: Record<PermissionFlag, string> = { creates: "ເພີ່ມ", upd
 
 /**
  * ກວດສິດຂອງຜູ້ໃຊ້ຈາກຖານຂໍ້ມູນທຸກເທື່ອ (ບໍ່ເຊື່ອຄ່າໃນ localStorage ຂອງໜ້າເວັບ) — ໃຊ້ຫຼັງ verifyToken.
- * ບໍ່ມີສິດ = 403; ໃຫ້ຫຼາຍ flag = ມີສິດໃດສິດໜຶ່ງກໍ່ຜ່ານ
+ * ບໍ່ມີສິດ = 403; ໃຫ້ຫຼາຍ flag = ມີສິດໃດສິດໜຶ່ງກໍ່ຜ່ານ; ແພັກເກດຂອງບໍລິສັດໝົດອາຍຸ = 402 (ອ່ານໄດ້ຢ່າງດຽວ)
  */
 export const requirePermission = (...flags: PermissionFlag[]) => async (req: Request, res: Response, next: NextFunction) => {
   try {
     const user = await currentUser(req);
     if (!flags.some((flag) => hasPermission(user, flag))) {
       res.status(403).json({ message: `ທ່ານບໍ່ມີສິດ${LABELS[flags[0]]}ຂໍ້ມູນ` });
+      return;
+    }
+    // ແພັກເກດໝົດອາຍຸ = ອ່ານໄດ້ຢ່າງດຽວ (ທຸກ route ທີ່ເພີ່ມ / ແກ້ / ລຶບ ຜ່ານບ່ອນນີ້)
+    if (await companyExpired(req)) {
+      res.status(402).json({ code: "PLAN_EXPIRED", message: EXPIRED_MESSAGE });
       return;
     }
     next();

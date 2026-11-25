@@ -89,6 +89,18 @@ Company.init({
         allowNull: false,
         defaultValue: 1
     },
+    // ---- ແພັກເກດທີ່ຊື້ (utils/plans) — ຕັ້ງໄດ້ສະເພາະເຈົ້າຂອງລະບົບ (/platform) ----
+    /** tbl_package._uuid — null = ທຸກໂມດູນ ບໍ່ຈຳກັດ (ບໍລິສັດຂອງເຮົາເອງ / ຕິດຕັ້ງແຍກ) */
+    package_id: sequelize_1.DataTypes.INTEGER,
+    /** ໃຊ້ໄດ້ຮອດມື້ນີ້ (ລວມ) ຕາມເວລາລາວ — null = ບໍ່ໝົດອາຍຸ; ກາຍແລ້ວ = ອ່ານ / ດາວໂຫຼດໄດ້ຢ່າງດຽວ */
+    plan_expires_at: sequelize_1.DataTypes.DATEONLY,
+    /** 1 = ກຳລັງທົດລອງໃຊ້ (ລົງທະບຽນເອງ) */
+    plan_trial: { type: sequelize_1.DataTypes.TINYINT, allowNull: false, defaultValue: 0 },
+    /** ໂມດູນທີ່ຊື້ເພີ່ມນອກແພັກເກດ (add-on) — JSON array ຂອງລະຫັດໂມດູນ */
+    plan_addons: sequelize_1.DataTypes.TEXT,
+    /** ຈຳນວນບັນຊີຜູ້ໃຊ້ / ພະນັກງານ ສູງສຸດ ສະເພາະບໍລິສັດນີ້ (ແທນຄ່າຂອງແພັກເກດ) — null = ຕາມແພັກເກດ */
+    plan_max_users: sequelize_1.DataTypes.INTEGER,
+    plan_max_employees: sequelize_1.DataTypes.INTEGER,
 }, {
     sequelize: database_1.default,
     modelName: "Company",

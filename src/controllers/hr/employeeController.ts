@@ -1,4 +1,5 @@
 import { Request, Response } from "express";
+import { seatLimitMessage } from "../../middleware/planAccess";
 import path from "path";
 import fs from "fs";
 import { Op } from "sequelize";
@@ -395,6 +396,12 @@ export const createEmployee = async (req: Request, res: Response) => {
       res.status(400).json({ message: input.error });
       return;
     }
+    const overLimit = Number(input.work_status) === RESIGNED ? null : await seatLimitMessage(req, "employees");
+    if (overLimit) {
+      discardProfile(req);
+      res.status(403).json({ code: "PLAN_LIMIT", message: overLimit });
+      return;
+    }
     const row = await Employee.create({
       ...input,
       emp_code: input.emp_code ?? (await nextCode()),
@@ -441,6 +448,15 @@ export const updateEmployee = async (req: Request<{ id: string }>, res: Response
       discardProfile(req);
       res.status(400).json({ message: input.error });
       return;
+    }
+    // ລາອອກ → ກັບມາເຮັດວຽກ = ນັບເປັນພະນັກງານເພີ່ມ
+    if (input.work_status === WORKING && Number(row.work_status) !== WORKING) {
+      const overLimit = await seatLimitMessage(req, "employees");
+      if (overLimit) {
+        discardProfile(req);
+        res.status(403).json({ code: "PLAN_LIMIT", message: overLimit });
+        return;
+      }
     }
     const uploaded = uploadedProfile(req);
     const oldProfile = uploaded || Number(req.body?.remove_profile) === 1 ? row.profile : null;

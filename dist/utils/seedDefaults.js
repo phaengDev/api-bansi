@@ -24,6 +24,7 @@ const bcryptjs_1 = __importDefault(require("bcryptjs"));
 const employee_1 = __importDefault(require("../models/employee"));
 const hrHelpers_1 = require("../controllers/hr/hrHelpers");
 const index_1 = require("./index");
+const plans_1 = require("./plans");
 /**
  * ເອີ້ນຫຼັງ runAutoSync (App.ts) — ໃສ່ສະເພາະສິ່ງທີ່ຍັງບໍ່ມີ, ແລ່ນທຸກເທື່ອທີ່ເປີດ server ກໍ່ບໍ່ທັບຂອງເກົ່າ:
  * - index / unique key / foreign key ທີ່ autoSync ບໍ່ສ້າງ (ຄືກັບໄຟລ໌ sql/ ຂອງ insurance) — ສ່ວນຂອງບັນຊີຄູ່ ແລະ
@@ -279,6 +280,7 @@ const seedDefaults = async () => {
     }
     await seedHrDefaults();
     await seedEmployeeAppAccounts();
+    await (0, plans_1.seedPackages)();
 };
 exports.seedDefaults = seedDefaults;
 /**

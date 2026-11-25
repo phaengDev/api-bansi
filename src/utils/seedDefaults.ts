@@ -18,6 +18,7 @@ import bcrypt from "bcryptjs";
 import Employee from "../models/employee";
 import { DEFAULT_APP_PASSWORD, phoneDigits } from "../controllers/hr/hrHelpers";
 import { maxid } from "./index";
+import { seedPackages } from "./plans";
 import type { ModelStatic } from "sequelize";
 
 /**
@@ -302,6 +303,7 @@ export const seedDefaults = async () => {
   }
   await seedHrDefaults();
   await seedEmployeeAppAccounts();
+  await seedPackages();
 };
 
 /**

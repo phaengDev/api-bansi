@@ -1,4 +1,5 @@
 import { Request, Response } from "express";
+import { seatLimitMessage } from "../middleware/planAccess";
 import { Op } from "sequelize";
 import bcrypt from "bcryptjs";
 import Users from "../models/userModel";
@@ -153,6 +154,11 @@ export const createUser = async (req: Request, res: Response) => {
       res.status(400).json({ message: "ກະລຸນາປ້ອນຊື່, ເບີໂທ ແລະ ເລືອກປະເພດຜູ້ໃຊ້" });
       return;
     }
+    const overLimit = input.status === 0 ? null : await seatLimitMessage(req, "users");
+    if (overLimit) {
+      res.status(403).json({ code: "PLAN_LIMIT", message: overLimit });
+      return;
+    }
     const row = await Users.create({
       ...(dropApprovalsIfUnlinked(input, input.employee_id) as Required<UserInput>),
       user_uuid: await maxid(Users, "user_uuid"),
@@ -201,6 +207,14 @@ export const updateUser = async (req: Request<{ id: string }>, res: Response) =>
       const adminMenu = await userAdminMenuId();
       if (adminMenu && !readMenuAccess(input.menu_access)?.includes(adminMenu)) {
         res.status(400).json({ message: "ຖອນເມນູ ຕັ້ງຄ່າຂໍ້ມູນພື້ນຖານ ອອກຈາກບັນຊີຂອງຕົນເອງບໍ່ໄດ້" });
+        return;
+      }
+    }
+    // ເປີດບັນຊີທີ່ປິດໄວ້ຄືນ = ນັບເປັນບັນຊີເພີ່ມ
+    if (input.status === 1 && Number(row.status) !== 1) {
+      const overLimit = await seatLimitMessage(req, "users");
+      if (overLimit) {
+        res.status(403).json({ code: "PLAN_LIMIT", message: overLimit });
         return;
       }
     }

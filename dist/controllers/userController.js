@@ -4,6 +4,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
 };
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.getTypeUser = exports.deleteUser = exports.updatePassword = exports.updateUser = exports.getUserById = exports.createUser = exports.getUsers = void 0;
+const planAccess_1 = require("../middleware/planAccess");
 const sequelize_1 = require("sequelize");
 const bcryptjs_1 = __importDefault(require("bcryptjs"));
 const userModel_1 = __importDefault(require("../models/userModel"));
@@ -146,6 +147,11 @@ const createUser = async (req, res) => {
             res.status(400).json({ message: "ກະລຸນາປ້ອນຊື່, ເບີໂທ ແລະ ເລືອກປະເພດຜູ້ໃຊ້" });
             return;
         }
+        const overLimit = input.status === 0 ? null : await (0, planAccess_1.seatLimitMessage)(req, "users");
+        if (overLimit) {
+            res.status(403).json({ code: "PLAN_LIMIT", message: overLimit });
+            return;
+        }
         const row = await userModel_1.default.create({
             ...dropApprovalsIfUnlinked(input, input.employee_id),
             user_uuid: await (0, utils_1.maxid)(userModel_1.default, "user_uuid"),
@@ -196,6 +202,14 @@ const updateUser = async (req, res) => {
             const adminMenu = await (0, menuController_1.userAdminMenuId)();
             if (adminMenu && !(0, menuController_1.readMenuAccess)(input.menu_access)?.includes(adminMenu)) {
                 res.status(400).json({ message: "ຖອນເມນູ ຕັ້ງຄ່າຂໍ້ມູນພື້ນຖານ ອອກຈາກບັນຊີຂອງຕົນເອງບໍ່ໄດ້" });
+                return;
+            }
+        }
+        // ເປີດບັນຊີທີ່ປິດໄວ້ຄືນ = ນັບເປັນບັນຊີເພີ່ມ
+        if (input.status === 1 && Number(row.status) !== 1) {
+            const overLimit = await (0, planAccess_1.seatLimitMessage)(req, "users");
+            if (overLimit) {
+                res.status(403).json({ code: "PLAN_LIMIT", message: overLimit });
                 return;
             }
         }

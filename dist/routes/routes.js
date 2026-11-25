@@ -4,6 +4,8 @@ const express_1 = require("express");
 const uploadFile_1 = require("../utils/uploadFile");
 const auth_1 = require("../middleware/auth");
 const platformController_1 = require("../controllers/platformController");
+const planController_1 = require("../controllers/planController");
+const planAccess_1 = require("../middleware/planAccess");
 const permission_1 = require("../middleware/permission");
 const salaryAccess_1 = require("../middleware/salaryAccess");
 const auditRoutes_1 = require("../middleware/auditRoutes");
@@ -95,10 +97,20 @@ router.get("/leave/file/open/:token", leaveController_1.openLeaveFile);
 router.get("/user/type", userController_1.getTypeUser);
 router.get("/currency", currencyController_1.getcurrency);
 router.use(auth_1.verifyToken);
-// ຈັດການບໍລິສັດ (ເຈົ້າຂອງລະບົບ — PLATFORM_ADMIN_PHONES)
+// ແພັກເກດຂອງບໍລິສັດ (utils/plans): API ຂອງໂມດູນທີ່ບໍ່ໄດ້ຊື້ = 403, app ພະນັກງານບັນທຶກບໍ່ໄດ້ເມື່ອໝົດອາຍຸ = 402
+// (ຜູ້ໃຊ້ເວັບ: ໝົດອາຍຸ = 402 ຢູ່ requirePermission)
+router.use(planAccess_1.moduleGate, planAccess_1.appExpiredGuard);
+// ຈັດການບໍລິສັດ ແລະ ແພັກເກດ (ເຈົ້າຂອງລະບົບ — PLATFORM_ADMIN_PHONES)
+router.get("/platform/me", platformController_1.requirePlatformAdmin, planController_1.platformMe);
 router.get("/platform/company", platformController_1.requirePlatformAdmin, platformController_1.listCompanies);
 router.post("/platform/company", platformController_1.requirePlatformAdmin, platformController_1.createCompany);
 router.put("/platform/company/:id/status", platformController_1.requirePlatformAdmin, platformController_1.setCompanyStatus);
+router.put("/platform/company/:id/plan", platformController_1.requirePlatformAdmin, planController_1.setCompanyPlan);
+router.get("/platform/package", platformController_1.requirePlatformAdmin, planController_1.listPackages);
+router.post("/platform/package", platformController_1.requirePlatformAdmin, planController_1.createPackage);
+router.put("/platform/package/:id", platformController_1.requirePlatformAdmin, planController_1.updatePackage);
+// ແພັກເກດຂອງບໍລິສັດຕົນເອງ (ໂມດູນ, ວັນໝົດອາຍຸ, ຈຳນວນທີ່ໃຊ້) — ໜ້າເວັບໃຊ້ຊ່ອນເມນູ ແລະ ແຈ້ງເຕືອນ
+router.get("/company/plan", planController_1.getMyPlan);
 // ເວັບ bansi ກວດ token ທຸກເທື່ອທີ່ເປີດເວັບ (ກ່ອນ /user/:id)
 router.get("/user/session", auth_1.checkSession);
 router.put("/app/password", appAuthController_1.changeAppPassword);

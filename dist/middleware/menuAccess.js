@@ -9,11 +9,15 @@ const userModel_1 = __importDefault(require("../models/userModel"));
 const menuController_1 = require("../controllers/menuController");
 const auth_1 = require("./auth");
 /**
- * ຜູ້ໃຊ້ລະບົບຄົນນີ້ມີສິດເຂົ້າເມນູ `path` ບໍ (tbl_users.menu_access; NULL = ທຸກເມນູ). token ພະນັກງານ / ບັນຊີປິດ = ບໍ່ມີ.
+ * ຜູ້ໃຊ້ລະບົບຄົນນີ້ມີສິດເຂົ້າເມນູ `path` ບໍ (tbl_users.menu_access; NULL = ທຸກເມນູໃນແພັກເກດ). token ພະນັກງານ / ບັນຊີປິດ /
+ * ເມນູຂອງໂມດູນທີ່ບໍລິສັດບໍ່ໄດ້ຊື້ = ບໍ່ມີ.
  * ບໍ່ມີແຖວເມນູນັ້ນໃນ DB (ລຸ້ນເກົ່າ) = ຈຳກັດຕາມເມນູບໍ່ໄດ້ ຈຶ່ງບໍ່ປິດ
  */
 const hasMenu = async (req, path) => {
     if (req.user?.typ === auth_1.EMPLOYEE_TOKEN)
+        return false;
+    // ໂມດູນທີ່ບໍລິສັດບໍ່ໄດ້ຊື້ = ບໍ່ມີໃຜມີສິດ (ເຊັ່ນ ບໍ່ມີເງິນເດືອນ → ບໍ່ເຫັນເງິນເດືອນ)
+    if ((await (0, menuController_1.menusBlockedForCompany)()).has(path))
         return false;
     const user = await userModel_1.default.findByPk(Number(req.user?.sub), { attributes: ["user_uuid", "status", "menu_access"] });
     if (!user || Number(user.status) !== 1)

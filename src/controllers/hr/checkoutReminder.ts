@@ -1,4 +1,5 @@
 import { Op } from "sequelize";
+import { companyUsesModule } from "../../utils/plans";
 import Attendance from "../../models/attendance";
 import Employee from "../../models/employee";
 import Notification from "../../models/notification";
@@ -55,6 +56,8 @@ export const scheduleCheckoutReminders = () => {
     const now = nowLao();
     const today = now.format("YYYY-MM-DD");
     if (doneFor.get(companyId) === today) return;
+    // ບໍລິສັດທີ່ບໍ່ໄດ້ຊື້ໂມດູນເຂົ້າ-ອອກວຽກ ຫຼື ໝົດອາຍຸ = ບໍ່ເຕືອນ
+    if (!(await companyUsesModule(companyId, "attendance"))) return;
     const { end } = workRulesOf(await findCompany());
     const past = minutesOf(now.format("HH:mm")) - minutesOf(end);
     if (past < 0) return;

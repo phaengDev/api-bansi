@@ -5,6 +5,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.scheduleCheckoutReminders = void 0;
 const sequelize_1 = require("sequelize");
+const plans_1 = require("../../utils/plans");
 const attendance_1 = __importDefault(require("../../models/attendance"));
 const employee_1 = __importDefault(require("../../models/employee"));
 const notification_1 = __importDefault(require("../../models/notification"));
@@ -57,6 +58,9 @@ const scheduleCheckoutReminders = () => {
         const now = (0, workCalendar_1.nowLao)();
         const today = now.format("YYYY-MM-DD");
         if (doneFor.get(companyId) === today)
+            return;
+        // ບໍລິສັດທີ່ບໍ່ໄດ້ຊື້ໂມດູນເຂົ້າ-ອອກວຽກ ຫຼື ໝົດອາຍຸ = ບໍ່ເຕືອນ
+        if (!(await (0, plans_1.companyUsesModule)(companyId, "attendance")))
             return;
         const { end } = (0, workCalendar_1.workRulesOf)(await (0, workCalendar_1.findCompany)());
         const past = (0, workCalendar_1.minutesOf)(now.format("HH:mm")) - (0, workCalendar_1.minutesOf)(end);

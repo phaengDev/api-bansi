@@ -4,6 +4,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
 };
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.deleteEmployeeDocument = exports.downloadEmployeeDocument = exports.uploadEmployeeDocuments = exports.updateEmployeeDocument = exports.DOC_TYPES = exports.deleteEmployee = exports.updateEmployee = exports.resetAppPassword = exports.createEmployee = exports.getEmployeeOption = exports.updateMyProfilePhoto = exports.getMyEmployee = exports.getEmployees = exports.findFull = void 0;
+const planAccess_1 = require("../../middleware/planAccess");
 const path_1 = __importDefault(require("path"));
 const fs_1 = __importDefault(require("fs"));
 const sequelize_1 = require("sequelize");
@@ -422,6 +423,12 @@ const createEmployee = async (req, res) => {
             res.status(400).json({ message: input.error });
             return;
         }
+        const overLimit = Number(input.work_status) === RESIGNED ? null : await (0, planAccess_1.seatLimitMessage)(req, "employees");
+        if (overLimit) {
+            discardProfile(req);
+            res.status(403).json({ code: "PLAN_LIMIT", message: overLimit });
+            return;
+        }
         const row = await employee_1.default.create({
             ...input,
             emp_code: input.emp_code ?? (await nextCode()),
@@ -470,6 +477,15 @@ const updateEmployee = async (req, res) => {
             discardProfile(req);
             res.status(400).json({ message: input.error });
             return;
+        }
+        // ລາອອກ → ກັບມາເຮັດວຽກ = ນັບເປັນພະນັກງານເພີ່ມ
+        if (input.work_status === WORKING && Number(row.work_status) !== WORKING) {
+            const overLimit = await (0, planAccess_1.seatLimitMessage)(req, "employees");
+            if (overLimit) {
+                discardProfile(req);
+                res.status(403).json({ code: "PLAN_LIMIT", message: overLimit });
+                return;
+            }
         }
         const uploaded = uploadedProfile(req);
         const oldProfile = uploaded || Number(req.body?.remove_profile) === 1 ? row.profile : null;

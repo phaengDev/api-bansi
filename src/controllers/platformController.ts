@@ -9,6 +9,8 @@ import { runAsCompany, runAsSystem } from "../utils/tenant";
 import { seedCompanyDefaults } from "../utils/seedDefaults";
 import { seedGlCompany } from "./bansi/glSeed";
 import { forgetCompanyCache } from "../middleware/auth";
+import Package from "../models/package";
+import { daysLeft, forgetPlanCache, isExpired, readModules, trialPlanValues } from "../utils/plans";
 
 /**
  * ຈັດການບໍລິສັດ (ເຈົ້າຂອງລະບົບ — ຂາຍໃຫ້ຫຼາຍບໍລິສັດໃຊ້ api ດຽວ): ລາຍຊື່, ສ້າງບໍລິສັດ + ຜູ້ດູແລຄົນທຳອິດ, ລະງັບ/ເປີດ.
@@ -35,10 +37,14 @@ export const listCompanies = async (_req: Request, res: Response) => {
   try {
     const data = await runAsSystem(async () => {
       const companies = await Company.findAll({
-        attributes: ["_uuid", "name_la", "name_en", "phone1", "status", "createdAt"],
+        attributes: [
+          "_uuid", "name_la", "name_en", "phone1", "status", "createdAt",
+          "package_id", "plan_expires_at", "plan_trial", "plan_addons", "plan_max_users", "plan_max_employees",
+        ],
         order: [["_uuid", "ASC"]],
         raw: true,
       });
+      const packages = new Map((await Package.findAll({ raw: true }) as Package[]).map((p) => [p._uuid, p]));
       const counts = await sequelize.query<{ company_id: number; users: number; employees: number }>(
         `SELECT c._uuid AS company_id,
            (SELECT COUNT(*) FROM tbl_users u WHERE u.company_id = c._uuid AND u.status = 1) AS users,
@@ -47,7 +53,19 @@ export const listCompanies = async (_req: Request, res: Response) => {
         { type: QueryTypes.SELECT }
       );
       const byId = new Map(counts.map((c) => [Number(c.company_id), c]));
-      return companies.map((c: any) => ({ ...c, users: Number(byId.get(c._uuid)?.users ?? 0), employees: Number(byId.get(c._uuid)?.employees ?? 0) }));
+      return companies.map((c: any) => {
+        const pkg = c.package_id ? packages.get(c.package_id) : undefined;
+        const plan = { expiresAt: c.plan_expires_at as string | null };
+        return {
+          ...c,
+          plan_addons: readModules(c.plan_addons),
+          package: pkg ? { _uuid: pkg._uuid, code: pkg.code, name_la: pkg.name_la, max_users: pkg.max_users, max_employees: pkg.max_employees } : null,
+          days_left: daysLeft(plan),
+          expired: isExpired(plan),
+          users: Number(byId.get(c._uuid)?.users ?? 0),
+          employees: Number(byId.get(c._uuid)?.employees ?? 0),
+        };
+      });
     });
     res.status(200).json({ data });
   } catch (error) {
@@ -57,7 +75,7 @@ export const listCompanies = async (_req: Request, res: Response) => {
 };
 
 /**
- * POST /platform/company { name_la, name_en?, phone1?, admin: { user_name, phones, password } }
+ * POST /platform/company { name_la, name_en?, phone1?, package_id?, expires_at?, trial?, admin: { user_name, phones, password } }
  * ສ້າງບໍລິສັດ → ຂໍ້ມູນເລີ່ມຕົ້ນຂອງບໍລິສັດ (ເມນູ, ຕັ້ງຄ່າບັນຊີ, ຜັງບັນຊີ …) → ຜູ້ດູແລຄົນທຳອິດ (ລະດັບສູງສຸດ, ສິດເຕັມ)
  */
 export const createCompany = async (req: Request, res: Response) => {
@@ -74,11 +92,23 @@ export const createCompany = async (req: Request, res: Response) => {
     const taken = await runAsSystem(() => Users.count({ where: { phones } }));
     if (taken) return void res.status(400).json({ message: `ເບີ ${phones} ມີບັນຊີແລ້ວ (ຢູ່ບໍລິສັດອື່ນ ຫຼື ບໍລິສັດນີ້)` });
 
+    // ແພັກເກດ: ສົ່ງມາ = ຕາມນັ້ນ (package_id null = ທຸກໂມດູນ), ບໍ່ສົ່ງ = ທົດລອງໃຊ້ TRIAL_DAYS ມື້
+    let plan: Record<string, unknown>;
+    if (body.package_id === undefined) plan = await trialPlanValues();
+    else {
+      const pkg = body.package_id === null ? null : await Package.findByPk(Number(body.package_id), { attributes: ["_uuid"] });
+      if (body.package_id !== null && !pkg) return void res.status(400).json({ message: "ບໍ່ພົບແພັກເກດ" });
+      const expires = body.expires_at ? String(body.expires_at).slice(0, 10) : null;
+      if (expires && !/^\d{4}-\d{2}-\d{2}$/.test(expires)) return void res.status(400).json({ message: "ວັນໝົດອາຍຸບໍ່ຖືກຕ້ອງ (YYYY-MM-DD)" });
+      plan = { package_id: pkg?._uuid ?? null, plan_expires_at: expires, plan_trial: body.trial ? 1 : 0 };
+    }
+
     const company = await runAsSystem(() => Company.create({
       name_la: name,
       name_en: String(body.name_en ?? "").trim() || null,
       phone1: String(body.phone1 ?? "").trim() || null,
       status: 1,
+      ...plan,
     } as any));
     const companyId = company._uuid;
 
@@ -98,6 +128,7 @@ export const createCompany = async (req: Request, res: Response) => {
       } as any);
     });
     forgetCompanyCache();
+    forgetPlanCache();
     res.status(201).json({ message: "ສ້າງບໍລິສັດແລ້ວ", data: { _uuid: companyId, name_la: name, admin: { user_uuid: user.user_uuid, phones } } });
   } catch (error) {
     console.error("createCompany:", error);

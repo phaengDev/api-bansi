@@ -4,6 +4,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
 };
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.resolveMapLink = exports.saveScanQr = exports.getScanQr = exports.qrPayload = exports.QR_PREFIX = exports.removeUniformPhoto = exports.saveUniformPhoto = exports.saveCompany = exports.getCompany = void 0;
+const plans_1 = require("../../utils/plans");
 const crypto_1 = require("crypto");
 const company_1 = __importDefault(require("../../models/company"));
 const district_1 = __importDefault(require("../../models/district"));
@@ -32,7 +33,8 @@ const present = (row) => {
     if (!row)
         return null;
     // ລະຫັດລັບຂອງ QR ບໍ່ສົ່ງໃຫ້ທຸກຄົນ (ໃຜມີ token ກໍ່ສ້າງ QR ເອງໄດ້) — HR ອ່ານຜ່ານ GET /company/scan-qr
-    const { scan_token: _token, uniform_photo_1, uniform_photo_2, uniform_photo_3, ...r } = row.get({ plain: true });
+    // ແພັກເກດ: ສົ່ງແຕ່ລາຍການໂມດູນ (companyData) — ລາຍລະອຽດຢູ່ GET /company/plan
+    const { scan_token: _token, uniform_photo_1, uniform_photo_2, uniform_photo_3, package_id: _package, plan_expires_at: _expires, plan_trial: _trial, plan_addons: _addons, plan_max_users: _users, plan_max_employees: _employees, ...r } = row.get({ plain: true });
     return {
         ...r,
         latitude: r.latitude === null ? null : Number(r.latitude),
@@ -45,10 +47,21 @@ const present = (row) => {
     };
 };
 const findCompany = () => company_1.default.findOne({ where: (0, tenant_1.ownCompanyWhere)(), include: [hrHelpers_1.districtInclude], order: [["_uuid", "ASC"]] });
-/** ຂໍ້ມູນບໍລິສັດ + ເລກອາກອນ (ຈາກຕັ້ງຄ່າບັນຊີ) — null = ຍັງບໍ່ໄດ້ຕັ້ງ */
+/**
+ * ຂໍ້ມູນບໍລິສັດ + ເລກອາກອນ (ຈາກຕັ້ງຄ່າບັນຊີ) + ໂມດູນທີ່ຊື້ (app ພະນັກງານໃຊ້ຊ່ອນສິ່ງທີ່ບໍ່ມີ) ແລະ ໝົດອາຍຸແລ້ວບໍ — null = ຍັງບໍ່ໄດ້ຕັ້ງ
+ */
 const companyData = async () => {
-    const data = present(await findCompany());
-    return data && { ...data, tax_id: (await (0, accountSettingController_1.loadAccountSetting)()).tax_id ?? null };
+    const row = await findCompany();
+    const data = present(row);
+    if (!data || !row)
+        return null;
+    const plan = await (0, plans_1.planOf)(row._uuid);
+    return {
+        ...data,
+        tax_id: (await (0, accountSettingController_1.loadAccountSetting)()).tax_id ?? null,
+        modules: plans_1.ALL_MODULES.filter((code) => plan.modules.has(code)),
+        plan_expired: (0, plans_1.isExpired)(plan),
+    };
 };
 /** GET /company — null = ຍັງບໍ່ໄດ້ຕັ້ງ */
 const getCompany = async (_req, res) => {

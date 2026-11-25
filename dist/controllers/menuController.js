@@ -3,16 +3,29 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.getAllMainMenus = exports.getMainMenus = exports.userAdminMenuId = exports.parseMenuAccess = exports.readMenuAccess = exports.USER_ADMIN_MENU_PATH = void 0;
+exports.getAllMainMenus = exports.getMainMenus = exports.userAdminMenuId = exports.parseMenuAccess = exports.readMenuAccess = exports.menusBlockedForCompany = exports.USER_ADMIN_MENU_PATH = void 0;
 const mainMenuModel_1 = __importDefault(require("../models/mainMenuModel"));
 const userModel_1 = __importDefault(require("../models/userModel"));
+const tenant_1 = require("../utils/tenant");
+const plans_1 = require("../utils/plans");
 /**
  * ເມນູໜ້າ desktop ບັນຊີ (tbl_main_menu types 2) ແລະ ສິດເຂົ້າເມນູຂອງແຕ່ລະບັນຊີ (tbl_users.menu_access:
  * JSON array ຂອງ _uuid, NULL = ທຸກເມນູ). ບໍ່ສົ່ງ hash ລະຫັດເມນູອອກໄປ — ສົ່ງແຕ່ locked
  */
 /** ເມນູ ຕັ້ງຄ່າຂໍ້ມູນພື້ນຖານ — ມີໜ້າຜູ້ໃຊ້ລະບົບ, ຖອນອອກຈາກບັນຊີຂອງຕົນເອງບໍ່ໄດ້ (ກັນລັອກຕົວເອງອອກ) */
 exports.USER_ADMIN_MENU_PATH = "/hr";
-const activeMenus = () => mainMenuModel_1.default.scope("withPassword").findAll({ where: { status: 1, types: 2 }, order: [["_uuid", "ASC"]] });
+/** ເມນູຂອງໂມດູນທີ່ບໍລິສັດນີ້ບໍ່ໄດ້ຊື້ (utils/plans) — ບໍ່ມີບໍລິສັດໃນ context = ບໍ່ປິດ */
+const menusBlockedForCompany = async () => {
+    const companyId = (0, tenant_1.currentCompanyId)();
+    return companyId ? (0, plans_1.blockedMenus)(await (0, plans_1.planOf)(companyId)) : new Set();
+};
+exports.menusBlockedForCompany = menusBlockedForCompany;
+/** ເມນູທີ່ເປີດໃຊ້ ແລະ ຢູ່ໃນແພັກເກດຂອງບໍລິສັດ */
+const activeMenus = async () => {
+    const blocked = await (0, exports.menusBlockedForCompany)();
+    const menus = await mainMenuModel_1.default.scope("withPassword").findAll({ where: { status: 1, types: 2 }, order: [["_uuid", "ASC"]] });
+    return menus.filter((menu) => !blocked.has(menu.path));
+};
 const present = (menu) => {
     const { password, ...rest } = menu.get({ plain: true });
     return { ...rest, locked: !!password };
@@ -39,7 +52,8 @@ const parseMenuAccess = async (input) => {
         return { value: null, ids: null };
     if (!Array.isArray(input))
         return { error: "ຮູບແບບເມນູບໍ່ຖືກຕ້ອງ" };
-    const menus = await mainMenuModel_1.default.findAll({ where: { status: 1, types: 2 }, attributes: ["_uuid"], raw: true });
+    // ສະເພາະເມນູໃນແພັກເກດ — ຕິກຄົບ = NULL ເພື່ອໃຫ້ເຫັນເມນູຂອງໂມດູນທີ່ຊື້ເພີ່ມພາຍຫຼັງນຳ
+    const menus = await activeMenus();
     const valid = new Set(menus.map((m) => Number(m._uuid)));
     const ids = [...new Set(input.map(Number))].filter((id) => valid.has(id)).sort((a, b) => a - b);
     if (!ids.length)

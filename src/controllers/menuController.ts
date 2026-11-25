@@ -1,6 +1,8 @@
 import { Request, Response } from "express";
 import MainMenu from "../models/mainMenuModel";
 import Users from "../models/userModel";
+import { currentCompanyId } from "../utils/tenant";
+import { blockedMenus, planOf } from "../utils/plans";
 
 /**
  * ເມນູໜ້າ desktop ບັນຊີ (tbl_main_menu types 2) ແລະ ສິດເຂົ້າເມນູຂອງແຕ່ລະບັນຊີ (tbl_users.menu_access:
@@ -10,8 +12,18 @@ import Users from "../models/userModel";
 /** ເມນູ ຕັ້ງຄ່າຂໍ້ມູນພື້ນຖານ — ມີໜ້າຜູ້ໃຊ້ລະບົບ, ຖອນອອກຈາກບັນຊີຂອງຕົນເອງບໍ່ໄດ້ (ກັນລັອກຕົວເອງອອກ) */
 export const USER_ADMIN_MENU_PATH = "/hr";
 
-const activeMenus = () =>
-  MainMenu.scope("withPassword").findAll({ where: { status: 1, types: 2 }, order: [["_uuid", "ASC"]] });
+/** ເມນູຂອງໂມດູນທີ່ບໍລິສັດນີ້ບໍ່ໄດ້ຊື້ (utils/plans) — ບໍ່ມີບໍລິສັດໃນ context = ບໍ່ປິດ */
+export const menusBlockedForCompany = async () => {
+  const companyId = currentCompanyId();
+  return companyId ? blockedMenus(await planOf(companyId)) : new Set<string>();
+};
+
+/** ເມນູທີ່ເປີດໃຊ້ ແລະ ຢູ່ໃນແພັກເກດຂອງບໍລິສັດ */
+const activeMenus = async () => {
+  const blocked = await menusBlockedForCompany();
+  const menus = await MainMenu.scope("withPassword").findAll({ where: { status: 1, types: 2 }, order: [["_uuid", "ASC"]] });
+  return menus.filter((menu) => !blocked.has(menu.path));
+};
 
 const present = (menu: MainMenu) => {
   const { password, ...rest } = menu.get({ plain: true });
@@ -38,7 +50,8 @@ export const parseMenuAccess = async (
 ): Promise<{ value: string | null; ids: number[] | null } | { error: string }> => {
   if (input === null) return { value: null, ids: null };
   if (!Array.isArray(input)) return { error: "ຮູບແບບເມນູບໍ່ຖືກຕ້ອງ" };
-  const menus = await MainMenu.findAll({ where: { status: 1, types: 2 }, attributes: ["_uuid"], raw: true });
+  // ສະເພາະເມນູໃນແພັກເກດ — ຕິກຄົບ = NULL ເພື່ອໃຫ້ເຫັນເມນູຂອງໂມດູນທີ່ຊື້ເພີ່ມພາຍຫຼັງນຳ
+  const menus = await activeMenus();
   const valid = new Set(menus.map((m) => Number(m._uuid)));
   const ids = [...new Set(input.map(Number))].filter((id) => valid.has(id)).sort((a, b) => a - b);
   if (!ids.length) return { error: "ກະລຸນາເລືອກຢ່າງໜ້ອຍ 1 ເມນູ" };

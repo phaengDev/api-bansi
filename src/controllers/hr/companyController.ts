@@ -1,4 +1,5 @@
 import { Request, Response } from "express";
+import { ALL_MODULES, isExpired, planOf } from "../../utils/plans";
 import { randomBytes } from "crypto";
 import Company from "../../models/company";
 import District from "../../models/district";
@@ -30,7 +31,12 @@ const uniformWeek = (value: string | null | undefined) => {
 const present = (row: Company | null) => {
   if (!row) return null;
   // ລະຫັດລັບຂອງ QR ບໍ່ສົ່ງໃຫ້ທຸກຄົນ (ໃຜມີ token ກໍ່ສ້າງ QR ເອງໄດ້) — HR ອ່ານຜ່ານ GET /company/scan-qr
-  const { scan_token: _token, uniform_photo_1, uniform_photo_2, uniform_photo_3, ...r }: any = row.get({ plain: true });
+  // ແພັກເກດ: ສົ່ງແຕ່ລາຍການໂມດູນ (companyData) — ລາຍລະອຽດຢູ່ GET /company/plan
+  const {
+    scan_token: _token, uniform_photo_1, uniform_photo_2, uniform_photo_3,
+    package_id: _package, plan_expires_at: _expires, plan_trial: _trial, plan_addons: _addons, plan_max_users: _users, plan_max_employees: _employees,
+    ...r
+  }: any = row.get({ plain: true });
   return {
     ...r,
     latitude: r.latitude === null ? null : Number(r.latitude),
@@ -45,10 +51,20 @@ const present = (row: Company | null) => {
 
 const findCompany = () => Company.findOne({ where: ownCompanyWhere(), include: [districtInclude], order: [["_uuid", "ASC"]] });
 
-/** ຂໍ້ມູນບໍລິສັດ + ເລກອາກອນ (ຈາກຕັ້ງຄ່າບັນຊີ) — null = ຍັງບໍ່ໄດ້ຕັ້ງ */
+/**
+ * ຂໍ້ມູນບໍລິສັດ + ເລກອາກອນ (ຈາກຕັ້ງຄ່າບັນຊີ) + ໂມດູນທີ່ຊື້ (app ພະນັກງານໃຊ້ຊ່ອນສິ່ງທີ່ບໍ່ມີ) ແລະ ໝົດອາຍຸແລ້ວບໍ — null = ຍັງບໍ່ໄດ້ຕັ້ງ
+ */
 const companyData = async () => {
-  const data = present(await findCompany());
-  return data && { ...data, tax_id: (await loadAccountSetting()).tax_id ?? null };
+  const row = await findCompany();
+  const data = present(row);
+  if (!data || !row) return null;
+  const plan = await planOf(row._uuid);
+  return {
+    ...data,
+    tax_id: (await loadAccountSetting()).tax_id ?? null,
+    modules: ALL_MODULES.filter((code) => plan.modules.has(code)),
+    plan_expired: isExpired(plan),
+  };
 };
 
 /** GET /company — null = ຍັງບໍ່ໄດ້ຕັ້ງ */

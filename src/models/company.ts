@@ -39,6 +39,12 @@ class Company extends Model {
   public uniform_photo_3!: string | null;
   public updatedbyid!: number | null;
   public status!: number;
+  public package_id!: number | null;
+  public plan_expires_at!: string | null;
+  public plan_trial!: number;
+  public plan_addons!: string | null;
+  public plan_max_users!: number | null;
+  public plan_max_employees!: number | null;
   public createdAt!: Date;
   public updatedAt!: Date;
 }
@@ -114,6 +120,18 @@ Company.init(
       allowNull: false,
       defaultValue: 1
     },
+    // ---- ແພັກເກດທີ່ຊື້ (utils/plans) — ຕັ້ງໄດ້ສະເພາະເຈົ້າຂອງລະບົບ (/platform) ----
+    /** tbl_package._uuid — null = ທຸກໂມດູນ ບໍ່ຈຳກັດ (ບໍລິສັດຂອງເຮົາເອງ / ຕິດຕັ້ງແຍກ) */
+    package_id: DataTypes.INTEGER,
+    /** ໃຊ້ໄດ້ຮອດມື້ນີ້ (ລວມ) ຕາມເວລາລາວ — null = ບໍ່ໝົດອາຍຸ; ກາຍແລ້ວ = ອ່ານ / ດາວໂຫຼດໄດ້ຢ່າງດຽວ */
+    plan_expires_at: DataTypes.DATEONLY,
+    /** 1 = ກຳລັງທົດລອງໃຊ້ (ລົງທະບຽນເອງ) */
+    plan_trial: { type: DataTypes.TINYINT, allowNull: false, defaultValue: 0 },
+    /** ໂມດູນທີ່ຊື້ເພີ່ມນອກແພັກເກດ (add-on) — JSON array ຂອງລະຫັດໂມດູນ */
+    plan_addons: DataTypes.TEXT,
+    /** ຈຳນວນບັນຊີຜູ້ໃຊ້ / ພະນັກງານ ສູງສຸດ ສະເພາະບໍລິສັດນີ້ (ແທນຄ່າຂອງແພັກເກດ) — null = ຕາມແພັກເກດ */
+    plan_max_users: DataTypes.INTEGER,
+    plan_max_employees: DataTypes.INTEGER,
   },
   {
     sequelize,

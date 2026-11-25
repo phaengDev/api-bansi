@@ -2,6 +2,8 @@ import { Router } from "express";
 import { createUpload, createUploadFile } from "../utils/uploadFile";
 import { verifyToken, login, checkSession } from "../middleware/auth";
 import { createCompany, listCompanies, requirePlatformAdmin, setCompanyStatus } from "../controllers/platformController";
+import { createPackage, getMyPlan, listPackages, platformMe, setCompanyPlan, updatePackage } from "../controllers/planController";
+import { appExpiredGuard, moduleGate } from "../middleware/planAccess";
 import { requirePermission } from "../middleware/permission";
 import { hideSalaryFields, requireSalaryAccess } from "../middleware/salaryAccess";
 import { AUDIT } from "../middleware/auditRoutes";
@@ -158,11 +160,22 @@ router.get("/user/type", getTypeUser);
 router.get("/currency", getcurrency);
 
 router.use(verifyToken);
+// ແພັກເກດຂອງບໍລິສັດ (utils/plans): API ຂອງໂມດູນທີ່ບໍ່ໄດ້ຊື້ = 403, app ພະນັກງານບັນທຶກບໍ່ໄດ້ເມື່ອໝົດອາຍຸ = 402
+// (ຜູ້ໃຊ້ເວັບ: ໝົດອາຍຸ = 402 ຢູ່ requirePermission)
+router.use(moduleGate, appExpiredGuard);
 
-// ຈັດການບໍລິສັດ (ເຈົ້າຂອງລະບົບ — PLATFORM_ADMIN_PHONES)
+// ຈັດການບໍລິສັດ ແລະ ແພັກເກດ (ເຈົ້າຂອງລະບົບ — PLATFORM_ADMIN_PHONES)
+router.get("/platform/me", requirePlatformAdmin, platformMe);
 router.get("/platform/company", requirePlatformAdmin, listCompanies);
 router.post("/platform/company", requirePlatformAdmin, createCompany);
 router.put("/platform/company/:id/status", requirePlatformAdmin, setCompanyStatus);
+router.put("/platform/company/:id/plan", requirePlatformAdmin, setCompanyPlan);
+router.get("/platform/package", requirePlatformAdmin, listPackages);
+router.post("/platform/package", requirePlatformAdmin, createPackage);
+router.put("/platform/package/:id", requirePlatformAdmin, updatePackage);
+
+// ແພັກເກດຂອງບໍລິສັດຕົນເອງ (ໂມດູນ, ວັນໝົດອາຍຸ, ຈຳນວນທີ່ໃຊ້) — ໜ້າເວັບໃຊ້ຊ່ອນເມນູ ແລະ ແຈ້ງເຕືອນ
+router.get("/company/plan", getMyPlan);
 
 // ເວັບ bansi ກວດ token ທຸກເທື່ອທີ່ເປີດເວັບ (ກ່ອນ /user/:id)
 router.get("/user/session", checkSession);
