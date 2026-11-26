@@ -3,7 +3,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.getAllMainMenus = exports.getMainMenus = exports.userAdminMenuId = exports.parseMenuAccess = exports.readMenuAccess = exports.menusBlockedForCompany = exports.USER_ADMIN_MENU_PATH = void 0;
+exports.getAllMainMenus = exports.getMainMenus = exports.userAdminMenuId = exports.parseMenuAccess = exports.readMenuAccess = exports.menusBlockedForCompany = exports.USER_ADMIN_MENU_PATH = exports.ALWAYS_ON_PATHS = void 0;
 const mainMenuModel_1 = __importDefault(require("../models/mainMenuModel"));
 const userModel_1 = __importDefault(require("../models/userModel"));
 const tenant_1 = require("../utils/tenant");
@@ -12,6 +12,8 @@ const plans_1 = require("../utils/plans");
  * ເມນູໜ້າ desktop ບັນຊີ (tbl_main_menu types 2) ແລະ ສິດເຂົ້າເມນູຂອງແຕ່ລະບັນຊີ (tbl_users.menu_access:
  * JSON array ຂອງ _uuid, NULL = ທຸກເມນູ). ບໍ່ສົ່ງ hash ລະຫັດເມນູອອກໄປ — ສົ່ງແຕ່ locked
  */
+/** ເມນູທີ່ທຸກບັນຊີໄດ້ສະເໝີ ບໍ່ຢູ່ໃນການຕິກສິດ — ປະຕິທິນ (ວັນທີລາວ ບໍ່ມີຂໍ້ມູນຂອງບໍລິສັດ) */
+exports.ALWAYS_ON_PATHS = ["/calendar"];
 /** ເມນູ ຕັ້ງຄ່າຂໍ້ມູນພື້ນຖານ — ມີໜ້າຜູ້ໃຊ້ລະບົບ, ຖອນອອກຈາກບັນຊີຂອງຕົນເອງບໍ່ໄດ້ (ກັນລັອກຕົວເອງອອກ) */
 exports.USER_ADMIN_MENU_PATH = "/hr";
 /** ເມນູຂອງໂມດູນທີ່ບໍລິສັດນີ້ບໍ່ໄດ້ຊື້ (utils/plans) — ບໍ່ມີບໍລິສັດໃນ context = ບໍ່ປິດ */
@@ -61,8 +63,8 @@ const parseMenuAccess = async (input) => {
         return { value: null, ids: null };
     if (!Array.isArray(input))
         return { error: "ຮູບແບບເມນູບໍ່ຖືກຕ້ອງ" };
-    // ສະເພາະເມນູໃນແພັກເກດ — ຕິກຄົບ = NULL ເພື່ອໃຫ້ເຫັນເມນູຂອງໂມດູນທີ່ຊື້ເພີ່ມພາຍຫຼັງນຳ
-    const menus = await activeMenus();
+    // ສະເພາະເມນູໃນແພັກເກດ ແລະ ບໍ່ນັບເມນູທີ່ໄດ້ສະເໝີ (ປະຕິທິນ) — ຕິກຄົບ = NULL ເພື່ອໃຫ້ເຫັນເມນູຂອງໂມດູນທີ່ຊື້ເພີ່ມພາຍຫຼັງນຳ
+    const menus = (await activeMenus()).filter((m) => !exports.ALWAYS_ON_PATHS.includes(m.path));
     const valid = new Set(menus.map((m) => Number(m._uuid)));
     const ids = [...new Set(input.map(Number))].filter((id) => valid.has(id)).sort((a, b) => a - b);
     if (!ids.length)
@@ -87,7 +89,7 @@ const getMainMenus = async (req, res) => {
         const user = await userModel_1.default.findByPk(Number(req.user?.sub), { attributes: ["user_uuid", "menu_access"] });
         const allowed = (0, exports.readMenuAccess)(user?.menu_access);
         const menus = await activeMenus();
-        const data = (allowed ? menus.filter((menu) => allowed.includes(Number(menu._uuid))) : menus).map(present);
+        const data = (allowed ? menus.filter((menu) => allowed.includes(Number(menu._uuid)) || exports.ALWAYS_ON_PATHS.includes(menu.path)) : menus).map(present);
         res.status(200).json({ data, all: !allowed });
     }
     catch (error) {
