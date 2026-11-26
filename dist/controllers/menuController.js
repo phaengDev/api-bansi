@@ -20,11 +20,20 @@ const menusBlockedForCompany = async () => {
     return companyId ? (0, plans_1.blockedMenus)(await (0, plans_1.planOf)(companyId)) : new Set();
 };
 exports.menusBlockedForCompany = menusBlockedForCompany;
-/** ເມນູທີ່ເປີດໃຊ້ ແລະ ຢູ່ໃນແພັກເກດຂອງບໍລິສັດ */
+/**
+ * ເມນູທີ່ເປີດໃຊ້ ແລະ ຢູ່ໃນແພັກເກດຂອງບໍລິສັດ — path ດຽວກັນຫຼາຍແຖວ (seed ເຮັດພ້ອມກັນສອງ process) ເອົາແຖວທຳອິດ
+ * (_uuid ນ້ອຍສຸດ) ບໍ່ໃຫ້ desktop ມີໄອຄອນຊ້ຳ ແລະ ຟອມສິດເຂົ້າເມນູ ມີຊ່ອງຊ້ຳ
+ */
 const activeMenus = async () => {
     const blocked = await (0, exports.menusBlockedForCompany)();
     const menus = await mainMenuModel_1.default.scope("withPassword").findAll({ where: { status: 1, types: 2 }, order: [["_uuid", "ASC"]] });
-    return menus.filter((menu) => !blocked.has(menu.path));
+    const seen = new Set();
+    return menus.filter((menu) => {
+        if (blocked.has(menu.path) || seen.has(menu.path))
+            return false;
+        seen.add(menu.path);
+        return true;
+    });
 };
 const present = (menu) => {
     const { password, ...rest } = menu.get({ plain: true });
@@ -65,7 +74,7 @@ const parseMenuAccess = async (input) => {
 exports.parseMenuAccess = parseMenuAccess;
 /** _uuid ຂອງເມນູ ຕັ້ງຄ່າຂໍ້ມູນພື້ນຖານ (null = ບໍ່ມີແຖວນີ້) */
 const userAdminMenuId = async () => {
-    const row = await mainMenuModel_1.default.findOne({ where: { types: 2, path: exports.USER_ADMIN_MENU_PATH }, attributes: ["_uuid"] });
+    const row = await mainMenuModel_1.default.findOne({ where: { types: 2, path: exports.USER_ADMIN_MENU_PATH }, attributes: ["_uuid"], order: [["_uuid", "ASC"]] });
     return row ? Number(row._uuid) : null;
 };
 exports.userAdminMenuId = userAdminMenuId;
