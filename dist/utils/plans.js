@@ -42,7 +42,7 @@ exports.MODULES = [
     // ສະຖາບັນການເງິນ / ປ່ອຍກູ້ໃຫ້ລູກຄ້າ — ສັນຍາແມ່ນເງິນໃຫ້ກູ້: ຮັບຊຳລະຜ່ານ /loan/pay, ດອກເບ້ຍຄ້າງຢູ່ໜ້າຕ່າງ ເງິນກູ້ → ຕ້ອງມີ loans ນຳ
     {
         code: "credit", name_la: "ລະບົບສິນເຊື່ອ", name_en: "Credit system", requires: ["accounting", "loans"],
-        menus: ["/credit/customers", "/credit/contracts", "/credit/settings"], api: ["/credit"],
+        menus: ["/credit/overview", "/credit/customers", "/credit/applications", "/credit/contracts", "/credit/collections", "/credit/classification", "/credit/reports", "/credit/settings"], api: ["/credit"],
     },
     { code: "hr", name_la: "ພະນັກງານ", name_en: "Employees", requires: [], menus: ["/hr/employees"], api: [] },
     {
