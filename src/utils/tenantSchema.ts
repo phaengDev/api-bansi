@@ -29,6 +29,11 @@ const COMPANY_UNIQUES: [string, string, string[]][] = [
   ["tbl_partner", "uq_partner_company_code", ["company_id", "partner_code"]],
   ["tbl_partner_payment", "uq_partner_payment_company_number", ["company_id", "pay_number"]],
   ["tbl_partner_doc", "uq_partner_doc_company_number", ["company_id", "doc_number"]],
+  // ລະບົບສິນເຊື່ອ — ລູກຄ້າ CUS-000001, ຜະລິດຕະພັນ, ຄຳຮ້ອງ APP-000001, ຊັ້ນໜີ້ A–E ຂອງແຕ່ລະບໍລິສັດ
+  ["tbl_loan_customer", "uq_loan_customer_company_code", ["company_id", "customer_code"]],
+  ["tbl_loan_product", "uq_loan_product_company_code", ["company_id", "product_code"]],
+  ["tbl_loan_application", "uq_loan_application_company_no", ["company_id", "application_no"]],
+  ["tbl_loan_class_rule", "uq_loan_class_rule_company", ["company_id", "loan_class"]],
 ];
 
 /** [ຕາຕະລາງ, ຊື່ index, ຖັນ] — ຕາຕະລາງທີ່ເຕີບໂຕໄວ ຖືກຄົ້ນຕາມບໍລິສັດ + ຊ່ວງວັນທີ */

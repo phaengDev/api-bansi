@@ -35,6 +35,11 @@ export const MODULES = [
     code: "loans", name_la: "ເງິນກູ້", name_en: "Loans", requires: ["accounting"],
     menus: ["/account/loans"], api: ["/loan"],
   },
+  // ສະຖາບັນການເງິນ / ປ່ອຍກູ້ໃຫ້ລູກຄ້າ — ສັນຍາແມ່ນເງິນໃຫ້ກູ້: ຮັບຊຳລະຜ່ານ /loan/pay, ດອກເບ້ຍຄ້າງຢູ່ໜ້າຕ່າງ ເງິນກູ້ → ຕ້ອງມີ loans ນຳ
+  {
+    code: "credit", name_la: "ລະບົບສິນເຊື່ອ", name_en: "Credit system", requires: ["accounting", "loans"],
+    menus: ["/credit/customers", "/credit/contracts", "/credit/settings"], api: ["/credit"],
+  },
   { code: "hr", name_la: "ພະນັກງານ", name_en: "Employees", requires: [], menus: ["/hr/employees"], api: [] },
   {
     code: "attendance", name_la: "ເຂົ້າ-ອອກວຽກ ແລະ ລາພັກ", name_en: "Attendance & leave", requires: ["hr"],
