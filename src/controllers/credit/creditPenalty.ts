@@ -8,6 +8,9 @@ import Users from "../../models/userModel";
 /** tbl_loan_penalty.status */
 export const PENALTY_PAID = 2;
 export const PENALTY_WAIVED = 3;
+/** ຂໍຍົກເວັ້ນ ລໍຄົນທີສອງອະນຸມັດ (ບໍ່ຫຼຸດຄ່າປັບຄ້າງ) / ປະຕິເສດແລ້ວ */
+export const PENALTY_WAIVE_PENDING = 4;
+export const PENALTY_WAIVE_REJECTED = 5;
 
 const num = (v: unknown) => Number(v) || 0;
 

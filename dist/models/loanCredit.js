@@ -3,7 +3,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.LoanNotice = exports.LoanCollection = exports.LoanWriteoff = exports.LoanRestructure = exports.LoanClassification = exports.LoanClassRule = exports.LoanPenalty = exports.LoanDocument = exports.LoanCollateral = exports.LoanGuarantor = exports.LoanApproval = exports.LoanApplication = exports.LoanProduct = exports.LoanCustomer = void 0;
+exports.LoanReschedule = exports.LoanNotice = exports.LoanCollection = exports.LoanWriteoff = exports.LoanRestructure = exports.LoanClassification = exports.LoanClassRule = exports.LoanPenalty = exports.LoanDocument = exports.LoanCollateral = exports.LoanGuarantor = exports.LoanApproval = exports.LoanApplication = exports.LoanProduct = exports.LoanCustomer = void 0;
 const sequelize_1 = require("sequelize");
 const database_1 = __importDefault(require("../config/database"));
 const autoSync_1 = require("../utils/autoSync");
@@ -250,6 +250,7 @@ LoanPenalty.init({
     waived_by: sequelize_1.DataTypes.INTEGER,
     waive_reason: sequelize_1.DataTypes.STRING(255),
     payment_id: sequelize_1.DataTypes.INTEGER,
+    requested_by: sequelize_1.DataTypes.INTEGER,
     status: { type: sequelize_1.DataTypes.TINYINT, allowNull: false, defaultValue: 1 },
     ...stamps,
 }, { sequelize: database_1.default, modelName: "LoanPenalty", tableName: "tbl_loan_penalty", timestamps: true });
@@ -363,10 +364,30 @@ LoanNotice.init({
     error: sequelize_1.DataTypes.STRING(255),
     createdAt: { type: sequelize_1.DataTypes.DATE, allowNull: false, defaultValue: sequelize_1.DataTypes.NOW },
 }, { sequelize: database_1.default, modelName: "LoanNotice", tableName: "tbl_loan_notice", timestamps: false });
+/**
+ * 15. ການຄິດຕາຕະລາງຜ່ອນໃໝ່ ຫຼັງຈ່າຍຕົ້ນທຶນລ່ວງໜ້າບາງສ່ວນ (ເພີ່ມນອກ SQL ຂອງລູກຄ້າ) — before = ຕາຕະລາງກ່ອນຄິດໃໝ່ (JSON)
+ * ໃຫ້ຍົກເລີກການຊຳລະແລ້ວຄືນຕາຕະລາງເດີມໄດ້. mode 1 ຫຼຸດຈຳນວນງວດ (ເງິນຜ່ອນເທົ່າເດີມ), 2 ຫຼຸດເງິນຜ່ອນຕໍ່ງວດ (ງວດເທົ່າເດີມ)
+ */
+class LoanReschedule extends sequelize_1.Model {
+}
+exports.LoanReschedule = LoanReschedule;
+LoanReschedule.init({
+    _uuid: { type: sequelize_1.DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
+    loan_id: { type: sequelize_1.DataTypes.INTEGER, allowNull: false },
+    payment_id: { type: sequelize_1.DataTypes.INTEGER, allowNull: false },
+    mode: { type: sequelize_1.DataTypes.TINYINT, allowNull: false, defaultValue: 1 },
+    prepaid_principal: money(),
+    term_before: { type: sequelize_1.DataTypes.INTEGER, allowNull: false, defaultValue: 0 },
+    term_after: { type: sequelize_1.DataTypes.INTEGER, allowNull: false, defaultValue: 0 },
+    before_json: { type: sequelize_1.DataTypes.TEXT("medium"), allowNull: false },
+    status: { type: sequelize_1.DataTypes.TINYINT, allowNull: false, defaultValue: 1 },
+    created_by: sequelize_1.DataTypes.INTEGER,
+    createdAt: { type: sequelize_1.DataTypes.DATE, allowNull: false, defaultValue: sequelize_1.DataTypes.NOW },
+}, { sequelize: database_1.default, modelName: "LoanReschedule", tableName: "tbl_loan_reschedule", timestamps: false, indexes: [{ fields: ["loan_id"] }, { fields: ["payment_id"] }] });
 LoanCustomer.belongsTo(district_1.default, { foreignKey: "district_id", as: "district" });
 [
     LoanCustomer, LoanProduct, LoanApplication, LoanApproval, LoanGuarantor, LoanCollateral, LoanDocument, LoanPenalty,
-    LoanClassRule, LoanClassification, LoanRestructure, LoanWriteoff, LoanCollection, LoanNotice,
+    LoanClassRule, LoanClassification, LoanRestructure, LoanWriteoff, LoanCollection, LoanNotice, LoanReschedule,
 ].forEach((model) => {
     // ຂໍ້ມູນຂອງແຕ່ລະບໍລິສັດ (ລູກຄ້າ, ຜະລິດຕະພັນ, ເກນຈັດຊັ້ນ … ແຍກກັນ) — ກ່ອນ autoSync ເພື່ອໃຫ້ມີຖັນ company_id
     (0, tenant_1.companyScoped)(model);

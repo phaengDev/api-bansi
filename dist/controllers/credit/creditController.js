@@ -299,6 +299,8 @@ const contractsWithSummary = async (where) => {
             ...(0, loanController_1.presentLoan)(loan, currencies), ...summary, upfront_fee: num(loan.upfront_fee),
             paid_penalty: (0, glCore_1.round2)(paid.reduce((n, p) => n + num(p.penalty), 0)),
             penalty_due: special ? 0 : penalty.due, days_overdue: daysOverdue, aging: (0, creditPenalty_1.agingOf)(daysOverdue),
+            /** ຄຳຂໍຍົກເວັ້ນຄ່າປັບທີ່ລໍຄົນທີສອງອະນຸມັດ */
+            waive_pending: (0, glCore_1.round2)(ledger.filter((x) => x.loan_id === loan._uuid && Number(x.status) === creditPenalty_1.PENALTY_WAIVE_PENDING).reduce((n, x) => n + num(x.waived_amount), 0)),
             /** ຍອດຕົ້ນທຶນທີ່ຕັດເປັນໜີ້ສູນ / ຍ້າຍໄປສັນຍາໃໝ່ (ສະແດງໃນລາຍການ) */
             closed_balance: special ? raw.outstanding : 0,
             product: product ? { _uuid: product._uuid, code: product.product_code, name: product.name_la } : null,
@@ -765,7 +767,7 @@ const createApplication = async (req, res) => {
         }, { transaction: t });
         await saveApplicationLinks(row._uuid, collateralIds, guarantors, t);
         if (submit)
-            await (0, creditRouting_1.assignRoute)(row, await (0, creditRouting_1.resolveRoute)(body.route, row, Number((0, bansiHelpers_1.actorOf)(req)) || 0, t), 1, Number((0, bansiHelpers_1.actorOf)(req)) || 0, null, t);
+            await (0, creditRouting_1.assignRoute)(row, await (0, creditRouting_1.resolveRoute)(body.route, row, Number((0, bansiHelpers_1.actorOf)(req)) || 0, t, 1), 1, Number((0, bansiHelpers_1.actorOf)(req)) || 0, null, t);
         await t.commit();
         if (submit)
             void (0, creditRouting_1.notifyAssignee)(row, 1, Number(product.approval_levels), Number((0, bansiHelpers_1.actorOf)(req)) || 0, { customer: check.customer?.full_name, amount: `₭ ${values.requested_amount.toLocaleString("en-US")}` });
@@ -808,7 +810,7 @@ const updateApplication = async (req, res) => {
         }, { transaction: t });
         await saveApplicationLinks(row._uuid, collateralIds, guarantors, t);
         if (submit)
-            await (0, creditRouting_1.assignRoute)(row, await (0, creditRouting_1.resolveRoute)(body.route, row, Number((0, bansiHelpers_1.actorOf)(req)) || 0, t), 1, Number((0, bansiHelpers_1.actorOf)(req)) || 0, null, t);
+            await (0, creditRouting_1.assignRoute)(row, await (0, creditRouting_1.resolveRoute)(body.route, row, Number((0, bansiHelpers_1.actorOf)(req)) || 0, t, 1), 1, Number((0, bansiHelpers_1.actorOf)(req)) || 0, null, t);
         await t.commit();
         if (submit)
             void (0, creditRouting_1.notifyAssignee)(row, 1, Number(product.approval_levels), Number((0, bansiHelpers_1.actorOf)(req)) || 0, { customer: check.customer?.full_name, amount: `₭ ${values.requested_amount.toLocaleString("en-US")}` });
@@ -865,6 +867,15 @@ const decideApplication = async (req, res) => {
             const collateralIds = (await loanCredit_1.LoanCollateral.findAll({ where: { application_id: row._uuid, status: HELD }, transaction: t })).map((c) => c._uuid);
             const guarantors = await loanCredit_1.LoanGuarantor.count({ where: { application_id: row._uuid }, transaction: t });
             await checkApplication({ customer_id: row.customer_id, product_id: row.product_id, amount, term, rate, collateralIds, guarantors, applicationId: row._uuid }, true, t);
+            // ຂັ້ນສຸດທ້າຍ: ວົງເງິນອະນຸມັດຂອງຜູ້ອະນຸມັດ (ກີບ) ຕ້ອງພໍກັບຍອດ — ບໍ່ພໍ = ສົ່ງຕໍ່ໃຫ້ຜູ້ທີ່ມີວົງເງິນສູງກວ່າ
+            if (level >= Number(product.approval_levels)) {
+                const me = await userModel_1.default.findByPk(actorId, { attributes: ["credit_approve_limit"], transaction: t });
+                const limit = me?.credit_approve_limit === null || me?.credit_approve_limit === undefined ? null : Number(me.credit_approve_limit);
+                const amountLak = await (0, creditRouting_1.lakOf)(amount, product.currency_id, t);
+                if (limit !== null && amountLak > limit + 0.004) {
+                    throw new glCore_1.GlError(`ວົງເງິນອະນຸມັດຂອງທ່ານ ${limit.toLocaleString("en-US")} ກີບ ບໍ່ພໍກັບຍອດ ${amountLak.toLocaleString("en-US")} ກີບ — ສົ່ງຕໍ່ໃຫ້ຜູ້ທີ່ມີວົງເງິນສູງກວ່າ`);
+                }
+            }
             await loanCredit_1.LoanApproval.create({ application_id: row._uuid, level, approver_id: actorId, decision, approved_amount: amount, approved_term: term, approved_rate: rate, comment }, { transaction: t });
             const done = level >= Number(product.approval_levels);
             await row.update({
@@ -873,7 +884,7 @@ const decideApplication = async (req, res) => {
             }, { transaction: t });
             // ຍັງມີຂັ້ນຕໍ່ໄປ → ຜູ້ອະນຸມັດຂັ້ນນີ້ສົ່ງຕໍ່ (ອັດຕະໂນມັດ / ເລືອກຄົນທີ່ຕຳແໜ່ງສູງກວ່າຕົນ)
             if (!done) {
-                await (0, creditRouting_1.assignRoute)(row, await (0, creditRouting_1.resolveRoute)(req.body?.route, row, actorId, t), level + 1, actorId, null, t);
+                await (0, creditRouting_1.assignRoute)(row, await (0, creditRouting_1.resolveRoute)(req.body?.route, row, actorId, t, level + 1), level + 1, actorId, null, t);
                 next = { level: level + 1, levels: Number(product.approval_levels), amount };
             }
         }
@@ -936,7 +947,7 @@ const routeApplication = async (req, res) => {
             : actorId === Number(row.created_by) || (await loanCredit_1.LoanApproval.count({ where: { application_id: row._uuid, approver_id: actorId, decision: DECISION.APPROVE, level: Number(row.approval_level) }, transaction: t })) > 0;
         if (!allowed)
             throw new glCore_1.GlError("ສະເພາະຜູ້ສົ່ງ ຫຼື ຜູ້ທີ່ຖືກສົ່ງໃຫ້ ຈຶ່ງປ່ຽນຜູ້ພິຈາລະນາໄດ້");
-        const resolved = await (0, creditRouting_1.resolveRoute)(req.body?.route ?? { mode: "auto" }, row, actorId, t);
+        const resolved = await (0, creditRouting_1.resolveRoute)(req.body?.route ?? { mode: "auto" }, row, actorId, t, Number(row.approval_level) + 1);
         if (!resolved.to)
             throw new glCore_1.GlError("ກະລຸນາເລືອກຜູ້ພິຈາລະນາ");
         if (Number(row.assigned_to) === resolved.to._uuid)
@@ -1139,7 +1150,7 @@ const getContract = async (req, res) => {
             loanCredit_1.LoanNotice.findAll({ where: { loan_id: loan._uuid }, order: [["sent_at", "DESC"], ["_uuid", "DESC"]] }),
         ]);
         const penalty = (0, creditPenalty_1.penaltyState)(loan, stored, active, ledger, (0, journalHelpers_1.todayLao)(), (0, loanSchedule_1.decimalsOf)(currencies.get(Number(loan.currency_id))?.name));
-        const names = await (0, creditPenalty_1.userNames)([...ledger.map((x) => x.waived_by), ...logs.map((x) => x.created_by)]);
+        const names = await (0, creditPenalty_1.userNames)([...ledger.map((x) => x.waived_by), ...ledger.map((x) => x.requested_by), ...logs.map((x) => x.created_by)]);
         // ຍອດຄົງເຫຼືອຫຼັງແຕ່ລະການຊຳລະ (ໃບຮັບເງິນ) — ຕາມລຳດັບວັນທີ
         let balance = num(loan.principal) - stored.filter((r) => r.settled).reduce((n, r) => n + r.principal, 0);
         const after = new Map();
@@ -1153,6 +1164,14 @@ const getContract = async (req, res) => {
                 treasury, upfront_fee: num(loan.upfront_fee), penalty_rate: Number(loan.penalty_rate),
                 penalty: special ? { ...penalty, due: 0, days_overdue: 0 } : { ...penalty, days_overdue: summary.closed ? 0 : penalty.days_overdue },
                 closure: await (0, riskController_1.closureOf)(loan), closed_balance: special ? base.summary.outstanding : 0,
+                // ຄຳຂໍຍົກເວັ້ນທີ່ລໍຄົນທີສອງອະນຸມັດ (ລວມທຸກງວດ)
+                waive_pending: (() => {
+                    const rows = ledger.filter((x) => Number(x.status) === creditPenalty_1.PENALTY_WAIVE_PENDING);
+                    return rows.length ? {
+                        amount: (0, glCore_1.round2)(rows.reduce((n, x) => n + num(x.waived_amount), 0)), reason: rows[0].waive_reason,
+                        requested_by: Number(rows[0].requested_by) || null, by: names.get(Number(rows[0].requested_by)) ?? null, at: rows[0].createdAt,
+                    } : null;
+                })(),
                 waivers: ledger.filter((x) => Number(x.status) === creditPenalty_1.PENALTY_WAIVED).map((x) => ({
                     _uuid: x._uuid, installment_no: x.installment_no, date: x.calc_date, amount: num(x.waived_amount), reason: x.waive_reason, by: names.get(Number(x.waived_by)) ?? null,
                 })),

@@ -50,12 +50,17 @@ export const uploadDocuments = async (req: Request, res: Response) => {
     if (!files.length) throw new GlError("ກະລຸນາເລືອກໄຟລ໌");
     const docType = DOC_TYPES.includes(String(req.body?.doc_type)) ? String(req.body.doc_type) : "OTHER";
     const title = String(req.body?.title ?? "").trim().slice(0, 200) || null;
-    await LoanDocument.bulkCreate(files.map((f) => ({
+    if (docType === "PHOTO" && files.some((f) => !String(f.mimetype ?? "").startsWith("image/"))) throw new GlError("ຮູບລູກຄ້າຕ້ອງເປັນໄຟລ໌ຮູບ (jpg, png)");
+    const rows = await LoanDocument.bulkCreate(files.map((f) => ({
       owner_type: owner.type, owner_id: owner.id, doc_type: docType, title: title ?? originalNameOf(f).slice(0, 200),
       file_path: f.filename, file_name: originalNameOf(f).slice(0, 200), mime: f.mimetype?.slice(0, 100) ?? null, size: f.size,
       expiry_date: toDateOnly(req.body?.expiry_date), uploaded_by: Number(actorOf(req)) || null,
     })) as any);
-    res.status(200).json({ message: "Successfully uploaded documents" });
+    // ຮູບລູກຄ້າ: ຮູບຫຼ້າສຸດ = ຮູບປະຈຳຕົວ (tbl_loan_customer.photo = ເລກເອກະສານ)
+    if (docType === "PHOTO" && owner.type === "customer") {
+      await LoanCustomer.update({ photo: String((rows as any[])[rows.length - 1]._uuid) } as any, { where: { _uuid: owner.id } });
+    }
+    res.status(200).json({ message: "Successfully uploaded documents", data: (rows as any[]).map((r) => r._uuid) });
   } catch (error) {
     files.forEach((f) => removeQuietly(f.path));
     fail(res, error, "Error uploading documents");
@@ -83,6 +88,8 @@ export const deleteDocument = async (req: Request<{ id: string }>, res: Response
     const doc = await LoanDocument.findByPk(Number(req.params.id));
     if (!doc) throw new GlError("ບໍ່ພົບເອກະສານ");
     removeQuietly(path.join(CREDIT_DOC_DIR, path.basename(doc.file_path)));
+    // ລຶບຮູບປະຈຳຕົວ → ລູກຄ້າບໍ່ມີຮູບ
+    if (doc.owner_type === "customer") await LoanCustomer.update({ photo: null } as any, { where: { _uuid: doc.owner_id, photo: String(doc._uuid) } });
     await doc.destroy();
     res.status(200).json({ message: "Successfully deleted document" });
   } catch (error) {

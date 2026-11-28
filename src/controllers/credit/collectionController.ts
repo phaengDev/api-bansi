@@ -11,8 +11,10 @@ import { currencyDecimals, fail, installmentsOf, paymentsOf, recordLoanPayment, 
 import { pnlOf } from "../bansi/taxReportController";
 import { roundTo } from "../../utils/loanSchedule";
 import { spreadOldestFirst, splitAmount } from "../../utils/loanPenalty";
-import { AGING, PENALTY_PAID, PENALTY_WAIVED, penaltyState } from "./creditPenalty";
+import { AGING, PENALTY_PAID, PENALTY_WAIVED, PENALTY_WAIVE_PENDING, PENALTY_WAIVE_REJECTED, penaltyState } from "./creditPenalty";
+import AccountSetting from "../../models/accountSetting";
 import { contractsWithSummary, userNames } from "./creditController";
+import { applyPrepay, planPrepay, regularPart, type PrepayMode } from "./creditPrepay";
 
 /**
  * ລະບົບສິນເຊື່ອ ໄລຍະ 2: ຮັບຊຳລະ (ຄ່າປັບ → ດອກເບ້ຍ → ຕົ້ນທຶນ, ປິດບັນຊີກ່ອນກຳນົດ), ຍົກເວັ້ນຄ່າປັບ, ລາຍການຕິດຕາມໜີ້ + ອາຍຸໜີ້,
@@ -63,8 +65,12 @@ const quoteOf = async (loan: Loan, date: string, t?: Transaction) => {
     fee: prepayFee,
   };
   const next = open[0] ?? null;
+  const regular = regularPart(open, date);
   return {
+    loan, stored, feeRate: num(product?.prepayment_fee_rate),
     decimals, summary, penalty, open,
+    /** ຄ່າປັບ + ງວດທີ່ຄົບກຳນົດ + ງວດຕໍ່ໄປ — ຮັບເກີນນີ້ = ຈ່າຍຕົ້ນທຶນລ່ວງໜ້າ (ຄິດຕາຕະລາງໃໝ່) */
+    regularTotal: roundTo(penalty.due + regular.interest + regular.principal, decimals),
     /** ຕົ້ນທຶນທີ່ຄົບກຳນົດແລ້ວ + ງວດຕໍ່ໄປ (ຈ່າຍລ່ວງໜ້າງວດຕໍ່ໄປ ຍັງນັບເປັນຕາມງວດ) */
     regularPrincipal: sum([...new Set([...dueRows, ...(next ? [next] : [])])], (r) => r.due_principal),
     lastDue: stored.reduce((m, r) => (r.due_date > m ? r.due_date : m), ""),
@@ -86,18 +92,38 @@ const splitOf = (q: Quote, amount: number, payoff: boolean, date: string) => {
   const payoffTotal = q.presets.payoff;
   // ພິມຍອດເທົ່າກັບປິດບັນຊີ = ປິດບັນຊີ (ບໍ່ດັ່ງນັ້ນຈະໄປຕັດດອກເບ້ຍຂອງງວດອະນາຄົດແທນຕົ້ນທຶນ)
   if (payoff || Math.abs(amount - payoffTotal) < 0.5) {
-    return { ...q.payoff, total: payoffTotal, payment_type: date < q.lastDue ? PAY_OFF : PAY_REGULAR, outstanding_after: 0 };
+    return { ...q.payoff, total: payoffTotal, payment_type: date < q.lastDue ? PAY_OFF : PAY_REGULAR, outstanding_after: 0, prepay: null };
   }
   if (!(amount > 0)) throw new GlError("ກະລຸນາປ້ອນຈຳນວນເງິນທີ່ຮັບ");
   if (amount > payoffTotal) throw new GlError(`ຈຳນວນເກີນຍອດປິດບັນຊີ (${payoffTotal.toLocaleString("en-US")}) — ເລືອກ ປິດບັນຊີ`);
+  // ເກີນ ຄ່າປັບ + ງວດທີ່ຄົບກຳນົດ + ງວດຕໍ່ໄປ → ສ່ວນເກີນຫັກຕົ້ນທຶນ (ບໍ່ເກັບດອກເບ້ຍງວດອະນາຄົດ) ແລະ ຄິດຕາຕະລາງໃໝ່
+  const prepay = planPrepay({
+    loan: q.loan, stored: q.stored, open: q.open, date, amount, penaltyDue: q.penalty.due, outstanding: q.summary.outstanding, feeRate: q.feeRate, decimals: q.decimals,
+  });
+  if (prepay) {
+    return {
+      penalty: q.penalty.due, interest: prepay.regular.interest, principal: roundTo(prepay.regular.principal + prepay.principal, q.decimals), fee: prepay.fee,
+      total: roundTo(amount, q.decimals), payment_type: PAY_PREPAY, outstanding_after: prepay.balance, prepay,
+    };
+  }
   const split = splitAmount(amount, q.penalty.due, q.open.map((r) => ({ interest: r.due_interest, principal: r.due_principal })), q.decimals);
   return {
     penalty: split.penalty, interest: split.interest, principal: split.principal, fee: 0,
     total: roundTo(amount, q.decimals),
-    payment_type: split.principal > q.regularPrincipal + 0.004 ? PAY_PREPAY : PAY_REGULAR,
+    payment_type: PAY_REGULAR,
     outstanding_after: round2(Math.max(0, q.summary.outstanding - split.principal)),
+    prepay: null,
   };
 };
+
+/** ສົ່ງໃຫ້ໜ້າເວັບ: ສະຫຼຸບການຈ່າຍລ່ວງໜ້າ (ບໍ່ສົ່ງແຖວພາຍໃນ) */
+const stripPlan = <S extends { prepay: ReturnType<typeof planPrepay> | null }>(split: S) => ({
+  ...split,
+  prepay: split.prepay && {
+    principal: split.prepay.principal, fee: split.prepay.fee, balance: split.prepay.balance, regular_total: split.prepay.regularTotal,
+    before: split.prepay.before, term: split.prepay.term, installment: split.prepay.installment,
+  },
+});
 
 /** POST /credit/contract/:id/quote { pay_date?, amount?, payoff? } — ຍອດທີ່ຄວນຮັບ + ການແບ່ງ (ສະແດງໃນຟອມກ່ອນບັນທຶກ) */
 export const quoteContract = async (req: Request<{ id: string }>, res: Response) => {
@@ -116,7 +142,8 @@ export const quoteContract = async (req: Request<{ id: string }>, res: Response)
     res.status(200).json({
       data: {
         date, penalty_due: q.penalty.due, penalty_rows: q.penalty.rows, days_overdue: q.penalty.days_overdue,
-        outstanding: q.summary.outstanding, presets: q.presets, payoff: q.payoff, next: q.next, due_count: q.due_count, split, error,
+        outstanding: q.summary.outstanding, presets: q.presets, payoff: q.payoff, next: q.next, due_count: q.due_count, split: split && stripPlan(split), error,
+        regular_total: q.regularTotal, prepayment_fee_rate: q.feeRate,
       },
     });
   } catch (error) {
@@ -150,6 +177,9 @@ export const collectContract = async (req: Request<{ id: string }>, res: Respons
       date, treasuryId: Number(body.treasury_account_id), principal: split.principal, interest: split.interest, fee: split.fee,
       penalty: split.penalty, paymentType: split.payment_type, reference: body.reference, note: body.note,
     }, t, actorId);
+    // ຈ່າຍຕົ້ນທຶນລ່ວງໜ້າ → ຄິດຕາຕະລາງທີ່ເຫຼືອໃໝ່ (ຫຼຸດງວດ / ຫຼຸດເງິນຜ່ອນ)
+    const prepayMode: PrepayMode = body.prepay_mode === "installment" ? "installment" : "term";
+    if (split.prepay) await applyPrepay(loan, row._uuid, split.prepay, prepayMode, q.stored, q.decimals, actorId, t);
     if (split.penalty > 0) {
       const rows = q.penalty.rows.filter((r) => r.due > 0);
       await LoanPenalty.bulkCreate(spreadOldestFirst(rows, split.penalty, q.decimals).map((part) => {
@@ -164,7 +194,7 @@ export const collectContract = async (req: Request<{ id: string }>, res: Respons
       await loan.update({ closed_date: date, close_reason: split.payment_type === PAY_OFF ? 2 : 1 } as any, { transaction: t });
     }
     await t.commit();
-    res.status(200).json({ message: "Successfully collected", data: { _uuid: row._uuid, number, ...split } });
+    res.status(200).json({ message: "Successfully collected", data: { _uuid: row._uuid, number, ...stripPlan(split), prepay_mode: split.prepay ? prepayMode : null } });
   } catch (error) {
     await t.rollback();
     fail(res, error, "Error collecting payment");
@@ -186,18 +216,52 @@ export const waivePenalty = async (req: Request<{ id: string }>, res: Response) 
     if (amount > q.penalty.due + 0.004) throw new GlError(`ຍົກເວັ້ນໄດ້ບໍ່ເກີນຄ່າປັບຄ້າງ (${q.penalty.due.toLocaleString("en-US")})`);
     const rows = q.penalty.rows.filter((r) => r.due > 0);
     const actorId = Number(actorOf(req)) || null;
+    // ຕັ້ງຄ່າ "ຍົກເວັ້ນຕ້ອງມີຄົນທີສອງອະນຸມັດ" → ບັນທຶກເປັນຄຳຂໍ (ຍັງບໍ່ຫຼຸດຄ່າປັບ) ໃຫ້ຄົນອື່ນອະນຸມັດ
+    const needApproval = Number((await AccountSetting.findOne({ attributes: ["credit_waiver_approval"], transaction: t }))?.credit_waiver_approval) === 1;
+    if (needApproval && await LoanPenalty.count({ where: { loan_id: loan._uuid, status: PENALTY_WAIVE_PENDING }, transaction: t })) {
+      throw new GlError("ມີຄຳຂໍຍົກເວັ້ນທີ່ລໍອະນຸມັດຢູ່ແລ້ວ — ອະນຸມັດ / ປະຕິເສດອັນນັ້ນກ່ອນ");
+    }
     await LoanPenalty.bulkCreate(spreadOldestFirst(rows, amount, q.decimals).map((part) => {
       const r = rows.find((x) => x.no === part.no)!;
       return {
         loan_id: loan._uuid, installment_no: part.no, calc_date: today, days_late: r.days_late, base_amount: r.base, rate: num(loan.penalty_rate),
-        amount: part.amount, waived_amount: part.amount, waived_by: actorId, waive_reason: reason, status: PENALTY_WAIVED,
+        amount: part.amount, waived_amount: part.amount, waived_by: needApproval ? null : actorId, requested_by: actorId, waive_reason: reason,
+        status: needApproval ? PENALTY_WAIVE_PENDING : PENALTY_WAIVED,
       };
     }) as any, { transaction: t });
     await t.commit();
-    res.status(200).json({ message: "Successfully waived penalty" });
+    res.status(200).json({ message: needApproval ? "Waiver requested" : "Successfully waived penalty", data: { pending: needApproval } });
   } catch (error) {
     await t.rollback();
     fail(res, error, "Error waiving penalty");
+  }
+};
+
+/**
+ * POST /credit/contract/:id/waive/decide { approve: boolean } — ຄົນທີສອງ (ບໍ່ແມ່ນຜູ້ຂໍ) ອະນຸມັດ / ປະຕິເສດ ຄຳຂໍຍົກເວັ້ນຄ່າປັບ.
+ * ອະນຸມັດ = ຍົກເວັ້ນ (ບໍ່ເກີນຄ່າປັບທີ່ຍັງຄ້າງຕອນນີ້); ປະຕິເສດ = ຄ່າປັບຄືເກົ່າ
+ */
+export const decideWaiver = async (req: Request<{ id: string }>, res: Response) => {
+  const t = await sequelize.transaction();
+  try {
+    const loan = await contractOf(Number(req.params.id), t, true);
+    const pending = await LoanPenalty.findAll({ where: { loan_id: loan._uuid, status: PENALTY_WAIVE_PENDING }, transaction: t, lock: t.LOCK.UPDATE });
+    if (!pending.length) throw new GlError("ບໍ່ມີຄຳຂໍຍົກເວັ້ນທີ່ລໍອະນຸມັດ");
+    const actorId = Number(actorOf(req)) || null;
+    if (actorId && pending.some((p) => Number(p.requested_by) === actorId)) throw new GlError("ຜູ້ຂໍຍົກເວັ້ນ ອະນຸມັດຄຳຂໍຂອງຕົນເອງບໍ່ໄດ້ — ໃຫ້ຄົນອື່ນອະນຸມັດ");
+    const approve = req.body?.approve === true || req.body?.approve === 1 || req.body?.approve === "1";
+    if (approve) {
+      const q = await quoteOf(loan, todayLao(), t);
+      const requested = round2(pending.reduce((n, p) => n + num(p.waived_amount), 0));
+      if (requested > q.penalty.due + 0.004) throw new GlError(`ຄ່າປັບຄ້າງຕອນນີ້ ${q.penalty.due.toLocaleString("en-US")} ນ້ອຍກວ່າທີ່ຂໍຍົກເວັ້ນ — ປະຕິເສດແລ້ວຂໍໃໝ່`);
+    }
+    await LoanPenalty.update({ status: approve ? PENALTY_WAIVED : PENALTY_WAIVE_REJECTED, waived_by: actorId, updatedAt: new Date() } as any,
+      { where: { _uuid: pending.map((p) => p._uuid) }, transaction: t });
+    await t.commit();
+    res.status(200).json({ message: approve ? "Waiver approved" : "Waiver rejected" });
+  } catch (error) {
+    await t.rollback();
+    fail(res, error, "Error deciding waiver");
   }
 };
 

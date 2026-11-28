@@ -47,6 +47,8 @@ AccountSetting.init({
     updatedAt: { type: sequelize_1.DataTypes.DATE, defaultValue: sequelize_1.DataTypes.NOW },
     /** ລະບົບສິນເຊື່ອ (sql/credit_system.sql) — 0 = ປິດ, ເມນູສິນເຊື່ອບໍ່ຂຶ້ນ */
     use_credit: flag(0),
+    /** ສິນເຊື່ອ: ຍົກເວັ້ນຄ່າປັບຕ້ອງມີຄົນທີສອງອະນຸມັດ (1) — 0 = ຜູ້ມີສິດແກ້ໄຂຍົກເວັ້ນໄດ້ເລີຍ */
+    credit_waiver_approval: flag(0),
 }, { sequelize: database_1.default, modelName: "AccountSetting", tableName: "tbl_account_setting", timestamps: true });
 (0, tenant_1.companyScoped)(AccountSetting);
 (0, autoSync_1.autoSync)(AccountSetting);

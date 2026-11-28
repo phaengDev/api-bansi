@@ -18,6 +18,7 @@ import { MOVE_IN, MOVE_OUT, moveBalance } from "./accountMovement";
 import { actorOf, sendError, toDateOnly } from "./bansiHelpers";
 import { todayLao } from "./journalHelpers";
 import { companySql } from "../../utils/tenant";
+import { undoPrepay } from "../credit/creditPrepay";
 import {
   METHODS, allocatePaid, buildSchedule, decimalsOf, earnedInterest, roundTo, termsError, withPeriodStart,
   type ScheduleTerms, type StoredInstallment,
@@ -634,6 +635,8 @@ export const cancelLoanPayment = async (req: Request<{ id: string }>, res: Respo
     if (!row || Number(row.status) !== ACTIVE) throw new GlError("ບໍ່ພົບລາຍການ ຫຼື ຍົກເລີກແລ້ວ");
     const loan = await Loan.findByPk(row.loan_id, { transaction: t });
     const actorId = Number(actorOf(req)) || null;
+    // ຈ່າຍຕົ້ນທຶນລ່ວງໜ້າທີ່ຄິດຕາຕະລາງໃໝ່ (ສັນຍາສິນເຊື່ອ) → ຄືນຕາຕະລາງເດີມ (ຕ້ອງເປັນການຊຳລະຫຼ້າສຸດ)
+    await undoPrepay(row._uuid, loan, t);
     await reverseSource("LOAN_PAYMENT", row._uuid, t, actorId);
     const total = round2(num(row.principal) + num(row.interest) + num(row.fee) + num(row.penalty));
     // ຄ່າປັບທີ່ການຈ່າຍນີ້ຕັດ → ກັບມາຄ້າງ

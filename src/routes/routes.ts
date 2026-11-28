@@ -19,7 +19,7 @@ import {
 } from "../controllers/credit/creditController";
 import { getRouteOptions } from "../controllers/credit/creditRouting";
 import {
-  collectContract, createCollection, deleteCollection, getCollections, getDashboard, quoteContract, undoWaiver, waivePenalty,
+  collectContract, createCollection, decideWaiver, deleteCollection, getCollections, getDashboard, quoteContract, undoWaiver, waivePenalty,
 } from "../controllers/credit/collectionController";
 import {
   getClassification, postClassification, recoverContract, restructureContract, undoClassification, undoRestructure, undoWriteOff, writeOffContract,
@@ -370,6 +370,7 @@ router.post("/credit/contract/:id/undo-disburse", requirePermission("deletes"), 
 router.post("/credit/contract/:id/quote", quoteContract);
 router.post("/credit/contract/:id/collect", requirePermission("creates"), AUDIT.creditCollect, collectContract);
 router.post("/credit/contract/:id/waive", requirePermission("updates"), AUDIT.creditWaive, waivePenalty);
+router.post("/credit/contract/:id/waive/decide", requirePermission("updates"), AUDIT.creditWaiveDecide, decideWaiver);
 router.delete("/credit/penalty/:id", requirePermission("deletes"), AUDIT.creditUndoWaiver, undoWaiver);
 router.get("/credit/collections", getCollections);
 router.post("/credit/collection", requirePermission("creates"), createCollection);

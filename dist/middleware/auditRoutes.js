@@ -114,6 +114,7 @@ exports.AUDIT = {
     creditUndoDisburse: (0, audit_1.audit)({ ...contract, action: "reverse", fields: ["principal", "start_date"] }),
     creditCollect: (0, audit_1.audit)({ ...contract, action: "collect" }),
     creditWaive: (0, audit_1.audit)({ ...contract, action: "waive" }),
+    creditWaiveDecide: (0, audit_1.audit)({ ...contract, action: "decide" }),
     creditUndoWaiver: (0, audit_1.audit)({ entity: "credit_penalty", action: "reverse", id: plainId, load: withContract(loanCredit_1.LoanPenalty), label: (r) => text(r.loan_code, r.counterparty, `· #${r.installment_no}`),
         fields: ["waived_amount", "waive_reason"] }),
     creditWriteOff: (0, audit_1.audit)({ ...contract, action: "writeoff", fields: ["closed_date", "close_reason"] }),

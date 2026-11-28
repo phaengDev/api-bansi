@@ -54,6 +54,7 @@ const accountMovement_1 = require("./accountMovement");
 const bansiHelpers_1 = require("./bansiHelpers");
 const journalHelpers_1 = require("./journalHelpers");
 const tenant_1 = require("../../utils/tenant");
+const creditPrepay_1 = require("../credit/creditPrepay");
 const loanSchedule_1 = require("../../utils/loanSchedule");
 /**
  * ເງິນກູ້ຢືມ (direction 1) / ເງິນໃຫ້ກູ້ (direction 2): ສັນຍາ + ຕາຕະລາງຜ່ອນ, ການຈ່າຍ/ຮັບຄືນ ແລະ ດອກເບ້ຍຄ້າງທ້າຍເດືອນ. ລົງບັນຊີ:
@@ -670,6 +671,8 @@ const cancelLoanPayment = async (req, res) => {
             throw new glCore_1.GlError("ບໍ່ພົບລາຍການ ຫຼື ຍົກເລີກແລ້ວ");
         const loan = await loan_1.default.findByPk(row.loan_id, { transaction: t });
         const actorId = Number((0, bansiHelpers_1.actorOf)(req)) || null;
+        // ຈ່າຍຕົ້ນທຶນລ່ວງໜ້າທີ່ຄິດຕາຕະລາງໃໝ່ (ສັນຍາສິນເຊື່ອ) → ຄືນຕາຕະລາງເດີມ (ຕ້ອງເປັນການຊຳລະຫຼ້າສຸດ)
+        await (0, creditPrepay_1.undoPrepay)(row._uuid, loan, t);
         await (0, glCore_1.reverseSource)("LOAN_PAYMENT", row._uuid, t, actorId);
         const total = (0, glCore_1.round2)(num(row.principal) + num(row.interest) + num(row.fee) + num(row.penalty));
         // ຄ່າປັບທີ່ການຈ່າຍນີ້ຕັດ → ກັບມາຄ້າງ

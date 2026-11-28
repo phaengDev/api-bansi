@@ -7,7 +7,7 @@ import JournalLine from "../../models/journalLine";
 import TreasuryAccount from "../../models/treasuryAcount";
 import Employee from "../../models/employee";
 import {
-  LoanApplication, LoanApproval, LoanClassRule, LoanClassification, LoanCollection, LoanCustomer, LoanNotice, LoanPenalty, LoanProduct, LoanRestructure, LoanWriteoff,
+  LoanApplication, LoanApproval, LoanClassRule, LoanClassification, LoanCollateral, LoanCollection, LoanCustomer, LoanNotice, LoanPenalty, LoanProduct, LoanRestructure, LoanWriteoff,
 } from "../../models/loanCredit";
 import { GlError, glReady, roleAccountId, round2 } from "../bansi/glCore";
 import { toDateOnly } from "../bansi/bansiHelpers";
@@ -139,6 +139,64 @@ export const getCreditReport = async (req: Request<{ type: string }>, res: Respo
           };
         }),
       });
+      return;
+    }
+
+    // ທະບຽນຫຼັກຊັບ: ທຸກຫຼັກຊັບ + ສັນຍາທີ່ຄ້ຳ; to_return = ຍັງຖືຢູ່ ແຕ່ສັນຍາປິດ (ຈ່າຍຄົບ / ປິດກ່ອນກຳນົດ) ແລ້ວ → ຕ້ອງສົ່ງຄືນລູກຄ້າ
+    if (type === "collaterals") {
+      const rows = await LoanCollateral.findAll({ order: [["status", "ASC"], ["_uuid", "DESC"]] });
+      const loans = await Loan.findAll({ where: { _uuid: [...new Set(rows.map((r) => r.loan_id).filter(Boolean))] as number[] }, attributes: ["_uuid", "loan_code", "closed_date", "close_reason"] });
+      const look = await lookups(rows.map((r) => r.customer_id), [], []);
+      res.status(200).json({
+        data: rows.map((r) => {
+          const c = look.customer(r.customer_id);
+          const loan = loans.find((l) => l._uuid === r.loan_id);
+          const paidOff = !!loan?.closed_date && [1, 2].includes(Number(loan.close_reason));
+          return {
+            _uuid: r._uuid, code: r.collateral_code, type: r.collateral_type, description: r.description, document_no: r.document_no, owner: r.owner_name,
+            customer_code: c?.customer_code ?? null, customer: c?.full_name ?? null, location: r.location, storage: r.storage,
+            market_value: num(r.market_value), appraised_value: num(r.appraised_value), appraisal_date: r.appraisal_date, insurance_expiry: r.insurance_expiry,
+            received_date: r.received_date, returned_date: r.returned_date, status: Number(r.status),
+            loan_id: loan?._uuid ?? null, loan_code: loan?.loan_code ?? null, loan_state: !loan ? "none" : loan.closed_date ? `closed_${Number(loan.close_reason) || 1}` : "active",
+            to_return: Number(r.status) === 1 && paidOff,
+          };
+        }),
+      });
+      return;
+    }
+
+    // ຜົນງານພະນັກງານສິນເຊື່ອ: ພອດ ນ ທ້າຍໄລຍະ (ຍອດຄ້າງ, PAR30, NPL) + ປ່ອຍກູ້ / ຮັບຊຳລະ / ລູກຄ້າໃໝ່ ໃນໄລຍະ
+    if (type === "officers") {
+      const { from, to } = rangeOf(req);
+      const { rows } = await portfolioAt(to);
+      const credit = await Loan.findAll({ where: { customer_id: { [Op.ne]: null } }, attributes: ["_uuid", "officer_id", "start_date", "principal", "application_id", "status"] });
+      const [payments, customers] = await Promise.all([
+        credit.length ? LoanPayment.findAll({ where: { loan_id: credit.map((l) => l._uuid), status: ACTIVE, pay_date: { [Op.between]: [from, to] } }, attributes: ["loan_id", "principal", "interest", "penalty", "fee"] }) : [],
+        LoanCustomer.findAll({ attributes: ["_uuid", "officer_id", "createdAt"] }),
+      ]);
+      const officerIds = [...new Set([...rows.map((r) => r.officer_id), ...credit.map((l) => l.officer_id), ...customers.map((c) => c.officer_id)].map((id) => Number(id) || 0))];
+      const look = await lookups([], [], officerIds.filter(Boolean));
+      const officerOf = (loanId: number) => Number(credit.find((l) => l._uuid === loanId)?.officer_id) || 0;
+      const data = officerIds.map((id) => {
+        const mine = rows.filter((r) => (Number(r.officer_id) || 0) === id);
+        const outstanding = round2(mine.reduce((n, r) => n + r.outstanding, 0));
+        const par30 = round2(mine.filter((r) => r.days_overdue >= 30).reduce((n, r) => n + r.outstanding, 0));
+        const npl = round2(mine.filter((r) => r.is_npl).reduce((n, r) => n + r.outstanding, 0));
+        const disbursed = credit.filter((l) => (Number(l.officer_id) || 0) === id && Number(l.status) === ACTIVE && l.application_id && String(l.start_date) >= from && String(l.start_date) <= to);
+        const paid = payments.filter((p) => officerOf(p.loan_id) === id);
+        return {
+          officer_id: id || null, officer: id ? look.officer(id) : null,
+          customers: new Set(mine.map((r) => r.customer_id)).size, contracts: mine.length, outstanding,
+          overdue_contracts: mine.filter((r) => r.days_overdue > 0).length, par30, par30_ratio: outstanding > 0 ? round2((par30 / outstanding) * 100) : 0,
+          npl, npl_ratio: outstanding > 0 ? round2((npl / outstanding) * 100) : 0, provision: round2(mine.reduce((n, r) => n + r.provision_amount, 0)),
+          disbursed_count: disbursed.length, disbursed: round2(disbursed.reduce((n, l) => n + num(l.principal), 0)),
+          collected: round2(paid.reduce((n, p) => n + num(p.principal) + num(p.interest) + num(p.penalty) + num(p.fee), 0)),
+          collected_interest: round2(paid.reduce((n, p) => n + num(p.interest) + num(p.penalty) + num(p.fee), 0)),
+          new_customers: customers.filter((c) => (Number(c.officer_id) || 0) === id && moment(c.createdAt).format("YYYY-MM-DD") >= from && moment(c.createdAt).format("YYYY-MM-DD") <= to).length,
+        };
+      }).filter((r) => r.contracts || r.disbursed_count || r.collected || r.new_customers)
+        .sort((a, b) => b.outstanding - a.outstanding);
+      res.status(200).json({ from, to, data });
       return;
     }
 

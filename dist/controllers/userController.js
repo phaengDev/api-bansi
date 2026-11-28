@@ -110,6 +110,14 @@ const parseInput = async (body, exceptId) => {
         if (body[flag] !== undefined)
             input[flag] = Number(body[flag]) === 1 || body[flag] === true ? 1 : 0;
     }
+    // ວົງເງິນອະນຸມັດສິນເຊື່ອ (ກີບ): ຫວ່າງ = ບໍ່ຈຳກັດ
+    if (body.credit_approve_limit !== undefined) {
+        const raw = body.credit_approve_limit;
+        const limit = raw === null || raw === "" ? null : Number(String(raw).replace(/,/g, ""));
+        if (limit !== null && !(limit >= 0))
+            return { error: "ວົງເງິນອະນຸມັດສິນເຊື່ອຕ້ອງເປັນຕົວເລກ" };
+        input.credit_approve_limit = limit;
+    }
     if (body.menu_access !== undefined) {
         const access = await (0, menuController_1.parseMenuAccess)(body.menu_access);
         if ("error" in access)

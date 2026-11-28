@@ -288,6 +288,7 @@ router.post("/credit/contract/:id/undo-disburse", (0, permission_1.requirePermis
 router.post("/credit/contract/:id/quote", collectionController_1.quoteContract);
 router.post("/credit/contract/:id/collect", (0, permission_1.requirePermission)("creates"), auditRoutes_1.AUDIT.creditCollect, collectionController_1.collectContract);
 router.post("/credit/contract/:id/waive", (0, permission_1.requirePermission)("updates"), auditRoutes_1.AUDIT.creditWaive, collectionController_1.waivePenalty);
+router.post("/credit/contract/:id/waive/decide", (0, permission_1.requirePermission)("updates"), auditRoutes_1.AUDIT.creditWaiveDecide, collectionController_1.decideWaiver);
 router.delete("/credit/penalty/:id", (0, permission_1.requirePermission)("deletes"), auditRoutes_1.AUDIT.creditUndoWaiver, collectionController_1.undoWaiver);
 router.get("/credit/collections", collectionController_1.getCollections);
 router.post("/credit/collection", (0, permission_1.requirePermission)("creates"), collectionController_1.createCollection);
