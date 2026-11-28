@@ -3,7 +3,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.getRouteOptions = exports.notifyAssignee = exports.assignRoute = exports.resolveRoute = exports.routeOptions = exports.excludedFor = exports.ROUTE_MANUAL = exports.ROUTE_AUTO = exports.FORWARD = void 0;
+exports.getRouteOptions = exports.notifyAssignee = exports.assignRoute = exports.resolveRoute = exports.routeOptions = exports.lakOf = exports.excludedFor = exports.ROUTE_MANUAL = exports.ROUTE_AUTO = exports.FORWARD = void 0;
 const sequelize_1 = require("sequelize");
 const userModel_1 = __importDefault(require("../../models/userModel"));
 const employee_1 = __importDefault(require("../../models/employee"));
@@ -13,6 +13,7 @@ const loanCredit_1 = require("../../models/loanCredit");
 const menuController_1 = require("../menuController");
 const notificationController_1 = require("../hr/notificationController");
 const glCore_1 = require("../bansi/glCore");
+const journalHelpers_1 = require("../bansi/journalHelpers");
 const bansiHelpers_1 = require("../bansi/bansiHelpers");
 /**
  * ສົ່ງຄຳຮ້ອງໃຫ້ຜູ້ພິຈາລະນາ (ຕອນສົ່ງພິຈາລະນາ ແລະ ຕອນອະນຸມັດຂັ້ນໜຶ່ງແລ້ວ ສົ່ງຕໍ່ຂັ້ນຕໍ່ໄປ) — 2 ແບບ (ຜູ້ໃຊ້ເລືອກ 2026-11-26):
@@ -30,7 +31,7 @@ const fullName = (e) => [e?.first_name, e?.last_name].filter(Boolean).join(" ") 
 const loadPeople = async (t) => {
     const [menu, users] = await Promise.all([
         mainMenuModel_1.default.findOne({ where: { types: 2, path: "/credit/applications" }, attributes: ["_uuid"], transaction: t }),
-        userModel_1.default.findAll({ where: { status: 1 }, attributes: ["user_uuid", "user_name", "menu_access", "employee_id", "updates"], order: [["user_name", "ASC"]], transaction: t }),
+        userModel_1.default.findAll({ where: { status: 1 }, attributes: ["user_uuid", "user_name", "menu_access", "employee_id", "updates", "credit_approve_limit"], order: [["user_name", "ASC"]], transaction: t }),
     ]);
     const employees = await employee_1.default.findAll({
         attributes: ["_uuid", "first_name", "last_name", "reports_to_id", "position_id", "status"],
@@ -45,6 +46,7 @@ const loadPeople = async (t) => {
         return {
             _uuid: Number(u.user_uuid), name: u.user_name, employee_id: e ? Number(e._uuid) : null, employee: fullName(e),
             position: pos?.position_name ?? null, level: pos?.level === null || pos?.level === undefined ? null : Number(pos.level),
+            limit: u.credit_approve_limit === null || u.credit_approve_limit === undefined ? null : Number(u.credit_approve_limit),
             canDecide: Number(u.updates) === 1 && (!allowed || !menu || allowed.includes(Number(menu._uuid))),
         };
     });
@@ -73,13 +75,28 @@ const excludedFor = async (app, actorId, t) => {
     return ids;
 };
 exports.excludedFor = excludedFor;
-/** ທາງເລືອກຂອງຜູ້ສົ່ງ (actor): ອັດຕະໂນມັດຈະໄປຫາໃຜ ແລະ ລາຍຊື່ທີ່ເລືອກເອງໄດ້ */
-const routeOptions = async (app, actorId, t) => {
+/** ຍອດເປັນກີບ (ສົມທຽບກັບວົງເງິນອະນຸມັດ) ຕາມອັດຕາແລກປ່ຽນມື້ນີ້ */
+const lakOf = async (amount, currencyId, t) => (0, glCore_1.round2)(amount * (await (0, glCore_1.rateOf)(currencyId, (0, journalHelpers_1.todayLao)(), t)));
+exports.lakOf = lakOf;
+/** ຂັ້ນທີ່ສົ່ງໄປແມ່ນຂັ້ນສຸດທ້າຍບໍ ແລະ ຍອດເປັນກີບເທົ່າໃດ */
+const finalOf = async (app, ctx, t) => {
+    const productId = app ? app.product_id : ctx.productId;
+    const product = productId ? await loanCredit_1.LoanProduct.findByPk(productId, { attributes: ["approval_levels", "currency_id"], transaction: t }) : null;
+    const level = ctx.level ?? (app ? Number(app.approval_level) + 1 : 1);
+    const final = !!product && level >= Number(product.approval_levels);
+    const amount = app ? Number(app.approved_amount ?? app.requested_amount) || 0 : Number(ctx.amount) || 0;
+    return { final, amountLak: final ? await (0, exports.lakOf)(amount, product?.currency_id, t) : 0 };
+};
+/** ທາງເລືອກຂອງຜູ້ສົ່ງ (actor): ອັດຕະໂນມັດຈະໄປຫາໃຜ ແລະ ລາຍຊື່ທີ່ເລືອກເອງໄດ້ — ຂັ້ນສຸດທ້າຍ: ສະເພາະຄົນທີ່ວົງເງິນອະນຸມັດພໍ */
+const routeOptions = async (app, actorId, t, ctx = {}) => {
     const { people, chainOf } = await loadPeople(t);
     const excluded = await (0, exports.excludedFor)(app, actorId, t);
     const me = people.find((p) => p._uuid === actorId);
     const chain = chainOf(me?.employee_id ?? null);
-    const open = people.filter((p) => p.canDecide && !excluded.has(p._uuid));
+    const { final, amountLak } = await finalOf(app, ctx, t);
+    const enough = (p) => !final || p.limit === null || p.limit + 0.004 >= amountLak;
+    const candidates = people.filter((p) => p.canDecide && !excluded.has(p._uuid));
+    const open = candidates.filter(enough);
     const higher = (p) => {
         if (!me?.employee_id)
             return true; // ຜູ້ສົ່ງບໍ່ມີຕຳແໜ່ງ = ສູງສຸດ → ເລືອກໃຜກໍ່ໄດ້
@@ -96,17 +113,21 @@ const routeOptions = async (app, actorId, t) => {
         if (auto)
             break;
     }
-    const strip = ({ _uuid, name, employee, position, level }) => ({ _uuid, name, employee, position, level });
+    const strip = ({ _uuid, name, employee, position, level, limit }) => ({ _uuid, name, employee, position, level, limit });
     const manual = open.filter(higher).sort((a, b) => (a.level ?? 0) - (b.level ?? 0) || a.name.localeCompare(b.name));
-    return { auto: auto ? strip(auto) : null, manual: manual.map(strip), lineManager: !!chain.length };
+    return {
+        auto: auto ? strip(auto) : null, manual: manual.map(strip), lineManager: !!chain.length,
+        /** ຂັ້ນສຸດທ້າຍ: ຍອດ (ກີບ) ແລະ ຈຳນວນຄົນທີ່ສູງກວ່າແຕ່ວົງເງິນບໍ່ພໍ (ບອກໃນໜ້າເວັບ) */
+        final, amount_lak: amountLak, over_limit: final ? candidates.filter((p) => !enough(p) && higher(p)).length : 0,
+    };
 };
 exports.routeOptions = routeOptions;
 /**
  * ຫາຄົນຈາກຄຳສັ່ງ route { mode: "auto" | "manual" | "open", to }. ບໍ່ສົ່ງ route (API ເກົ່າ) = ອັດຕະໂນມັດ ຖ້າມີ,
  * ບໍ່ມີ = ບໍ່ກຳນົດຄົນ (ໃຜທີ່ມີສິດກໍ່ພິຈາລະນາໄດ້ ຄືເກົ່າ); "open" ໄດ້ສະເພາະເມື່ອບໍ່ມີໃຜຕຳແໜ່ງສູງກວ່າຜູ້ສົ່ງ
  */
-const resolveRoute = async (route, app, actorId, t) => {
-    const options = await (0, exports.routeOptions)(app, actorId, t);
+const resolveRoute = async (route, app, actorId, t, level) => {
+    const options = await (0, exports.routeOptions)(app, actorId, t, { level });
     // ບໍ່ມີໃຜຕຳແໜ່ງສູງກວ່າຜູ້ສົ່ງ (ເຊັ່ນ ຜູ້ອຳນວຍການອະນຸມັດຂັ້ນ 1 ແລ້ວ) → ເປີດໃຫ້ທຸກຄົນທີ່ມີສິດ (ໃຜພິຈາລະນາກ່ອນ = ຜູ້ຮັບ)
     if (route?.mode === "open") {
         if (options.manual.length || options.auto)
@@ -117,7 +138,7 @@ const resolveRoute = async (route, app, actorId, t) => {
     if (mode === exports.ROUTE_MANUAL) {
         const pick = options.manual.find((p) => p._uuid === Number(route?.to));
         if (!pick)
-            throw new glCore_1.GlError("ເລືອກໄດ້ສະເພາະຜູ້ທີ່ມີຕຳແໜ່ງສູງກວ່າທ່ານ ແລະ ມີສິດພິຈາລະນາຄຳຮ້ອງ");
+            throw new glCore_1.GlError(options.final ? "ເລືອກໄດ້ສະເພາະຜູ້ທີ່ມີຕຳແໜ່ງສູງກວ່າທ່ານ, ມີສິດພິຈາລະນາ ແລະ ວົງເງິນອະນຸມັດພໍກັບຍອດນີ້" : "ເລືອກໄດ້ສະເພາະຜູ້ທີ່ມີຕຳແໜ່ງສູງກວ່າທ່ານ ແລະ ມີສິດພິຈາລະນາຄຳຮ້ອງ");
         return { to: pick, mode };
     }
     if (options.auto)
@@ -166,7 +187,10 @@ const getRouteOptions = async (req, res) => {
         const app = id ? await loanCredit_1.LoanApplication.findByPk(id) : null;
         if (id && !app)
             throw new glCore_1.GlError("ບໍ່ພົບຄຳຮ້ອງ");
-        res.status(200).json({ data: await (0, exports.routeOptions)(app, Number((0, bansiHelpers_1.actorOf)(req)) || 0) });
+        const ctx = {
+            level: Number(req.query.level) || undefined, productId: Number(req.query.product_id) || undefined, amount: Number(req.query.amount) || undefined,
+        };
+        res.status(200).json({ data: await (0, exports.routeOptions)(app, Number((0, bansiHelpers_1.actorOf)(req)) || 0, undefined, ctx) });
     }
     catch (error) {
         const known = error instanceof glCore_1.GlError;

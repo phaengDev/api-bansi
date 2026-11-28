@@ -440,7 +440,10 @@ export class LoanPenalty extends Model {
   declare waived_by: number | null;
   declare waive_reason: string | null;
   declare payment_id: number | null;
+  /** ຜູ້ຂໍຍົກເວັ້ນ (status 4 ລໍອະນຸມັດ → 3 ອະນຸມັດ / 5 ປະຕິເສດ; waived_by = ຜູ້ຕັດສິນ) — ເພີ່ມນອກ SQL ຂອງລູກຄ້າ */
+  declare requested_by: number | null;
   declare status: number;
+  declare createdAt: Date;
 }
 
 LoanPenalty.init(
@@ -457,6 +460,7 @@ LoanPenalty.init(
     waived_by: DataTypes.INTEGER,
     waive_reason: DataTypes.STRING(255),
     payment_id: DataTypes.INTEGER,
+    requested_by: DataTypes.INTEGER,
     status: { type: DataTypes.TINYINT, allowNull: false, defaultValue: 1 },
     ...stamps,
   },
@@ -666,9 +670,44 @@ LoanNotice.init(
   { sequelize, modelName: "LoanNotice", tableName: "tbl_loan_notice", timestamps: false }
 );
 
+/**
+ * 15. ການຄິດຕາຕະລາງຜ່ອນໃໝ່ ຫຼັງຈ່າຍຕົ້ນທຶນລ່ວງໜ້າບາງສ່ວນ (ເພີ່ມນອກ SQL ຂອງລູກຄ້າ) — before = ຕາຕະລາງກ່ອນຄິດໃໝ່ (JSON)
+ * ໃຫ້ຍົກເລີກການຊຳລະແລ້ວຄືນຕາຕະລາງເດີມໄດ້. mode 1 ຫຼຸດຈຳນວນງວດ (ເງິນຜ່ອນເທົ່າເດີມ), 2 ຫຼຸດເງິນຜ່ອນຕໍ່ງວດ (ງວດເທົ່າເດີມ)
+ */
+export class LoanReschedule extends Model {
+  declare _uuid: number;
+  declare loan_id: number;
+  declare payment_id: number;
+  declare mode: number;
+  declare prepaid_principal: string;
+  declare term_before: number;
+  declare term_after: number;
+  declare before_json: string;
+  declare status: number;
+  declare created_by: number | null;
+  declare createdAt: Date;
+}
+
+LoanReschedule.init(
+  {
+    _uuid: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
+    loan_id: { type: DataTypes.INTEGER, allowNull: false },
+    payment_id: { type: DataTypes.INTEGER, allowNull: false },
+    mode: { type: DataTypes.TINYINT, allowNull: false, defaultValue: 1 },
+    prepaid_principal: money(),
+    term_before: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 0 },
+    term_after: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 0 },
+    before_json: { type: DataTypes.TEXT("medium"), allowNull: false },
+    status: { type: DataTypes.TINYINT, allowNull: false, defaultValue: 1 },
+    created_by: DataTypes.INTEGER,
+    createdAt: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },
+  },
+  { sequelize, modelName: "LoanReschedule", tableName: "tbl_loan_reschedule", timestamps: false, indexes: [{ fields: ["loan_id"] }, { fields: ["payment_id"] }] }
+);
+
 LoanCustomer.belongsTo(District, { foreignKey: "district_id", as: "district" });
 
 [
   LoanCustomer, LoanProduct, LoanApplication, LoanApproval, LoanGuarantor, LoanCollateral, LoanDocument, LoanPenalty,
-  LoanClassRule, LoanClassification, LoanRestructure, LoanWriteoff, LoanCollection, LoanNotice,
+  LoanClassRule, LoanClassification, LoanRestructure, LoanWriteoff, LoanCollection, LoanNotice, LoanReschedule,
 ].forEach((model) => autoSync(model));

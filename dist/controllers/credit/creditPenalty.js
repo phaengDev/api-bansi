@@ -3,13 +3,16 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.userNames = exports.specialSummary = exports.closedSpecially = exports.agingOf = exports.AGING = exports.penaltyState = exports.PENALTY_WAIVED = exports.PENALTY_PAID = void 0;
+exports.userNames = exports.specialSummary = exports.closedSpecially = exports.agingOf = exports.AGING = exports.penaltyState = exports.PENALTY_WAIVE_REJECTED = exports.PENALTY_WAIVE_PENDING = exports.PENALTY_WAIVED = exports.PENALTY_PAID = void 0;
 const loanPenalty_1 = require("../../utils/loanPenalty");
 const loanSchedule_1 = require("../../utils/loanSchedule");
 const userModel_1 = __importDefault(require("../../models/userModel"));
 /** tbl_loan_penalty.status */
 exports.PENALTY_PAID = 2;
 exports.PENALTY_WAIVED = 3;
+/** ຂໍຍົກເວັ້ນ ລໍຄົນທີສອງອະນຸມັດ (ບໍ່ຫຼຸດຄ່າປັບຄ້າງ) / ປະຕິເສດແລ້ວ */
+exports.PENALTY_WAIVE_PENDING = 4;
+exports.PENALTY_WAIVE_REJECTED = 5;
 const num = (v) => Number(v) || 0;
 /**
  * ຄ່າປັບຂອງສັນຍາ ຮອດ asOf: ແຕ່ລະງວດ ເກີດຂຶ້ນ (accrued) − ຈ່າຍແລ້ວ − ຍົກເວັ້ນ = ຄ້າງ (due).

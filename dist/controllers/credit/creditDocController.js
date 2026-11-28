@@ -54,12 +54,18 @@ const uploadDocuments = async (req, res) => {
             throw new glCore_1.GlError("ກະລຸນາເລືອກໄຟລ໌");
         const docType = DOC_TYPES.includes(String(req.body?.doc_type)) ? String(req.body.doc_type) : "OTHER";
         const title = String(req.body?.title ?? "").trim().slice(0, 200) || null;
-        await loanCredit_1.LoanDocument.bulkCreate(files.map((f) => ({
+        if (docType === "PHOTO" && files.some((f) => !String(f.mimetype ?? "").startsWith("image/")))
+            throw new glCore_1.GlError("ຮູບລູກຄ້າຕ້ອງເປັນໄຟລ໌ຮູບ (jpg, png)");
+        const rows = await loanCredit_1.LoanDocument.bulkCreate(files.map((f) => ({
             owner_type: owner.type, owner_id: owner.id, doc_type: docType, title: title ?? (0, hrHelpers_1.originalNameOf)(f).slice(0, 200),
             file_path: f.filename, file_name: (0, hrHelpers_1.originalNameOf)(f).slice(0, 200), mime: f.mimetype?.slice(0, 100) ?? null, size: f.size,
             expiry_date: (0, bansiHelpers_1.toDateOnly)(req.body?.expiry_date), uploaded_by: Number((0, bansiHelpers_1.actorOf)(req)) || null,
         })));
-        res.status(200).json({ message: "Successfully uploaded documents" });
+        // ຮູບລູກຄ້າ: ຮູບຫຼ້າສຸດ = ຮູບປະຈຳຕົວ (tbl_loan_customer.photo = ເລກເອກະສານ)
+        if (docType === "PHOTO" && owner.type === "customer") {
+            await loanCredit_1.LoanCustomer.update({ photo: String(rows[rows.length - 1]._uuid) }, { where: { _uuid: owner.id } });
+        }
+        res.status(200).json({ message: "Successfully uploaded documents", data: rows.map((r) => r._uuid) });
     }
     catch (error) {
         files.forEach((f) => (0, hrHelpers_1.removeQuietly)(f.path));
@@ -90,6 +96,9 @@ const deleteDocument = async (req, res) => {
         if (!doc)
             throw new glCore_1.GlError("ບໍ່ພົບເອກະສານ");
         (0, hrHelpers_1.removeQuietly)(path_1.default.join(hrHelpers_1.CREDIT_DOC_DIR, path_1.default.basename(doc.file_path)));
+        // ລຶບຮູບປະຈຳຕົວ → ລູກຄ້າບໍ່ມີຮູບ
+        if (doc.owner_type === "customer")
+            await loanCredit_1.LoanCustomer.update({ photo: null }, { where: { _uuid: doc.owner_id, photo: String(doc._uuid) } });
         await doc.destroy();
         res.status(200).json({ message: "Successfully deleted document" });
     }

@@ -64,6 +64,7 @@ type UserInput = Partial<{
   approve_leave: number;
   approve_correction: number;
   approve_advance: number;
+  credit_approve_limit: number | null;
   menu_access: string | null;
 }>;
 
@@ -114,6 +115,13 @@ const parseInput = async (body: any, exceptId?: number): Promise<UserInput | { e
   }
   for (const flag of APPROVALS) {
     if (body[flag] !== undefined) input[flag] = Number(body[flag]) === 1 || body[flag] === true ? 1 : 0;
+  }
+  // ວົງເງິນອະນຸມັດສິນເຊື່ອ (ກີບ): ຫວ່າງ = ບໍ່ຈຳກັດ
+  if (body.credit_approve_limit !== undefined) {
+    const raw = body.credit_approve_limit;
+    const limit = raw === null || raw === "" ? null : Number(String(raw).replace(/,/g, ""));
+    if (limit !== null && !(limit >= 0)) return { error: "ວົງເງິນອະນຸມັດສິນເຊື່ອຕ້ອງເປັນຕົວເລກ" };
+    input.credit_approve_limit = limit;
   }
   if (body.menu_access !== undefined) {
     const access = await parseMenuAccess(body.menu_access);
