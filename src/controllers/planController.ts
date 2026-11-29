@@ -41,10 +41,6 @@ export const getMyPlan = async (req: Request, res: Response) => {
 };
 
 /** GET /platform/me — ບັນຊີນີ້ເປັນເຈົ້າຂອງລະບົບບໍ (ຜ່ານ requirePlatformAdmin = ແມ່ນ) */
-export const platformMe = (_req: Request, res: Response) => {
-  res.status(200).json({ data: { admin: true } });
-};
-
 const presentPackage = (row: Package) => ({
   _uuid: row._uuid,
   code: row.code,

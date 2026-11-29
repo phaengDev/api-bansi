@@ -3,7 +3,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.setCompanyPlan = exports.updatePackage = exports.createPackage = exports.listPackages = exports.platformMe = exports.getMyPlan = void 0;
+exports.setCompanyPlan = exports.updatePackage = exports.createPackage = exports.listPackages = exports.getMyPlan = void 0;
 const company_1 = __importDefault(require("../models/company"));
 const package_1 = __importDefault(require("../models/package"));
 const userModel_1 = __importDefault(require("../models/userModel"));
@@ -43,10 +43,6 @@ const getMyPlan = async (req, res) => {
 };
 exports.getMyPlan = getMyPlan;
 /** GET /platform/me — ບັນຊີນີ້ເປັນເຈົ້າຂອງລະບົບບໍ (ຜ່ານ requirePlatformAdmin = ແມ່ນ) */
-const platformMe = (_req, res) => {
-    res.status(200).json({ data: { admin: true } });
-};
-exports.platformMe = platformMe;
 const presentPackage = (row) => ({
     _uuid: row._uuid,
     code: row.code,

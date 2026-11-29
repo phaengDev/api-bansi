@@ -1,8 +1,9 @@
 import { Router } from "express";
 import { createUpload, createUploadFile } from "../utils/uploadFile";
 import { verifyToken, login, checkSession } from "../middleware/auth";
-import { createCompany, listCompanies, requirePlatformAdmin, setCompanyStatus } from "../controllers/platformController";
-import { createPackage, getMyPlan, listPackages, platformMe, setCompanyPlan, updatePackage } from "../controllers/planController";
+import { createCompany, listCompanies, setCompanyStatus } from "../controllers/platformController";
+import { createPackage, getMyPlan, listPackages, setCompanyPlan, updatePackage } from "../controllers/planController";
+import { createAdmin, listAdmins, platformLogin, platformMe, requirePlatformAdmin, updateAdmin } from "../controllers/platformAuth";
 import { appExpiredGuard, moduleGate } from "../middleware/planAccess";
 import { requirePermission } from "../middleware/permission";
 import { hideSalaryFields, requireSalaryAccess } from "../middleware/salaryAccess";
@@ -162,6 +163,20 @@ const router = Router();
 
 // ================= public — ທຸກ route ທີ່ຢູ່ເທິງ router.use(verifyToken) ບໍ່ຕ້ອງ login
 router.post("/user/login", login);
+
+// ================= ເຈົ້າຂອງລະບົບ (Ensure Line Office) — ບັນຊີແຍກ (tbl_platform_admin), token ຂອງຕົນເອງ; ບໍ່ຜ່ານ verifyToken ຂອງບໍລິສັດ
+router.post("/platform/auth/login", platformLogin);
+router.get("/platform/me", requirePlatformAdmin, platformMe);
+router.get("/platform/admins", requirePlatformAdmin, listAdmins);
+router.post("/platform/admins", requirePlatformAdmin, createAdmin);
+router.put("/platform/admins/:id", requirePlatformAdmin, updateAdmin);
+router.get("/platform/company", requirePlatformAdmin, listCompanies);
+router.post("/platform/company", requirePlatformAdmin, createCompany);
+router.put("/platform/company/:id/status", requirePlatformAdmin, setCompanyStatus);
+router.put("/platform/company/:id/plan", requirePlatformAdmin, setCompanyPlan);
+router.get("/platform/package", requirePlatformAdmin, listPackages);
+router.post("/platform/package", requirePlatformAdmin, createPackage);
+router.put("/platform/package/:id", requirePlatformAdmin, updatePackage);
 // app ພະນັກງານ — ເຂົ້າດ້ວຍເບີໂທ (20XXXXXXXX) + ລະຫັດຜ່ານ; token ໃຊ້ໄດ້ສະເພາະ route ຂໍ້ມູນຂອງຕົນເອງ (/…/me, /attendance/scan, /app/…)
 router.post("/app/login", appLogin);
 // ລືມລະຫັດຜ່ານ — OTP ທາງ SMS ແລ້ວອອກລະຫັດຜ່ານໃໝ່
@@ -180,16 +195,6 @@ router.use(verifyToken);
 // ແພັກເກດຂອງບໍລິສັດ (utils/plans): API ຂອງໂມດູນທີ່ບໍ່ໄດ້ຊື້ = 403, app ພະນັກງານບັນທຶກບໍ່ໄດ້ເມື່ອໝົດອາຍຸ = 402
 // (ຜູ້ໃຊ້ເວັບ: ໝົດອາຍຸ = 402 ຢູ່ requirePermission)
 router.use(moduleGate, appExpiredGuard);
-
-// ຈັດການບໍລິສັດ ແລະ ແພັກເກດ (ເຈົ້າຂອງລະບົບ — PLATFORM_ADMIN_PHONES)
-router.get("/platform/me", requirePlatformAdmin, platformMe);
-router.get("/platform/company", requirePlatformAdmin, listCompanies);
-router.post("/platform/company", requirePlatformAdmin, createCompany);
-router.put("/platform/company/:id/status", requirePlatformAdmin, setCompanyStatus);
-router.put("/platform/company/:id/plan", requirePlatformAdmin, setCompanyPlan);
-router.get("/platform/package", requirePlatformAdmin, listPackages);
-router.post("/platform/package", requirePlatformAdmin, createPackage);
-router.put("/platform/package/:id", requirePlatformAdmin, updatePackage);
 
 // ແພັກເກດຂອງບໍລິສັດຕົນເອງ (ໂມດູນ, ວັນໝົດອາຍຸ, ຈຳນວນທີ່ໃຊ້) — ໜ້າເວັບໃຊ້ຊ່ອນເມນູ ແລະ ແຈ້ງເຕືອນ
 router.get("/company/plan", getMyPlan);

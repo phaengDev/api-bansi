@@ -105,6 +105,8 @@ export const checkSession = async (req: Request, res: Response) => {
 
 /** typ ຂອງ token ທີ່ app ພະນັກງານໄດ້ຈາກ POST /app/login (sub = employee _uuid) */
 export const EMPLOYEE_TOKEN = "employee";
+/** typ ຂອງ token ເຈົ້າຂອງລະບົບ (POST /platform/auth/login, sub = tbl_platform_admin._uuid) — ເຂົ້າໄດ້ສະເພາະ /platform/… */
+export const PLATFORM_TOKEN = "platform";
 
 /**
  * route ທີ່ token ຂອງ app ພະນັກງານເຂົ້າໄດ້ — ຂໍ້ມູນຂອງຕົນເອງ (/…/me, /…/me/…), ສະແກນເຂົ້າ-ອອກວຽກ ແລະ /app/…;
@@ -181,6 +183,11 @@ export const verifyToken = async (req: Request, res: Response, next: NextFunctio
   }
   try {
     const decoded = jwt.verify(token, adminJwtConfig.secret, { issuer: adminJwtConfig.issuer, }) as JwtPayload;
+    // token ເຈົ້າຂອງລະບົບ ບໍ່ແມ່ນບັນຊີຂອງບໍລິສັດ — ຫ້າມເຂົ້າຂໍ້ມູນບໍລິສັດ (ບໍ່ໃຫ້ companyOfToken ເດົາບໍລິສັດຈາກ sub)
+    if (decoded.typ === PLATFORM_TOKEN) {
+      res.status(403).json({ message: "ບັນຊີເຈົ້າຂອງລະບົບ ໃຊ້ໄດ້ສະເພາະ Ensure Line Office" });
+      return;
+    }
     if (decoded.typ === EMPLOYEE_TOKEN && !SELF_SERVICE.test(req.path)) {
       res.status(403).json({ message: "ບັນຊີ app ພະນັກງານ ໃຊ້ໄດ້ສະເພາະຂໍ້ມູນຂອງຕົນເອງ" });
       return;

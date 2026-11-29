@@ -3,7 +3,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.setCompanyStatus = exports.createCompany = exports.listCompanies = exports.requirePlatformAdmin = void 0;
+exports.setCompanyStatus = exports.createCompany = exports.listCompanies = void 0;
 const bcryptjs_1 = __importDefault(require("bcryptjs"));
 const sequelize_1 = require("sequelize");
 const database_1 = __importDefault(require("../config/database"));
@@ -17,21 +17,10 @@ const auth_1 = require("../middleware/auth");
 const package_1 = __importDefault(require("../models/package"));
 const plans_1 = require("../utils/plans");
 /**
- * ຈັດການບໍລິສັດ (ເຈົ້າຂອງລະບົບ — ຂາຍໃຫ້ຫຼາຍບໍລິສັດໃຊ້ api ດຽວ): ລາຍຊື່, ສ້າງບໍລິສັດ + ຜູ້ດູແລຄົນທຳອິດ, ລະງັບ/ເປີດ.
- * ເຂົ້າໄດ້ສະເພາະບັນຊີທີ່ເບີໂທຢູ່ໃນ PLATFORM_ADMIN_PHONES (.env, ຂັ້ນດ້ວຍຈຸດ) — ບໍ່ຕັ້ງ = ບໍ່ມີໃຜເຂົ້າໄດ້.
- * ຕິດຕັ້ງໃຫ້ບໍລິສັດດຽວໃນໂດເມນຂອງເຂົາ (ຂາຍຍົກ) ບໍ່ຕ້ອງຕັ້ງ — ລະບົບໃຊ້ບໍລິສັດດຽວນັ້ນເອງ
+ * ຈັດການບໍລິສັດ (ເຈົ້າຂອງລະບົບ — ຂາຍໃຫ້ຫຼາຍບໍລິສັດໃຊ້ api ດຽວ): ລາຍຊື່, ສ້າງບໍລິສັດ + ຜູ້ດູແລຄົນທຳອິດ, ເປີດ / ປິດ.
+ * ເຂົ້າໄດ້ສະເພາະບັນຊີເຈົ້າຂອງລະບົບ (tbl_platform_admin, requirePlatformAdmin ໃນ platformAuth) — ບັນຊີຂອງບໍລິສັດເຂົ້າບໍ່ໄດ້
  */
 const PHONE = /^\d{6,20}$/;
-const platformPhones = () => (process.env.PLATFORM_ADMIN_PHONES ?? "").split(",").map((p) => p.replace(/[\s-]/g, "")).filter(Boolean);
-const requirePlatformAdmin = (req, res, next) => {
-    const phone = String(req.user?.phones ?? "").replace(/[\s-]/g, "");
-    if (req.user?.typ || !phone || !platformPhones().includes(phone)) {
-        res.status(403).json({ message: "ສະເພາະເຈົ້າຂອງລະບົບ" });
-        return;
-    }
-    next();
-};
-exports.requirePlatformAdmin = requirePlatformAdmin;
 /** GET /platform/company — ທຸກບໍລິສັດ + ຈຳນວນຜູ້ໃຊ້ / ພະນັກງານ */
 const listCompanies = async (_req, res) => {
     try {
@@ -137,13 +126,11 @@ const createCompany = async (req, res) => {
     }
 };
 exports.createCompany = createCompany;
-/** PUT /platform/company/:id/status { status: 0|1 } — ລະງັບ = ທຸກບັນຊີຂອງບໍລິສັດນັ້ນໃຊ້ບໍ່ໄດ້ທັນທີ (ບໍລິສັດຂອງຕົນເອງລະງັບບໍ່ໄດ້) */
+/** PUT /platform/company/:id/status { status: 0|1 } — ປິດ = ທຸກບັນຊີຂອງບໍລິສັດນັ້ນໃຊ້ບໍ່ໄດ້ທັນທີ */
 const setCompanyStatus = async (req, res) => {
     try {
         const id = Number(req.params.id);
         const status = Number(req.body?.status) === 1 ? 1 : 0;
-        if (id === req.companyId && status === 0)
-            return void res.status(400).json({ message: "ລະງັບບໍລິສັດຂອງຕົນເອງບໍ່ໄດ້" });
         const row = await (0, tenant_1.runAsSystem)(() => company_1.default.findByPk(id));
         if (!row)
             return void res.status(404).json({ message: "ບໍ່ພົບບໍລິສັດ" });

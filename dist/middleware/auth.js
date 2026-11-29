@@ -3,7 +3,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.verifyToken = exports.companyOfAccount = exports.forgetCompanyCache = exports.EMPLOYEE_TOKEN = exports.checkSession = exports.login = void 0;
+exports.verifyToken = exports.companyOfAccount = exports.forgetCompanyCache = exports.PLATFORM_TOKEN = exports.EMPLOYEE_TOKEN = exports.checkSession = exports.login = void 0;
 const userModel_1 = __importDefault(require("../models/userModel"));
 const bcryptjs_1 = __importDefault(require("bcryptjs"));
 const jsonwebtoken_1 = __importDefault(require("jsonwebtoken"));
@@ -95,6 +95,8 @@ const checkSession = async (req, res) => {
 exports.checkSession = checkSession;
 /** typ ຂອງ token ທີ່ app ພະນັກງານໄດ້ຈາກ POST /app/login (sub = employee _uuid) */
 exports.EMPLOYEE_TOKEN = "employee";
+/** typ ຂອງ token ເຈົ້າຂອງລະບົບ (POST /platform/auth/login, sub = tbl_platform_admin._uuid) — ເຂົ້າໄດ້ສະເພາະ /platform/… */
+exports.PLATFORM_TOKEN = "platform";
 /**
  * route ທີ່ token ຂອງ app ພະນັກງານເຂົ້າໄດ້ — ຂໍ້ມູນຂອງຕົນເອງ (/…/me, /…/me/…), ສະແກນເຂົ້າ-ອອກວຽກ ແລະ /app/…;
  * ນອກນັ້ນ (ຂໍ້ມູນພະນັກງານທຸກຄົນ, ບັນຊີ, ເງິນເດືອນ…) ສະເພາະຜູ້ໃຊ້ລະບົບ
@@ -168,6 +170,11 @@ const verifyToken = async (req, res, next) => {
     }
     try {
         const decoded = jsonwebtoken_1.default.verify(token, jwtConfig_1.adminJwtConfig.secret, { issuer: jwtConfig_1.adminJwtConfig.issuer, });
+        // token ເຈົ້າຂອງລະບົບ ບໍ່ແມ່ນບັນຊີຂອງບໍລິສັດ — ຫ້າມເຂົ້າຂໍ້ມູນບໍລິສັດ (ບໍ່ໃຫ້ companyOfToken ເດົາບໍລິສັດຈາກ sub)
+        if (decoded.typ === exports.PLATFORM_TOKEN) {
+            res.status(403).json({ message: "ບັນຊີເຈົ້າຂອງລະບົບ ໃຊ້ໄດ້ສະເພາະ Ensure Line Office" });
+            return;
+        }
         if (decoded.typ === exports.EMPLOYEE_TOKEN && !SELF_SERVICE.test(req.path)) {
             res.status(403).json({ message: "ບັນຊີ app ພະນັກງານ ໃຊ້ໄດ້ສະເພາະຂໍ້ມູນຂອງຕົນເອງ" });
             return;

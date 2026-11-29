@@ -1,4 +1,4 @@
-import { Request, Response, NextFunction } from "express";
+import { Request, Response } from "express";
 import bcrypt from "bcryptjs";
 import { QueryTypes } from "sequelize";
 import sequelize from "../config/database";
@@ -13,24 +13,11 @@ import Package from "../models/package";
 import { daysLeft, forgetPlanCache, isExpired, readModules, trialPlanValues } from "../utils/plans";
 
 /**
- * ຈັດການບໍລິສັດ (ເຈົ້າຂອງລະບົບ — ຂາຍໃຫ້ຫຼາຍບໍລິສັດໃຊ້ api ດຽວ): ລາຍຊື່, ສ້າງບໍລິສັດ + ຜູ້ດູແລຄົນທຳອິດ, ລະງັບ/ເປີດ.
- * ເຂົ້າໄດ້ສະເພາະບັນຊີທີ່ເບີໂທຢູ່ໃນ PLATFORM_ADMIN_PHONES (.env, ຂັ້ນດ້ວຍຈຸດ) — ບໍ່ຕັ້ງ = ບໍ່ມີໃຜເຂົ້າໄດ້.
- * ຕິດຕັ້ງໃຫ້ບໍລິສັດດຽວໃນໂດເມນຂອງເຂົາ (ຂາຍຍົກ) ບໍ່ຕ້ອງຕັ້ງ — ລະບົບໃຊ້ບໍລິສັດດຽວນັ້ນເອງ
+ * ຈັດການບໍລິສັດ (ເຈົ້າຂອງລະບົບ — ຂາຍໃຫ້ຫຼາຍບໍລິສັດໃຊ້ api ດຽວ): ລາຍຊື່, ສ້າງບໍລິສັດ + ຜູ້ດູແລຄົນທຳອິດ, ເປີດ / ປິດ.
+ * ເຂົ້າໄດ້ສະເພາະບັນຊີເຈົ້າຂອງລະບົບ (tbl_platform_admin, requirePlatformAdmin ໃນ platformAuth) — ບັນຊີຂອງບໍລິສັດເຂົ້າບໍ່ໄດ້
  */
 
 const PHONE = /^\d{6,20}$/;
-
-const platformPhones = () =>
-  (process.env.PLATFORM_ADMIN_PHONES ?? "").split(",").map((p) => p.replace(/[\s-]/g, "")).filter(Boolean);
-
-export const requirePlatformAdmin = (req: Request, res: Response, next: NextFunction) => {
-  const phone = String(req.user?.phones ?? "").replace(/[\s-]/g, "");
-  if (req.user?.typ || !phone || !platformPhones().includes(phone)) {
-    res.status(403).json({ message: "ສະເພາະເຈົ້າຂອງລະບົບ" });
-    return;
-  }
-  next();
-};
 
 /** GET /platform/company — ທຸກບໍລິສັດ + ຈຳນວນຜູ້ໃຊ້ / ພະນັກງານ */
 export const listCompanies = async (_req: Request, res: Response) => {
@@ -136,12 +123,11 @@ export const createCompany = async (req: Request, res: Response) => {
   }
 };
 
-/** PUT /platform/company/:id/status { status: 0|1 } — ລະງັບ = ທຸກບັນຊີຂອງບໍລິສັດນັ້ນໃຊ້ບໍ່ໄດ້ທັນທີ (ບໍລິສັດຂອງຕົນເອງລະງັບບໍ່ໄດ້) */
+/** PUT /platform/company/:id/status { status: 0|1 } — ປິດ = ທຸກບັນຊີຂອງບໍລິສັດນັ້ນໃຊ້ບໍ່ໄດ້ທັນທີ */
 export const setCompanyStatus = async (req: Request, res: Response) => {
   try {
     const id = Number(req.params.id);
     const status = Number(req.body?.status) === 1 ? 1 : 0;
-    if (id === req.companyId && status === 0) return void res.status(400).json({ message: "ລະງັບບໍລິສັດຂອງຕົນເອງບໍ່ໄດ້" });
     const row = await runAsSystem(() => Company.findByPk(id));
     if (!row) return void res.status(404).json({ message: "ບໍ່ພົບບໍລິສັດ" });
     await row.update({ status, updatedAt: new Date() } as any);
