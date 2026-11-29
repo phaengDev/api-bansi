@@ -284,6 +284,7 @@ router.delete("/credit/application/:id", (0, permission_1.requirePermission)("de
 router.get("/credit/contract", creditController_1.getContracts);
 router.get("/credit/contract/:id", creditController_1.getContract);
 router.post("/credit/contract/:id/undo-disburse", (0, permission_1.requirePermission)("deletes"), auditRoutes_1.AUDIT.creditUndoDisburse, creditController_1.undoDisbursement);
+router.put("/credit/contract/:id/repayment", (0, permission_1.requirePermission)("updates"), auditRoutes_1.AUDIT.creditRepayment, creditController_1.updateRepayment);
 // ຮັບຊຳລະ (ຄ່າປັບ → ດອກເບ້ຍ → ຕົ້ນທຶນ), ຍົກເວັ້ນຄ່າປັບ, ຕິດຕາມໜີ້, ພາບລວມ
 router.post("/credit/contract/:id/quote", collectionController_1.quoteContract);
 router.post("/credit/contract/:id/collect", (0, permission_1.requirePermission)("creates"), auditRoutes_1.AUDIT.creditCollect, collectionController_1.collectContract);

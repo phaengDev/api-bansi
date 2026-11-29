@@ -36,12 +36,14 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.getContract = exports.getContracts = exports.undoDisbursement = exports.disburseApplication = exports.previewApplication = exports.deleteApplication = exports.routeApplication = exports.cancelApplication = exports.decideApplication = exports.updateApplication = exports.createApplication = exports.getApplication = exports.getApplications = exports.deleteCollateral = exports.updateCollateral = exports.createCollateral = exports.deleteCustomer = exports.updateCustomer = exports.createCustomer = exports.getCustomer = exports.getCustomers = exports.contractsWithSummary = exports.saveClassRules = exports.updateProduct = exports.createProduct = exports.getProducts = exports.APP = exports.userNames = void 0;
+exports.getContract = exports.getContracts = exports.updateRepayment = exports.undoDisbursement = exports.disburseApplication = exports.previewApplication = exports.deleteApplication = exports.routeApplication = exports.cancelApplication = exports.decideApplication = exports.updateApplication = exports.createApplication = exports.getApplication = exports.getApplications = exports.deleteCollateral = exports.updateCollateral = exports.createCollateral = exports.deleteCustomer = exports.updateCustomer = exports.createCustomer = exports.getCustomer = exports.getCustomers = exports.contractsWithSummary = exports.saveClassRules = exports.updateProduct = exports.createProduct = exports.getProducts = exports.APP = exports.userNames = void 0;
 const sequelize_1 = require("sequelize");
 const moment_1 = __importDefault(require("moment"));
 const database_1 = __importDefault(require("../../config/database"));
 const loan_1 = __importStar(require("../../models/loan"));
 const loanCredit_1 = require("../../models/loanCredit");
+const bankModel_1 = __importDefault(require("../../models/bankModel"));
+const loanTimeline_1 = require("../../utils/loanTimeline");
 const userModel_1 = __importDefault(require("../../models/userModel"));
 const mainMenuModel_1 = __importDefault(require("../../models/mainMenuModel"));
 const menuController_1 = require("../menuController");
@@ -72,6 +74,27 @@ const num = (value) => (0, glCore_1.round2)(Number(value) || 0);
 const text = (value, max) => String(value ?? "").trim().slice(0, max) || null;
 const intOrNull = (value) => (value === null || value === undefined || value === "" ? null : Math.round(Number(value)) || 0);
 /** ໄລຍະຈ່າຍທີ່ໃຊ້ໄດ້: ເປັນເດືອນ (1, 3, 6, 12) ຫຼື ເປັນມື້ (1 ທຸກມື້, 7 ອາທິດ, 14 ສອງອາທິດ) */
+/** ລູກຄ້າຊຳລະແນວໃດ (tbl_loan.repay_mode): 1 ໂອນ / ຈ່າຍເອງ, 2 ທະນາຄານຕັດບັນຊີອັດຕະໂນມັດຕາມວັນນັດຈ່າຍ */
+const REPAY_SELF = 1;
+const REPAY_AUTO_DEBIT = 2;
+/**
+ * ວິທີຊຳລະ ແລະ ບັນຊີທະນາຄານຂອງລູກຄ້າ (ປ່ອຍກູ້ / ແກ້ໄຂສັນຍາ). ບໍ່ເລືອກທະນາຄານ = ບໍ່ມີບັນຊີ;
+ * ຕັດບັນຊີອັດຕະໂນມັດ ຕ້ອງມີທະນາຄານ + ເລກບັນຊີ (ສົ່ງໃຫ້ທະນາຄານຕັດ)
+ */
+const parseRepayment = async (body, t) => {
+    const mode = Number(body?.repay_mode) === REPAY_AUTO_DEBIT ? REPAY_AUTO_DEBIT : REPAY_SELF;
+    const bankId = Number(body?.repay_bank_id) || null;
+    const accountNo = bankId ? text(body?.repay_account_no, 50) : null;
+    if (bankId && !(await bankModel_1.default.findByPk(bankId, { attributes: ["_uuid"], transaction: t })))
+        throw new glCore_1.GlError("ບໍ່ພົບທະນາຄານ");
+    if (bankId && !accountNo)
+        throw new glCore_1.GlError("ກະລຸນາໃສ່ເລກບັນຊີຂອງລູກຄ້າ");
+    if (accountNo && !/^\d[\d\s-]{3,48}\d$/.test(accountNo))
+        throw new glCore_1.GlError("ເລກບັນຊີບໍ່ຖືກຕ້ອງ — ໃຊ້ຕົວເລກ, ຍະຫວ່າງ ຫຼື ຂີດ");
+    if (mode === REPAY_AUTO_DEBIT && !bankId)
+        throw new glCore_1.GlError("ທະນາຄານຕັດບັນຊີອັດຕະໂນມັດ ຕ້ອງມີທະນາຄານ ແລະ ເລກບັນຊີຂອງລູກຄ້າ");
+    return { repay_mode: mode, repay_bank_id: bankId, repay_account_no: accountNo, repay_account_name: bankId ? text(body?.repay_account_name, 150) : null };
+};
 const FREQ_MONTHS = [1, 3, 6, 12];
 const FREQ_DAYS = [1, 7, 14];
 /** ຍອດຜ່ອນຕໍ່ເດືອນຂອງຍອດຕໍ່ງວດ — ໃຊ້ຄິດອັດຕາສ່ວນໜີ້ຕໍ່ລາຍຮັບ */
@@ -1065,7 +1088,7 @@ const disburseApplication = async (req, res) => {
             loan_account_id: loanAccount, interest_account_id: product.interest_account_id, purpose: app.purpose, note: app.note,
             status: ACTIVE, created_by: actorId,
             upfront_fee: feeOf(product, amount, decimals), penalty_rate: Number(product.penalty_rate), penalty_base: product.penalty_base,
-            grace_days: product.grace_days,
+            grace_days: product.grace_days, ...(await parseRepayment(req.body, t)),
         }, { transaction: t });
         await (0, loanController_1.writeInstallments)(loan, t);
         await (0, loanController_1.applyStart)(loan, t, actorId);
@@ -1108,6 +1131,37 @@ const undoDisbursement = async (req, res) => {
     }
 };
 exports.undoDisbursement = undoDisbursement;
+/** PUT /credit/contract/:id/repayment — ປ່ຽນວິທີຊຳລະ / ບັນຊີທະນາຄານຂອງລູກຄ້າ (ບໍ່ກະທົບບັນຊີ); ສັນຍາທີ່ປິດແລ້ວປ່ຽນບໍ່ໄດ້ */
+const updateRepayment = async (req, res) => {
+    try {
+        const loan = await loan_1.default.findByPk(Number(req.params.id));
+        if (!loan || !loan.customer_id)
+            throw new glCore_1.GlError("ບໍ່ພົບສັນຍາສິນເຊື່ອ");
+        if (loan.closed_date)
+            throw new glCore_1.GlError("ສັນຍານີ້ປິດແລ້ວ — ປ່ຽນວິທີຊຳລະບໍ່ໄດ້");
+        await loan.update({ ...(await parseRepayment(req.body)), updatedAt: new Date() });
+        res.status(200).json({ message: "Successfully updated" });
+    }
+    catch (error) {
+        (0, loanController_1.fail)(res, error, "Error updating repayment account");
+    }
+};
+exports.updateRepayment = updateRepayment;
+/** ຄວາມຄືບໜ້າຂອງສັນຍາອື່ນ (ສັນຍາໃໝ່ທີ່ຍົກຍອດໄປ) — ຈ່າຍໄປຈັກງວດ, ຄ້າງເທົ່າໃດ, ປິດແລ້ວບໍ */
+const progressOf = async (loanId) => {
+    const other = await loan_1.default.findByPk(loanId);
+    if (!other)
+        return null;
+    const [stored, pays] = await Promise.all([(0, loanController_1.installmentsOf)(other._uuid), loan_1.LoanPayment.findAll({ where: { loan_id: other._uuid, status: ACTIVE } })]);
+    const { summary } = (0, loanController_1.summarize)(other, stored, (0, loanController_1.paymentsOf)(pays));
+    return {
+        _uuid: other._uuid, loan_code: other.loan_code, start_date: other.start_date, maturity: stored[stored.length - 1]?.due_date ?? null,
+        principal: num(other.principal), annual_rate: Number(other.annual_rate), outstanding: summary.outstanding, closed: summary.closed || !!other.closed_date,
+        close_reason: other.close_reason ? Number(other.close_reason) : null, closed_date: other.closed_date,
+        installments: summary.installments, paid_installments: summary.paid_installments, overdue_count: summary.overdue_count,
+        total_interest: summary.total_interest, paid_interest: summary.paid_interest,
+    };
+};
 /** GET /credit/contract — ສັນຍາສິນເຊື່ອທັງໝົດ ພ້ອມສະຫຼຸບ */
 const getContracts = async (_req, res) => {
     try {
@@ -1149,7 +1203,24 @@ const getContract = async (req, res) => {
             loanCredit_1.LoanCollection.findAll({ where: { loan_id: loan._uuid }, order: [["contact_date", "DESC"], ["_uuid", "DESC"]] }),
             loanCredit_1.LoanNotice.findAll({ where: { loan_id: loan._uuid }, order: [["sent_at", "DESC"], ["_uuid", "DESC"]] }),
         ]);
-        const penalty = (0, creditPenalty_1.penaltyState)(loan, stored, active, ledger, (0, journalHelpers_1.todayLao)(), (0, loanSchedule_1.decimalsOf)(currencies.get(Number(loan.currency_id))?.name));
+        const decimals = (0, loanSchedule_1.decimalsOf)(currencies.get(Number(loan.currency_id))?.name);
+        const penalty = (0, creditPenalty_1.penaltyState)(loan, stored, active, ledger, (0, journalHelpers_1.todayLao)(), decimals);
+        // ປະຫວັດການຈ່າຍແຕ່ລະງວດ + ການຄິດຕາຕະລາງໃໝ່ (ຈ່າຍຕົ້ນທຶນລ່ວງໜ້າ) + ສັນຍາໃໝ່ທີ່ຍົກຍອດໄປ
+        const closure = await (0, riskController_1.closureOf)(loan);
+        const [reschedules, bank, nextContract] = await Promise.all([
+            loanCredit_1.LoanReschedule.findAll({ where: { loan_id: loan._uuid, status: ACTIVE }, order: [["_uuid", "ASC"]] }),
+            loan.repay_bank_id ? bankModel_1.default.findByPk(loan.repay_bank_id, { attributes: ["_uuid", "abbr", "name_la", "name_en"] }) : null,
+            closure.restructured_into?.other_id ? progressOf(Number(closure.restructured_into.other_id)) : null,
+        ]);
+        const payDate = new Map(active.map((p) => [p._uuid, String(p.pay_date)]));
+        const interestOf = (json) => (0, glCore_1.round2)(JSON.parse(json).reduce((n, r) => n + num(r.interest), 0));
+        const lastDueOf = (json) => JSON.parse(json).map((r) => String(r.due_date)).sort().pop() ?? null;
+        const currentInterest = (0, glCore_1.round2)(stored.reduce((n, r) => n + r.interest, 0));
+        const reschedulesOut = reschedules.map((r, i) => ({
+            payment_id: r.payment_id, date: payDate.get(Number(r.payment_id)) ?? null, mode: Number(r.mode), prepaid_principal: num(r.prepaid_principal),
+            term_before: r.term_before, term_after: r.term_after,
+            interest_before: interestOf(r.before_json), interest_after: i + 1 < reschedules.length ? interestOf(reschedules[i + 1].before_json) : currentInterest,
+        }));
         const names = await (0, creditPenalty_1.userNames)([...ledger.map((x) => x.waived_by), ...ledger.map((x) => x.requested_by), ...logs.map((x) => x.created_by)]);
         // ຍອດຄົງເຫຼືອຫຼັງແຕ່ລະການຊຳລະ (ໃບຮັບເງິນ) — ຕາມລຳດັບວັນທີ
         let balance = num(loan.principal) - stored.filter((r) => r.settled).reduce((n, r) => n + r.principal, 0);
@@ -1163,7 +1234,19 @@ const getContract = async (req, res) => {
                 ...(0, loanController_1.presentLoan)(loan, currencies), ...summary,
                 treasury, upfront_fee: num(loan.upfront_fee), penalty_rate: Number(loan.penalty_rate),
                 penalty: special ? { ...penalty, due: 0, days_overdue: 0 } : { ...penalty, days_overdue: summary.closed ? 0 : penalty.days_overdue },
-                closure: await (0, riskController_1.closureOf)(loan), closed_balance: special ? base.summary.outstanding : 0,
+                closure, closed_balance: special ? base.summary.outstanding : 0,
+                repay_bank: bank && { _uuid: bank._uuid, abbr: bank.abbr, name_la: bank.name_la, name_en: bank.name_en },
+                timeline: {
+                    rows: (0, loanTimeline_1.timelineOf)(String(loan.start_date), stored, active.map((p) => ({
+                        _uuid: p._uuid, number: p.number, pay_date: String(p.pay_date), principal: num(p.principal), interest: num(p.interest), payment_type: Number(p.payment_type) || 1,
+                    })), (0, journalHelpers_1.todayLao)(), special, decimals),
+                    reschedules: reschedulesOut,
+                    /** ດອກເບ້ຍ ແລະ ວັນສິ້ນສຸດ ຕາມຕາຕະລາງທຳອິດ (ກ່ອນຈ່າຍຕົ້ນທຶນລ່ວງໜ້າ) */
+                    original_interest: reschedules.length ? interestOf(reschedules[0].before_json) : currentInterest,
+                    original_maturity: reschedules.length ? lastDueOf(reschedules[0].before_json) : stored[stored.length - 1]?.due_date ?? null,
+                    maturity: stored[stored.length - 1]?.due_date ?? null,
+                    next_contract: nextContract,
+                },
                 // ຄຳຂໍຍົກເວັ້ນທີ່ລໍຄົນທີສອງອະນຸມັດ (ລວມທຸກງວດ)
                 waive_pending: (() => {
                     const rows = ledger.filter((x) => Number(x.status) === creditPenalty_1.PENALTY_WAIVE_PENDING);

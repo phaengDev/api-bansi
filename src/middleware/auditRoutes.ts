@@ -81,6 +81,7 @@ export const AUDIT = {
   creditAppDelete: audit({ ...application, action: "delete", fields: ["requested_amount", "requested_term", "status"] }),
   creditDisburse: audit({ ...application, action: "disburse", fields: ["status", "loan_id"] }),
   creditUndoDisburse: audit({ ...contract, action: "reverse", fields: ["principal", "start_date"] }),
+  creditRepayment: audit({ ...contract, action: "update", fields: ["repay_mode", "repay_bank_id", "repay_account_no", "repay_account_name"] }),
   creditCollect: audit({ ...contract, action: "collect" }),
   creditWaive: audit({ ...contract, action: "waive" }),
   creditWaiveDecide: audit({ ...contract, action: "decide" }),

@@ -15,7 +15,7 @@ import {
 import {
   cancelApplication, routeApplication, createApplication, createCollateral, createCustomer, createProduct, decideApplication, deleteApplication, deleteCollateral,
   deleteCustomer, disburseApplication, getApplication, getApplications, getContract, getContracts, getCustomer, getCustomers, getProducts,
-  previewApplication, saveClassRules, undoDisbursement, updateApplication, updateCollateral, updateCustomer, updateProduct,
+  previewApplication, saveClassRules, undoDisbursement, updateApplication, updateCollateral, updateCustomer, updateProduct, updateRepayment,
 } from "../controllers/credit/creditController";
 import { getRouteOptions } from "../controllers/credit/creditRouting";
 import {
@@ -366,6 +366,7 @@ router.delete("/credit/application/:id", requirePermission("deletes"), AUDIT.cre
 router.get("/credit/contract", getContracts);
 router.get("/credit/contract/:id", getContract);
 router.post("/credit/contract/:id/undo-disburse", requirePermission("deletes"), AUDIT.creditUndoDisburse, undoDisbursement);
+router.put("/credit/contract/:id/repayment", requirePermission("updates"), AUDIT.creditRepayment, updateRepayment);
 // ຮັບຊຳລະ (ຄ່າປັບ → ດອກເບ້ຍ → ຕົ້ນທຶນ), ຍົກເວັ້ນຄ່າປັບ, ຕິດຕາມໜີ້, ພາບລວມ
 router.post("/credit/contract/:id/quote", quoteContract);
 router.post("/credit/contract/:id/collect", requirePermission("creates"), AUDIT.creditCollect, collectContract);
