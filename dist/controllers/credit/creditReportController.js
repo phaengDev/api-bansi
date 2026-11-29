@@ -50,6 +50,8 @@ const bansiHelpers_1 = require("../bansi/bansiHelpers");
 const journalHelpers_1 = require("../bansi/journalHelpers");
 const loanController_1 = require("../bansi/loanController");
 const creditPenalty_1 = require("./creditPenalty");
+const bankModel_1 = __importDefault(require("../../models/bankModel"));
+const loanSchedule_1 = require("../../utils/loanSchedule");
 const riskController_1 = require("./riskController");
 const creditPenalty_2 = require("./creditPenalty");
 /**
@@ -63,6 +65,7 @@ const creditPenalty_2 = require("./creditPenalty");
  *  restructures ?from&to    ການປັບໂຄງສ້າງໜີ້
  *  income ?from&to          ລາຍຮັບ ແລະ ກຳໄລຂອງສິນເຊື່ອ ລາຍເດືອນ (ດອກ + ຄ່າທຳນຽມ + ຄ່າປັບ + ເກັບຄືນ − ເງິນແຮ / ໜີ້ສູນ)
  *  due ?from&to             ກຳນົດເກັບເງິນ: ງວດທີ່ຄົບກຳນົດໃນຊ່ວງ (ຍອດທີ່ຍັງບໍ່ໄດ້ຮັບ)
+ *  autodebit ?from&to       ລາຍການຕັດບັນຊີອັດຕະໂນມັດ (ສົ່ງໃຫ້ທະນາຄານ): ສັນຍາທີ່ repay_mode 2 — ງວດທີ່ຄົບກຳນົດໃນຊ່ວງ + ຍອດຄ້າງກ່ອນຊ່ວງ + ຄ່າປັບ
  *  applications ?from&to    ຄຳຮ້ອງ ແລະ ການອະນຸມັດ (ຂັ້ນ, ຜູ້ອະນຸມັດ, ຈັກມື້ຈຶ່ງຕັດສິນ)
  *  followups ?from&to       ບັນທຶກການຕິດຕາມ ແລະ ແຈ້ງເຕືອນ
  *  classes ?from&to (YYYY-MM)  ປະຫວັດຈັດຊັ້ນໜີ້ ແລະ ເງິນແຮ ລາຍເດືອນ
@@ -395,6 +398,53 @@ const getCreditReport = async (req, res) => {
                 }
             }
             res.status(200).json({ from, to, data: rows.sort((a, b) => a.date.localeCompare(b.date) || a.loan_code.localeCompare(b.loan_code)) });
+            return;
+        }
+        // ລາຍການຕັດບັນຊີອັດຕະໂນມັດ: ໜຶ່ງແຖວຕໍ່ງວດທີ່ຄົບກຳນົດໃນຊ່ວງ (ຍອດທີ່ຍັງບໍ່ໄດ້ຮັບ). ຍອດຄ້າງຂອງງວດກ່ອນຊ່ວງ ແລະ ຄ່າປັບ (ຮອດມື້ນີ້)
+        // ໃສ່ແຖວທຳອິດຂອງສັນຍາ — ສັນຍາທີ່ມີແຕ່ຍອດຄ້າງ (ບໍ່ມີງວດໃນຊ່ວງ) ກໍ່ຂຶ້ນ ເປັນແຖວວັນທີ from ບໍ່ມີເລກງວດ
+        if (type === "autodebit") {
+            const today = (0, journalHelpers_1.todayLao)();
+            const from = (0, bansiHelpers_1.toDateOnly)(req.query.from) ?? today;
+            const to = (0, bansiHelpers_1.toDateOnly)(req.query.to) ?? (0, moment_1.default)(today).add(30, "days").format("YYYY-MM-DD");
+            if (from > to)
+                throw new glCore_1.GlError("ວັນທີເລີ່ມຕ້ອງບໍ່ຫຼັງວັນທີສິ້ນສຸດ");
+            const loans = (await loan_1.default.findAll({ where: { customer_id: { [sequelize_1.Op.ne]: null }, status: ACTIVE, repay_mode: 2, closed_date: null } })).filter((l) => !(0, creditPenalty_1.closedSpecially)(l));
+            const ids = loans.map((l) => l._uuid);
+            const [payments, ledger, banks, currencies, look] = await Promise.all([
+                ids.length ? loan_1.LoanPayment.findAll({ where: { loan_id: ids, status: ACTIVE } }) : [],
+                ids.length ? loanCredit_1.LoanPenalty.findAll({ where: { loan_id: ids } }) : [],
+                bankModel_1.default.findAll({ where: { _uuid: [...new Set(loans.map((l) => Number(l.repay_bank_id)).filter(Boolean))] }, attributes: ["_uuid", "abbr", "name_la"], raw: true }),
+                (0, loanController_1.currencyMap)(),
+                lookups(loans.map((l) => l.customer_id), loans.map((l) => l.product_id), []),
+            ]);
+            const rows = [];
+            for (const loan of loans) {
+                const stored = await (0, loanController_1.installmentsOf)(loan._uuid);
+                const active = payments.filter((p) => p.loan_id === loan._uuid);
+                const { rows: schedule, summary } = (0, loanController_1.summarize)(loan, stored, (0, loanController_1.paymentsOf)(active));
+                if (summary.closed)
+                    continue;
+                const cur = currencies.get(Number(loan.currency_id));
+                const open = schedule.filter((x) => x.due_principal > 0.004 || x.due_interest > 0.004);
+                const inRange = open.filter((x) => x.due_date >= from && x.due_date <= to);
+                const arrears = (0, glCore_1.round2)(open.filter((x) => x.due_date < from).reduce((n, x) => n + x.due_principal + x.due_interest, 0));
+                const penalty = (0, creditPenalty_1.penaltyState)(loan, stored, active, ledger.filter((x) => x.loan_id === loan._uuid), today, (0, loanSchedule_1.decimalsOf)(cur?.name)).due;
+                if (!inRange.length && arrears <= 0.004)
+                    continue;
+                const c = look.customer(loan.customer_id);
+                const bank = banks.find((b) => b._uuid === Number(loan.repay_bank_id));
+                const base = {
+                    loan_id: loan._uuid, loan_code: loan.loan_code, contract_no: loan.contract_no, customer_code: c?.customer_code ?? null, customer: c?.full_name ?? loan.counterparty,
+                    phone: c?.phone ?? null, product: look.product(loan.product_id), currency: cur ? { name: cur.name, genus: cur.genus } : null,
+                    bank_id: bank?._uuid ?? null, bank: bank?.abbr ?? null, bank_name: bank?.name_la ?? null, account_no: loan.repay_account_no, account_name: loan.repay_account_name,
+                };
+                const lines = inRange.length ? inRange.map((r) => ({ date: r.due_date, no: r.no, installment: (0, glCore_1.round2)(r.due_principal + r.due_interest) })) : [{ date: from, no: null, installment: 0 }];
+                lines.forEach((line, i) => {
+                    const extra = i === 0 ? { arrears, penalty } : { arrears: 0, penalty: 0 };
+                    rows.push({ ...base, ...line, ...extra, arrears_only: !inRange.length, total: (0, glCore_1.round2)(line.installment + extra.arrears + extra.penalty) });
+                });
+            }
+            res.status(200).json({ from, to, data: rows.sort((a, b) => String(a.bank ?? "").localeCompare(String(b.bank ?? "")) || a.date.localeCompare(b.date) || a.loan_code.localeCompare(b.loan_code)) });
             return;
         }
         if (type === "applications") {
