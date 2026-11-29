@@ -52,6 +52,10 @@ class Loan extends Model {
   declare days_overdue: number;
   declare closed_date: string | null;
   declare close_reason: number | null;
+  declare repay_mode: number;
+  declare repay_bank_id: number | null;
+  declare repay_account_no: string | null;
+  declare repay_account_name: string | null;
 }
 
 const money = () => ({ type: DataTypes.DECIMAL(18, 2), allowNull: false, defaultValue: 0 });
@@ -103,6 +107,14 @@ Loan.init(
     /** ປິດສັນຍາ: 1 ຈ່າຍຄົບ, 2 ປິດກ່ອນກຳນົດ, 3 ປັບໂຄງສ້າງ (ໄປສັນຍາໃໝ່), 4 ຕັດໜີ້ສູນ */
     closed_date: DataTypes.DATEONLY,
     close_reason: DataTypes.TINYINT,
+    /**
+     * ສິນເຊື່ອ: ລູກຄ້າຊຳລະແນວໃດ — 1 ລູກຄ້າໂອນ / ຈ່າຍເອງ, 2 ທະນາຄານຕັດບັນຊີອັດຕະໂນມັດຕາມວັນນັດຈ່າຍ;
+     * ບັນຊີທະນາຄານຂອງລູກຄ້າ (tbl_bank) ທີ່ໃຊ້ໂອນ / ໃຫ້ທະນາຄານຕັດ — ແບບ 2 ຕ້ອງມີ
+     */
+    repay_mode: { type: DataTypes.TINYINT, allowNull: false, defaultValue: 1 },
+    repay_bank_id: DataTypes.INTEGER,
+    repay_account_no: DataTypes.STRING(50),
+    repay_account_name: DataTypes.STRING(150),
   },
   { sequelize, modelName: "Loan", tableName: "tbl_loan", timestamps: true }
 );

@@ -66,6 +66,14 @@ Loan.init({
     /** ປິດສັນຍາ: 1 ຈ່າຍຄົບ, 2 ປິດກ່ອນກຳນົດ, 3 ປັບໂຄງສ້າງ (ໄປສັນຍາໃໝ່), 4 ຕັດໜີ້ສູນ */
     closed_date: sequelize_1.DataTypes.DATEONLY,
     close_reason: sequelize_1.DataTypes.TINYINT,
+    /**
+     * ສິນເຊື່ອ: ລູກຄ້າຊຳລະແນວໃດ — 1 ລູກຄ້າໂອນ / ຈ່າຍເອງ, 2 ທະນາຄານຕັດບັນຊີອັດຕະໂນມັດຕາມວັນນັດຈ່າຍ;
+     * ບັນຊີທະນາຄານຂອງລູກຄ້າ (tbl_bank) ທີ່ໃຊ້ໂອນ / ໃຫ້ທະນາຄານຕັດ — ແບບ 2 ຕ້ອງມີ
+     */
+    repay_mode: { type: sequelize_1.DataTypes.TINYINT, allowNull: false, defaultValue: 1 },
+    repay_bank_id: sequelize_1.DataTypes.INTEGER,
+    repay_account_no: sequelize_1.DataTypes.STRING(50),
+    repay_account_name: sequelize_1.DataTypes.STRING(150),
 }, { sequelize: database_1.default, modelName: "Loan", tableName: "tbl_loan", timestamps: true });
 /**
  * ຕາຕະລາງຜ່ອນ — ແຖວລະງວດ (ສ້າງຈາກເງື່ອນໄຂຂອງເງິນກູ້, ສ້າງໃໝ່ເມື່ອແກ້ເງື່ອນໄຂ ກ່ອນມີການຈ່າຍ).

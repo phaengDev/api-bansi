@@ -111,6 +111,7 @@ exports.AUDIT = {
     creditAppDelete: (0, audit_1.audit)({ ...application, action: "delete", fields: ["requested_amount", "requested_term", "status"] }),
     creditDisburse: (0, audit_1.audit)({ ...application, action: "disburse", fields: ["status", "loan_id"] }),
     creditUndoDisburse: (0, audit_1.audit)({ ...contract, action: "reverse", fields: ["principal", "start_date"] }),
+    creditRepayment: (0, audit_1.audit)({ ...contract, action: "update", fields: ["repay_mode", "repay_bank_id", "repay_account_no", "repay_account_name"] }),
     creditCollect: (0, audit_1.audit)({ ...contract, action: "collect" }),
     creditWaive: (0, audit_1.audit)({ ...contract, action: "waive" }),
     creditWaiveDecide: (0, audit_1.audit)({ ...contract, action: "decide" }),
