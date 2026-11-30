@@ -10,6 +10,8 @@ import LeaveType from "../../models/leaveType";
 import AttendanceRequest from "../../models/attendanceRequest";
 import Attendance from "../../models/attendance";
 import SalaryAdvance from "../../models/salaryAdvance";
+import EmployeeMovement from "../../models/employeeMovement";
+import { approveMovement, movementLines, movementTitle, rejectMovement } from "./movementController";
 import { decodeId, sendError } from "../bansi/bansiHelpers";
 import { selfEmployee } from "./attendanceController";
 import { profileUrl } from "./hrHelpers";
@@ -47,8 +49,8 @@ const personInclude = {
 
 /** team = ລາພັກຂອງລູກທີມ (ຂັ້ນຫົວໜ້າທີມ) */
 type Kind = ApprovalKind | "team";
-const KINDS: Kind[] = ["leave", "correction", "advance", "team"];
-const HR_KINDS: ApprovalKind[] = ["leave", "correction", "advance"];
+const KINDS: Kind[] = ["leave", "correction", "advance", "movement", "team"];
+const HR_KINDS: ApprovalKind[] = ["leave", "correction", "advance", "movement"];
 
 /** ລາພັກທີ່ HR ຕັດສິນໄດ້ = ບໍ່ໄດ້ລໍຫົວໜ້າທີມ */
 const notWaitingLead = { [Op.or]: [{ lead_status: null }, { lead_status: { [Op.ne]: LEAD_WAITING } }] };
@@ -56,6 +58,8 @@ const notWaitingLead = { [Op.or]: [{ lead_status: null }, { lead_status: { [Op.n
 /** ສະຖານະແບບດຽວກັນທຸກປະເພດ (ເບີກເງິນ: ອະນຸມັດ / ຈ່າຍແລ້ວ / ຫັກຄົບ = approved) */
 const stateOf = (kind: Kind, status: number) => {
   if (status === PENDING) return "pending";
+  // ການເຄື່ອນໄຫວ: 2 ລໍວັນມີຜົນ / 5 ມີຜົນແລ້ວ = approved, 3 ບໍ່ອະນຸມັດ, 4 ຍົກເລີກ
+  if (kind === "movement") return status === 3 ? "rejected" : status === 4 ? "cancelled" : "approved";
   if (kind === "advance") return status === 5 ? "rejected" : status === 6 ? "cancelled" : "approved";
   return status === 2 ? "approved" : status === 3 ? "rejected" : "cancelled";
 };
@@ -74,7 +78,7 @@ const approverOf = async (req: Request) => {
   if ("code" in self) return self;
   const user = await Users.findOne({
     where: { employee_id: self.employee._uuid, status: 1 },
-    attributes: ["user_uuid", "approve_leave", "approve_correction", "approve_advance"],
+    attributes: ["user_uuid", "approve_leave", "approve_correction", "approve_advance", "approve_movement"],
   });
   const me = Number(self.employee._uuid);
   const rights = Object.fromEntries(HR_KINDS.map((k) => [k, !!user && Number(user[APPROVAL_FLAGS[k]]) === 1])) as Record<Kind, boolean>;
@@ -84,7 +88,9 @@ const approverOf = async (req: Request) => {
   return { me, user, rights };
 };
 
-const modelOf = (kind: Kind): any => (kind === "leave" || kind === "team" ? LeaveRequest : kind === "correction" ? AttendanceRequest : SalaryAdvance);
+const modelOf = (kind: Kind): any => (
+  kind === "leave" || kind === "team" ? LeaveRequest : kind === "correction" ? AttendanceRequest : kind === "movement" ? EmployeeMovement : SalaryAdvance
+);
 
 /** ຊື່ຜູ້ອະນຸມັດ (ຊື່ພະນັກງານທີ່ຜູກ ຫຼື ຊື່ບັນຊີ) */
 const reviewerNames = async (ids: number[]) => {
@@ -136,6 +142,12 @@ const itemsOf = async (kind: Kind, rows: any[]) => {
         const scan = await Attendance.findOne({ where: { employee_id: r.employee_id, work_date: r.work_date }, attributes: ["check_in", "check_out"] });
         lines.push(`ສະແກນໄວ້: ${times(clock(scan?.check_in), clock(scan?.check_out))}`);
       }
+    } else if (kind === "movement") {
+      // ຜູ້ມີສິດອະນຸມັດເຫັນເງິນເດືອນທີ່ຈະປ່ຽນ (ຕ້ອງໃຊ້ຕັດສິນ)
+      title = movementTitle(row);
+      lines.push(...(await movementLines(row)));
+      if (r.decision_no) lines.push(`ເລກທີ: ${r.decision_no}`);
+      if (!pending && Number(r.status) === 2) lines.push("ອະນຸມັດແລ້ວ — ລໍວັນມີຜົນ");
     } else {
       title = `ເບີກເງິນ ${kip(r.amount)}`;
       lines.push(`ຜ່ອນ ${r.installments} ເດືອນ · ຫັກ ${kip(r.monthly_deduction)}/ເດືອນ · ເລີ່ມ ${period(r.start_period)}`);
@@ -247,6 +259,7 @@ const HANDLERS: Record<ApprovalKind, { approve: (req: any, res: Response) => Pro
   leave: { approve: approveLeave, reject: rejectLeave },
   correction: { approve: approveCorrection, reject: rejectCorrection },
   advance: { approve: approveAdvance, reject: rejectAdvance },
+  movement: { approve: approveMovement, reject: rejectMovement },
 };
 
 /** PUT /approve/me/:kind/:id/:action (approve | reject) { note? } — ຂັ້ນຕອນດຽວກັບເວັບ; app ສົ່ງແຕ່ໝາຍເຫດ (ປະເພດ / ຈຳນວນເງິນ ຕາມຄຳຂໍ) */

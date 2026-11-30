@@ -26,6 +26,7 @@ import {
   PERIOD, RESIGNED, WORKING, attendanceByEmployee, currentPeriod, findCompany, isWorkday, monthOf, todayLao, workRulesOf,
 } from "./workCalendar";
 import { loadSchedule, monthStatsOf } from "./workSchedule";
+import { loadPayTerms, monthPayOf } from "./payTerms";
 import { selfEmployee } from "./attendanceController";
 import { companyLogoUrl } from "./hrHelpers";
 import { notify } from "./notificationController";
@@ -58,14 +59,30 @@ const NUMBER_FIELDS = [
 const LINE_NUMBER_FIELDS = [
   "basic_salary", "base_pay", "absence_deduction", "late_deduction", "allowance", "overtime", "bonus", "gross",
   "sso_base", "sso_employee", "sso_employer", "taxable", "tax", "other_deduction", "advance_due", "advance_balance", "advance_deduction", "net",
-  "ot_hours", "ot_weighted_hours", "ot_fixed_amount", "shift_allowance",
+  "ot_hours", "ot_weighted_hours", "ot_fixed_amount", "shift_allowance", "allowance_auto", "allowance_untaxed", "allowance_no_sso",
 ];
 
 const numbers = (r: any, fields: string[]) => Object.fromEntries(fields.map((f) => [f, Number(r[f]) || 0]));
 
+const json = (value: unknown) => {
+  if (Array.isArray(value)) return value;
+  try {
+    return value ? JSON.parse(String(value)) : null;
+  } catch {
+    return null;
+  }
+};
+
 const presentLine = (row: any) => {
   const r = row.get ? row.get({ plain: true }) : row;
-  return { ...r, ...numbers(r, LINE_NUMBER_FIELDS) };
+  return {
+    ...r,
+    ...numbers(r, LINE_NUMBER_FIELDS),
+    prorated_base: r.prorated_base === null || r.prorated_base === undefined ? null : Number(r.prorated_base),
+    // ເງິນອຸດໜູນແຕ່ລະປະເພດ ແລະ ຊ່ວງເງິນເດືອນ (ປ່ຽນກາງເດືອນ) — ສະລິບສະແດງລາຍການ
+    allowance_items: json(r.allowance_items) ?? [],
+    salary_segments: json(r.salary_segments),
+  };
 };
 
 const present = (row: any) => {
@@ -112,11 +129,12 @@ const eligibleEmployees = (period: string, t?: Transaction) => {
 /** ທຸກຢ່າງທີ່ຕ້ອງໃຊ້ຄິດເງິນເດືອນຂອງເດືອນ — ຕັ້ງຄ່າ, ເວລາເຮັດວຽກ (ບໍລິສັດ / ສາຂາ / ກະ / ຕາຕະລາງກະ), ວັນພັກ */
 const contextOf = async (period: string, t?: Transaction, employeeIds: number[] | null = null) => {
   const month = monthOf(period);
-  const [settings, sched] = await Promise.all([
+  const [settings, sched, terms] = await Promise.all([
     loadPayrollSettings(t),
     loadSchedule(month.start, month.end, employeeIds, t),
+    loadPayTerms(employeeIds, month.start, month.end, t),
   ]);
-  return { ...month, settings, sched, today: todayLao() };
+  return { ...month, settings, sched, terms, today: todayLao() };
 };
 
 type Context = Awaited<ReturnType<typeof contextOf>>;
@@ -129,7 +147,9 @@ const workdaysOf = (ctx: Context) => ctx.dates.filter((d) => isWorkday(d, ctx.sc
  * → ຄິດໃໝ່ທັງແຖວ. ລາອອກແລ້ວ = ຫັກເງິນເບີກທີ່ຄ້າງທັງໝົດໃນເງິນເດືອນງວດນີ້ (ຫັກບໍ່ໝົດ HR ຮັບຄືນເງິນສົດ)
  */
 const buildLine = (emp: any, attendance: Map<string, any>, ctx: Context, existing?: any, ot: OvertimeTotals = NO_OVERTIME, advance: AdvanceTotals = NO_ADVANCE) => {
-  const { stats } = monthStatsOf(emp, attendance, ctx.dates, ctx.sched, ctx.today, ctx.settings.late_grace_minutes);
+  const { stats, plans, states } = monthStatsOf(emp, attendance, ctx.dates, ctx.sched, ctx.today, ctx.settings.late_grace_minutes);
+  // ເງິນເດືອນ (ແບ່ງຕາມມື້ເມື່ອປ່ຽນກາງເດືອນ) + ເງິນອຸດໜູນຕາມປະເພດ
+  const pay = monthPayOf(emp, ctx.terms.timeline, ctx.terms.allowances, ctx.dates, plans, states, stats.workdays);
   const manual: Record<string, any> = existing
     ? Object.fromEntries(MANUAL_FIELDS.map((f) => [f, existing[f]]))
     : {
@@ -148,7 +168,13 @@ const buildLine = (emp: any, attendance: Map<string, any>, ctx: Context, existin
     bank_name: emp.bank?.abbr ?? null,
     bank_account_no: emp.bank_account_no ?? null,
     bank_account_name: emp.bank_account_name ?? null,
-    basic_salary: Number(emp.basic_salary) || 0,
+    basic_salary: pay.basic_salary,
+    prorated_base: pay.prorated_base,
+    salary_segments: pay.salary_segments ? JSON.stringify(pay.salary_segments) : null,
+    allowance_auto: pay.allowance_auto,
+    allowance_untaxed: pay.allowance_untaxed,
+    allowance_no_sso: pay.allowance_no_sso,
+    allowance_items: pay.allowance_items.length ? JSON.stringify(pay.allowance_items) : null,
     workdays: stats.workdays,
     employed_days: stats.employed_days,
     present_days: stats.present_days,
@@ -181,7 +207,7 @@ const refreshTotals = async (payroll: Payroll, t: Transaction) => {
     employees: lines.length,
     total_base: sum((l) => n(l.base_pay)),
     total_attendance_deduction: sum((l) => n(l.absence_deduction) + n(l.late_deduction)),
-    total_additions: sum((l) => n(l.allowance) + n(l.overtime) + n(l.shift_allowance) + n(l.bonus)),
+    total_additions: sum((l) => n(l.allowance) + n(l.allowance_auto) + n(l.overtime) + n(l.shift_allowance) + n(l.bonus)),
     total_gross: sum((l) => n(l.gross)),
     total_sso_employee: sum((l) => n(l.sso_employee)),
     total_sso_employer: sum((l) => n(l.sso_employer)),

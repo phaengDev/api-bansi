@@ -294,6 +294,8 @@ const ACCOUNT_MENUS = [
   { name_la: "ລູກຄ້າສິນເຊື່ອ", name_en: "Borrowers", name_cn: "借款客户", icons: "fa-solid fa-address-card", path: "/credit/customers" },
   { name_la: "ສັນຍາສິນເຊື່ອ", name_en: "Credit contracts", name_cn: "信贷合同", icons: "fa-solid fa-file-signature", path: "/credit/contracts" },
   { name_la: "ຕັ້ງຄ່າສິນເຊື່ອ", name_en: "Credit settings", name_cn: "信贷设置", icons: "fa-solid fa-sliders", path: "/credit/settings" },
+  // ການເຄື່ອນໄຫວພະນັກງານ (2026-11-30) — ເລື່ອນຕຳແໜ່ງ, ຍ້າຍ, ປັບເງິນເດືອນ (ມີຜູ້ອະນຸມັດ)
+  { name_la: "ການເຄື່ອນໄຫວພະນັກງານ", name_en: "Employee movements", name_cn: "人事异动", icons: "fa-solid fa-right-left", path: "/hr/movements" },
   // ລະບົບສິນເຊື່ອ — ແຕ່ລະສ່ວນເປັນເມນູຂອງຕົນເອງ (ໃຫ້ສິດແຍກຕາມຜູ້ໃຊ້ໄດ້: ພະນັກງານເກັບເງິນ ເຫັນແຕ່ ຕິດຕາມໜີ້ …)
   { name_la: "ພາບລວມສິນເຊື່ອ", name_en: "Credit overview", name_cn: "信贷概览", icons: "fa-solid fa-chart-pie", path: "/credit/overview" },
   { name_la: "ຄຳຮ້ອງຂໍກູ້", name_en: "Loan applications", name_cn: "贷款申请", icons: "fa-solid fa-file-pen", path: "/credit/applications" },

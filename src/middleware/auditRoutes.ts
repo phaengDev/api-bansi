@@ -21,6 +21,7 @@ import MainMenu from "../models/mainMenuModel";
 import CompanyDocument from "../models/companyDocument";
 import Branch from "../models/branch";
 import Shift from "../models/shift";
+import { AllowanceType } from "../models/allowance";
 import ExpenseRecurring from "../models/expenseRecurring";
 import Loan, { LoanPayment } from "../models/loan";
 import { LoanApplication, LoanCustomer, LoanPenalty, LoanProduct, LoanRestructure, LoanWriteoff } from "../models/loanCredit";
@@ -140,6 +141,7 @@ export const AUDIT = {
   branchUpdate: audit({ entity: "branch", action: "update", load: byPk(Branch), label: (r: any) => text(r.branch_code, r.name), fields: BRANCH_FIELDS }),
   branchDelete: audit({ entity: "branch", action: "delete", load: byPk(Branch), label: (r: any) => text(r.branch_code, r.name), fields: ["name"] }),
   shiftUpdate: audit({ entity: "shift", action: "update", load: byPk(Shift), label: (r: any) => text(r.code, r.name), fields: SHIFT_FIELDS }),
+  allowanceTypeUpdate: audit({ entity: "allowance_type", action: "update", load: byPk(AllowanceType), label: (r: any) => r.name, fields: ["name", "basis", "taxable", "in_sso", "status"] }),
   shiftDelete: audit({ entity: "shift", action: "delete", load: byPk(Shift), label: (r: any) => text(r.code, r.name), fields: ["name"] }),
   employeeAppPassword: audit({ ...employee, action: "password" }),
   payrollPay: audit({ ...payroll, action: "pay", fields: ["status"] }),

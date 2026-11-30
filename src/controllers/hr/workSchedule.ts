@@ -6,6 +6,7 @@ import Company from "../../models/company";
 import Shift from "../../models/shift";
 import ShiftRoster from "../../models/shiftRoster";
 import { loadAccountSetting } from "../bansi/accountSettingController";
+import { loadTimeline, valueAt, type Timeline } from "./movementTimeline";
 import {
   PRESENT, buildRules, dayStateOf, employedOn, findCompany, holidaysBetween, parseDaysOff, workRulesOf,
   type DayState, type EmploymentRef, type WorkRules,
@@ -73,6 +74,8 @@ export type Schedule = HrFeatures & {
   /** employee_id → (ວັນທີ → shift_id | null ມື້ພັກ) */
   roster: Map<number, Map<string, number | null>>;
   holidays: Map<string, string>;
+  /** ການຍ້າຍສາຂາທີ່ອະນຸມັດແລ້ວ — ສາຂາຂອງແຕ່ລະມື້ (ຍ້າຍກາງເດືອນ = ກ່ອນວັນມີຜົນໃຊ້ສາຂາເກົ່າ) */
+  branchMoves: Timeline;
 };
 
 /** ພະນັກງານທີ່ຕ້ອງໃຊ້ຄິດເວລາ */
@@ -84,7 +87,7 @@ export type ScheduleEmployee = EmploymentRef & { _uuid: number; branch_id?: numb
 export const loadSchedule = async (start: string, end: string, employeeIds: number[] | null = null, t?: Transaction): Promise<Schedule> => {
   const [company, features, holidays] = await Promise.all([findCompany(t), hrFeatures(t), holidaysBetween(start, end, t)]);
   const base = workRulesOf(company);
-  const [branches, shifts, roster] = await Promise.all([
+  const [branches, shifts, roster, branchMoves] = await Promise.all([
     features.useBranches
       ? Branch.findAll({ attributes: ["_uuid", "work_start", "work_end", "break_start", "break_end", "days_off"], transaction: t })
       : Promise.resolve([] as Branch[]),
@@ -97,6 +100,7 @@ export const loadSchedule = async (start: string, end: string, employeeIds: numb
         transaction: t,
       })
       : Promise.resolve([] as ShiftRoster[]),
+    features.useBranches ? loadTimeline(employeeIds, "branch", t) : Promise.resolve(new Map() as Timeline),
   ]);
   const rosterMap = new Map<number, Map<string, number | null>>();
   for (const r of roster as any[]) {
@@ -112,6 +116,7 @@ export const loadSchedule = async (start: string, end: string, employeeIds: numb
     shifts: new Map(shifts.map((s) => [s._uuid, s])),
     roster: rosterMap,
     holidays,
+    branchMoves,
   };
 };
 
@@ -126,14 +131,23 @@ export type DayPlan = {
   rostered: boolean;
 };
 
+/** ສາຂາຂອງຄົນໃນວັນທີ date (ການຍ້າຍທີ່ອະນຸມັດແລ້ວ) — ບໍ່ສົ່ງວັນທີ = ສາຂາປັດຈຸບັນ */
+export const branchOn = (sched: Schedule, emp: Pick<ScheduleEmployee, "_uuid" | "branch_id">, date?: string) => {
+  if (!sched.useBranches) return null;
+  const id = date ? valueAt(emp, sched.branchMoves.get(Number(emp._uuid)), "branch", date) : emp.branch_id;
+  return id ? Number(id) : null;
+};
+
 /** ເວລາປົກກະຕິຂອງຄົນ (ສາຂາ ຫຼື ບໍລິສັດ) — ບໍ່ນັບກະ */
-export const baseRulesOf = (sched: Schedule, emp: Pick<ScheduleEmployee, "branch_id">) =>
-  (sched.useBranches && emp.branch_id && sched.branchRules.get(Number(emp.branch_id))) || sched.base;
+export const baseRulesOf = (sched: Schedule, emp: Pick<ScheduleEmployee, "_uuid" | "branch_id">, date?: string) => {
+  const branchId = branchOn(sched, emp, date);
+  return (branchId && sched.branchRules.get(branchId)) || sched.base;
+};
 
 export const planOf = (sched: Schedule, emp: Pick<ScheduleEmployee, "_uuid" | "branch_id" | "shift_id">, date: string): DayPlan => {
   const holiday = sched.holidays.get(date) ?? null;
-  const base = baseRulesOf(sched, emp);
-  const branch_id = sched.useBranches && emp.branch_id ? Number(emp.branch_id) : null;
+  const base = baseRulesOf(sched, emp, date);
+  const branch_id = branchOn(sched, emp, date);
   const weekday = moment(date, "YYYY-MM-DD").day();
   if (sched.useShifts) {
     const day = sched.roster.get(Number(emp._uuid));

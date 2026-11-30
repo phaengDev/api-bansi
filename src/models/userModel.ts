@@ -19,6 +19,7 @@ interface UserAttributes {
     approve_leave?: number;
     approve_correction?: number;
     approve_advance?: number;
+    approve_movement?: number;
     credit_approve_limit?: string | number | null;
     menu_access?: string | null;
     createdAt?: Date;
@@ -47,6 +48,8 @@ class Users extends Model<UserAttributes, UserCreationAttributes>
     public approve_leave!: number;
     public approve_correction!: number;
     public approve_advance!: number;
+    /** ອະນຸມັດການເຄື່ອນໄຫວພະນັກງານ (ເລື່ອນຕຳແໜ່ງ, ຍ້າຍ, ປັບເງິນເດືອນ) */
+    public approve_movement!: number;
     /** ວົງເງິນອະນຸມັດສິນເຊື່ອ (ກີບ) ຂອງຜູ້ອະນຸມັດຂັ້ນສຸດທ້າຍ — null = ບໍ່ຈຳກັດ */
     public credit_approve_limit!: string | number | null;
     /**
@@ -109,6 +112,7 @@ Users.init(
         approve_leave: { type: DataTypes.TINYINT, allowNull: false, defaultValue: 0 },
         approve_correction: { type: DataTypes.TINYINT, allowNull: false, defaultValue: 0 },
         approve_advance: { type: DataTypes.TINYINT, allowNull: false, defaultValue: 0 },
+        approve_movement: { type: DataTypes.TINYINT, allowNull: false, defaultValue: 0 },
         credit_approve_limit: { type: DataTypes.DECIMAL(18, 2), allowNull: true, defaultValue: null },
         menu_access: { type: DataTypes.TEXT, allowNull: true, defaultValue: null },
     },

@@ -8,12 +8,13 @@ import { WORKING } from "./workCalendar";
  * ຜູ້ອະນຸມັດຜ່ານ app — ພະນັກງານທີ່ຜູກກັບບັນຊີຜູ້ໃຊ້ (tbl_users.employee_id) ແລະ HR ຕິກໃຫ້ສິດແຕ່ລະປະເພດ.
  * ແຍກໄຟລ໌ຈາກ approvalController (ທີ່ເອີ້ນ leave / correction / advance controller) ເພື່ອບໍ່ໃຫ້ import ວົນກັນ
  */
-export type ApprovalKind = "leave" | "correction" | "advance";
+export type ApprovalKind = "leave" | "correction" | "advance" | "movement";
 
-export const APPROVAL_FLAGS: Record<ApprovalKind, "approve_leave" | "approve_correction" | "approve_advance"> = {
+export const APPROVAL_FLAGS: Record<ApprovalKind, "approve_leave" | "approve_correction" | "approve_advance" | "approve_movement"> = {
   leave: "approve_leave",
   correction: "approve_correction",
   advance: "approve_advance",
+  movement: "approve_movement",
 };
 
 /** ພະນັກງານທີ່ອະນຸມັດປະເພດນີ້ໄດ້ (ບັນຊີໃຊ້ງານຢູ່ + ພະນັກງານຍັງເຮັດວຽກ) */

@@ -137,6 +137,13 @@ import { autoAssignBosses, getMyOrg, getOrgChart, setBoss } from "../controllers
 import { createPosition, deletePosition, getPositionOption, getPositions, updatePosition } from "../controllers/hr/positionController";
 import { createBranch, deleteBranch, getBranchOptions, getBranchScanQr, getBranches, saveBranchScanQr, updateBranch } from "../controllers/hr/branchController";
 import { createShift, deleteShift, getRoster, getShifts, saveRoster, updateShift } from "../controllers/hr/shiftController";
+import {
+  createAllowanceType, deleteAllowanceType, deleteEmployeeAllowance, endEmployeeAllowance, getAllowanceOverview, getAllowanceTypes, getEmployeeAllowances,
+  saveEmployeeAllowance, updateAllowanceType,
+} from "../controllers/hr/allowanceController";
+import {
+  approveMovement, cancelMovement, createMovement, downloadMovementFile, getMovementCurrent, getMovements, rejectMovement, updateMovement,
+} from "../controllers/hr/movementController";
 import { createHrOption, deleteHrOption, getHrOptionList, getHrOptions, updateHrOption } from "../controllers/hr/hrOptionController";
 import { deleteSkill, deleteSkillType, getSkills, saveSkill, saveSkillType, setEmployeeSkills } from "../controllers/hr/skillController";
 import { createResume, deleteResume, downloadResumeFile, updateResume } from "../controllers/hr/resumeController";
@@ -620,6 +627,25 @@ router.post("/shift/roster", getRoster);
 router.post("/shift/roster/save", requirePermission("updates"), saveRoster);
 router.put("/shift/:id", requirePermission("updates"), AUDIT.shiftUpdate, updateShift);
 router.delete("/shift/:id", requirePermission("deletes"), AUDIT.shiftDelete, deleteShift);
+// ເງິນອຸດໜູນ (ສະເພາະຜູ້ມີສິດເມນູເງິນເດືອນ) — ປະເພດ + ຈຳນວນຕາມຕຳແໜ່ງ, ຈຳນວນລາຍຄົນ (ມີວັນເລີ່ມມີຜົນ)
+router.get("/allowance/type/fetch", requireSalaryAccess, getAllowanceTypes);
+router.post("/allowance/type/create", requireSalaryAccess, requirePermission("creates"), createAllowanceType);
+router.put("/allowance/type/:id", requireSalaryAccess, requirePermission("updates"), AUDIT.allowanceTypeUpdate, updateAllowanceType);
+router.delete("/allowance/type/:id", requireSalaryAccess, requirePermission("deletes"), deleteAllowanceType);
+router.get("/allowance/overview", requireSalaryAccess, getAllowanceOverview);
+router.get("/allowance/employee/:id", requireSalaryAccess, getEmployeeAllowances);
+router.post("/allowance/employee/:id", requireSalaryAccess, requirePermission("updates"), saveEmployeeAllowance);
+router.put("/allowance/employee/end/:id", requireSalaryAccess, requirePermission("updates"), endEmployeeAllowance);
+router.delete("/allowance/employee/row/:id", requireSalaryAccess, requirePermission("deletes"), deleteEmployeeAllowance);
+// ການເຄື່ອນໄຫວພະນັກງານ — HR ສະເໜີ, ຜູ້ມີສິດ approve_movement ອະນຸມັດ (ເງິນເດືອນເຊື່ອງສຳລັບຜູ້ບໍ່ມີສິດເງິນເດືອນ)
+router.get("/movement/fetch", getMovements);
+router.get("/movement/file/:id", downloadMovementFile);
+router.get("/movement/current/:id", getMovementCurrent);
+router.post("/movement/create", requirePermission("creates"), documentUpload, createMovement);
+router.put("/movement/approve/:id", approveMovement);
+router.put("/movement/reject/:id", rejectMovement);
+router.put("/movement/cancel/:id", requirePermission("updates"), cancelMovement);
+router.put("/movement/:id", requirePermission("updates"), documentUpload, updateMovement);
 // ວັນພັກລັດຖະການ (ນອກຈາກວັນພັກປະຈຳອາທິດ) — ບໍ່ນັບເປັນມື້ເຮັດວຽກ
 // ວັນພັກຂອງປີ + ຈຳນວນວັນພັກແຕ່ລະປີ ສຳລັບ app ມືຖື
 router.get("/holiday/me", getMyHolidays);

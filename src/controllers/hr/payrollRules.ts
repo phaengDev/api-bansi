@@ -242,6 +242,12 @@ export type LineInput = {
   ot_fixed_amount: number;
   /** ເງິນອຸດໜູນກະ (ຄິດຈາກມື້ທີ່ມາວຽກໃນກະ — workSchedule.monthStatsOf) */
   shift_allowance?: number;
+  /** ເງິນອຸດໜູນຕາມປະເພດ (payTerms) + ສ່ວນທີ່ບໍ່ຄິດອາກອນ / ບໍ່ນັບ ປກສ */
+  allowance_auto?: number;
+  allowance_untaxed?: number;
+  allowance_no_sso?: number;
+  /** ເງິນເດືອນຕາມວັນທີ່ແບ່ງຕາມມື້ (ປ່ຽນເງິນເດືອນກາງເດືອນ) — null = ສູດເດີມ */
+  prorated_base?: number | string | null;
   bonus: number;
   other_deduction: number;
   deduction_mode: number;
@@ -265,8 +271,9 @@ export type LineInput = {
  * - ເງິນເດືອນຕາມວັນ = ພື້ນຖານ × ມື້ທີ່ເປັນພະນັກງານ ÷ ມື້ເຮັດວຽກຂອງເດືອນ (ເຂົ້າ/ອອກກາງເດືອນ)
  * - ຫັກຂາດວຽກ = ຄ່າແຮງຕໍ່ມື້ × (ຂາດ + ລາບໍ່ໄດ້ເງິນ); ຫັກມາຊ້າ = ຄ່າແຮງຕໍ່ນາທີ × ນາທີ (ຫັກບໍ່ເກີນເງິນເດືອນຕາມວັນ)
  * - ລ່ວງເວລາ = ຄ່າແຮງຕໍ່ມື້ ÷ ຊົ່ວໂມງຕໍ່ມື້ × ຊົ່ວໂມງຄູນອັດຕາ + OT ທີ່ກຳນົດເງິນເອງ (ຫຼື ຈຳນວນທີ່ປ້ອນເອງທັງໝົດ)
- * - gross = ເງິນເດືອນຕາມວັນ − ຫັກ + ເງິນອຸດໜູນ + ລ່ວງເວລາ + ເງິນອຸດໜູນກະ + ໂບນັດ
- * - ປກສ ຄິດຈາກ gross (ບໍ່ເກີນເພດານ); ອາກອນຄິດຈາກ gross − ປກສ ພະນັກງານ (− ລ່ວງເວລາທີ່ຍົກເວັ້ນ)
+ * - ເງິນເດືອນປ່ຽນກາງເດືອນ: ເງິນເດືອນຕາມວັນ = prorated_base (ແບ່ງຕາມມື້ — payTerms), ຄ່າແຮງຕໍ່ມື້ = ເງິນເດືອນສະເລ່ຍ ÷ ມື້ເຮັດວຽກ
+ * - gross = ເງິນເດືອນຕາມວັນ − ຫັກ + ເງິນອຸດໜູນ (ຕາມປະເພດ + ປ້ອນເອງ) + ລ່ວງເວລາ + ເງິນອຸດໜູນກະ + ໂບນັດ
+ * - ປກສ ຄິດຈາກ gross − ເງິນອຸດໜູນທີ່ບໍ່ນັບ ປກສ (ບໍ່ເກີນເພດານ); ອາກອນຄິດຈາກ gross − ປກສ ພະນັກງານ − ເງິນອຸດໜູນທີ່ບໍ່ຄິດອາກອນ (− ລ່ວງເວລາທີ່ຍົກເວັ້ນ)
  * - ແຕ່ລະກຸ່ມ (ຂາດ/ຊ້າ, ປກສ, ອາກອນ) ຕາມ *_mode ຂອງຄົນນັ້ນ: ຕາມນະໂຍບາຍບໍລິສັດ (ປິດ = 0), ຫັກສະເໝີ, ບໍ່ຫັກ ຫຼື ປ້ອນເອງ
  * - ຫັກເງິນເບີກລ່ວງໜ້າ = ງວດຂອງເດືອນ (ຫັກບໍ່ເກີນເງິນທີ່ເຫຼືອ — ສ່ວນທີ່ຫັກບໍ່ໄດ້ຍົກໄປເດືອນໜ້າ) ຫຼື ປ້ອນເອງ (ບໍ່ເກີນຍອດຄ້າງ);
  *   ຫັກຫຼັງອາກອນ ບໍ່ກະທົບ gross / ປກສ / ອາກອນ
@@ -276,7 +283,10 @@ export const computeLine = (line: LineInput, settings: PayrollSettings, minutesP
   const basic = kip(line.basic_salary);
   const workdays = Number(line.workdays) || 0;
   const daily = workdays > 0 ? basic / workdays : 0;
-  const base_pay = workdays > 0 ? Math.round((basic * Math.min(Number(line.employed_days) || 0, workdays)) / workdays) : basic;
+  const prorated = line.prorated_base === null || line.prorated_base === undefined || line.prorated_base === "" ? null : kip(line.prorated_base);
+  const base_pay = prorated !== null
+    ? prorated
+    : workdays > 0 ? Math.round((basic * Math.min(Number(line.employed_days) || 0, workdays)) / workdays) : basic;
 
   const absenceWanted = byMode(line.deduction_mode, settings.deduct_absent,
     () => Math.round(daily * ((Number(line.absent_days) || 0) + (Number(line.unpaid_days) || 0))), line.absence_deduction);
@@ -291,15 +301,17 @@ export const computeLine = (line: LineInput, settings: PayrollSettings, minutesP
     : Math.round((daily / Math.max(1, settings.ot_hours_per_day)) * (Number(line.ot_weighted_hours) || 0)) + kip(line.ot_fixed_amount);
   const bonus = kip(line.bonus);
   const shift_allowance = kip(line.shift_allowance);
-  const gross = base_pay - absence_deduction - late_deduction + allowance + overtime + shift_allowance + bonus;
+  const allowance_auto = kip(line.allowance_auto);
+  const gross = base_pay - absence_deduction - late_deduction + allowance + allowance_auto + overtime + shift_allowance + bonus;
 
-  const sso_base = settings.sso_salary_cap > 0 ? Math.min(gross, settings.sso_salary_cap) : gross;
+  const ssoGross = Math.max(0, gross - Math.min(kip(line.allowance_no_sso), allowance_auto));
+  const sso_base = settings.sso_salary_cap > 0 ? Math.min(ssoGross, settings.sso_salary_cap) : ssoGross;
   const ssoOf = (rate: number) => () => Math.round((sso_base * rate) / 100);
   const sso_employee = byMode(line.sso_mode, settings.sso_enabled, ssoOf(settings.sso_employee_rate), line.sso_employee);
   const sso_employer = byMode(line.sso_mode, settings.sso_enabled, ssoOf(settings.sso_employer_rate), line.sso_employer);
 
   const otFree = settings.ot_tax_free_salary > 0 && basic <= settings.ot_tax_free_salary ? overtime : 0;
-  const taxable = Math.max(0, gross - sso_employee - otFree);
+  const taxable = Math.max(0, gross - sso_employee - otFree - Math.min(kip(line.allowance_untaxed), allowance_auto));
   const tax = byMode(line.tax_mode, settings.tax_enabled, () => progressiveTax(taxable, settings.tax_brackets), line.tax);
   const other_deduction = kip(line.other_deduction);
   const beforeAdvance = gross - sso_employee - tax - other_deduction;
@@ -309,7 +321,7 @@ export const computeLine = (line: LineInput, settings: PayrollSettings, minutesP
   const net = beforeAdvance - advance_deduction;
 
   return {
-    basic_salary: basic, base_pay, absence_deduction, late_deduction, allowance, overtime, shift_allowance, bonus, gross,
+    basic_salary: basic, base_pay, absence_deduction, late_deduction, allowance, allowance_auto, overtime, shift_allowance, bonus, gross,
     sso_base, sso_employee, sso_employer, taxable, tax, other_deduction, advance_deduction, net,
   };
 };

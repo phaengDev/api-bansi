@@ -7,6 +7,7 @@ import { seedGlCompany, seedGlDefaults } from "./controllers/bansi/glSeed";
 import { scheduleBirthdayNotifications } from "./controllers/hr/notificationController";
 import { scheduleWorkPlanReminders } from "./controllers/hr/myWorkPlanController";
 import { scheduleCheckoutReminders } from "./controllers/hr/checkoutReminder";
+import { scheduleMovementApply } from "./controllers/hr/movementController";
 import { networkInterfaces } from "os";
 
 const PORT = process.env.PORT || 8888;
@@ -69,6 +70,8 @@ async function startServer() {
     scheduleWorkPlanReminders();
     // ຮອດເວລາເລີກວຽກ ເຕືອນຄົນທີ່ຍັງບໍ່ສະແກນອອກ (ສຽງເວົ້າ "ຢ່າລືມກົດອອກວຽກ")
     scheduleCheckoutReminders();
+    // ການເຄື່ອນໄຫວພະນັກງານທີ່ອະນຸມັດແລ້ວ ແລະ ຮອດວັນມີຜົນ → ປ່ຽນຂໍ້ມູນພະນັກງານເອງ (ທຸກຊົ່ວໂມງ)
+    scheduleMovementApply();
     app.listen(PORT, () => {
         console.log(`🚀 Server running at:`);
         console.log(`   Local:   http://localhost:${PORT}`);
