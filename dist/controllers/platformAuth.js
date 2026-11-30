@@ -3,7 +3,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.updateAdmin = exports.createAdmin = exports.listAdmins = exports.platformMe = exports.platformLogin = exports.requirePlatformAdmin = void 0;
+exports.updateAdmin = exports.createAdmin = exports.listAdmins = exports.platformMe = exports.platformLoginWithOffice = exports.platformLogin = exports.requirePlatformAdmin = void 0;
 const bcryptjs_1 = __importDefault(require("bcryptjs"));
 const jsonwebtoken_1 = __importDefault(require("jsonwebtoken"));
 const jwtConfig_1 = require("../config/jwtConfig");
@@ -65,6 +65,47 @@ const platformLogin = async (req, res) => {
     }
 };
 exports.platformLogin = platformLogin;
+/** esloffice (api ຂອງ Ensure Line Office) — ບ່ອນເກັບບັນຊີເຈົ້າຂອງຫຼັກ */
+const OFFICE_API = (process.env.ESL_OFFICE_API_URL || "http://localhost:8890/api").replace(/\/$/, "");
+/**
+ * POST /platform/auth/office (Authorization: Bearer <token ຂອງ esloffice>) → { token, admin }
+ * Office ເຂົ້າ esloffice ແລ້ວ ແຕ່ຍັງບໍ່ມີ token ຂອງ bansi (ຕອນ login api-bansi ບໍ່ໄດ້ run / ລະຫັດບໍ່ກົງ):
+ * ຖາມ esloffice GET /auth/me ດ້ວຍ token ນັ້ນ (server ຫາ server — URL ຈາກ .env ESL_OFFICE_API_URL ບໍ່ແມ່ນຈາກ client)
+ * → ເບີໂທຂອງເຈົ້າຂອງ → ບັນຊີ tbl_platform_admin ເບີດຽວກັນທີ່ເປີດຢູ່ → token "platform" ຄືກັບ login
+ */
+const platformLoginWithOffice = async (req, res) => {
+    const [scheme, officeToken] = String(req.headers.authorization ?? "").split(" ");
+    if (scheme !== "Bearer" || !officeToken)
+        return void res.status(401).json({ message: "ກະລຸນາເຂົ້າລະບົບ" });
+    if (!jwtConfig_1.adminJwtConfig.secret)
+        return void res.status(500).json({ message: "JWT secret not configured" });
+    let phone = "";
+    try {
+        const r = await fetch(`${OFFICE_API}/auth/me`, { headers: { authorization: `Bearer ${officeToken}` }, signal: AbortSignal.timeout(8000) });
+        if (r.status === 401 || r.status === 403)
+            return void res.status(401).json({ message: "token ຂອງ esloffice ບໍ່ຖືກຕ້ອງ ຫຼື ໝົດອາຍຸ" });
+        if (!r.ok)
+            return void res.status(502).json({ message: `esloffice ຕອບ ${r.status}` });
+        phone = cleanPhone((await r.json())?.data?.phone);
+    }
+    catch (error) {
+        console.error("platformLoginWithOffice:", error);
+        return void res.status(502).json({ message: `ເຊື່ອມ esloffice (${OFFICE_API}) ບໍ່ໄດ້` });
+    }
+    try {
+        const admin = PHONE.test(phone) ? await platformAdmin_1.default.findOne({ where: { phone, status: 1 } }) : null;
+        if (!admin)
+            return void res.status(403).json({ message: "ບັນຊີນີ້ບໍ່ມີ ຫຼື ຖືກປິດ ໃນ bansi" });
+        await admin.update({ last_login_at: new Date() });
+        const token = jsonwebtoken_1.default.sign({ sub: String(admin._uuid), typ: auth_1.PLATFORM_TOKEN }, jwtConfig_1.adminJwtConfig.secret, { issuer: jwtConfig_1.adminJwtConfig.issuer, expiresIn: PLATFORM_TTL });
+        res.status(200).json({ token, admin: present(admin) });
+    }
+    catch (error) {
+        console.error("platformLoginWithOffice:", error);
+        res.status(500).json({ message: "Error signing in" });
+    }
+};
+exports.platformLoginWithOffice = platformLoginWithOffice;
 /** GET /platform/me — ເຈົ້າຂອງລະບົບທີ່ເຂົ້າຢູ່ */
 const platformMe = (req, res) => {
     res.status(200).json({ data: req.platformAdmin });

@@ -8,7 +8,7 @@ const database_1 = __importDefault(require("../config/database"));
 const autoSync_1 = require("../utils/autoSync");
 /**
  * ແພັກເກດທີ່ຂາຍ (ຕາຕະລາງກາງ — ບໍ່ມີ company_id): ໂມດູນທີ່ໄດ້ (modules = JSON array ຂອງລະຫັດໃນ utils/plans MODULES),
- * ຈຳນວນບັນຊີຜູ້ໃຊ້ / ພະນັກງານທີ່ເຮັດວຽກຢູ່ ສູງສຸດ (null = ບໍ່ຈຳກັດ) ແລະ ລາຄາ (null = ຍັງບໍ່ໄດ້ຕັ້ງ).
+ * ຈຳນວນບັນຊີຜູ້ໃຊ້ / ພະນັກງານທີ່ເຮັດວຽກຢູ່ ສູງສຸດ (null = ບໍ່ຈຳກັດ) ແລະ ລາຄາ ລາຍເດືອນ / ລາຍປີ / ຊື້ຂາດ (null = ຍັງບໍ່ໄດ້ຕັ້ງ).
  * ບໍລິສັດຖືແພັກເກດຢູ່ tbl_company.package_id; status 0 = ເຊົາຂາຍ (ບໍລິສັດທີ່ຖືຢູ່ແລ້ວ ຍັງໃຊ້ໄດ້ຕາມເດີມ)
  */
 class Package extends sequelize_1.Model {
@@ -24,6 +24,7 @@ Package.init({
     max_employees: { type: sequelize_1.DataTypes.INTEGER, comment: "null = ບໍ່ຈຳກັດ" },
     price_month: { type: sequelize_1.DataTypes.DECIMAL(15, 2), comment: "ກີບ / ເດືອນ — null = ຍັງບໍ່ໄດ້ຕັ້ງ" },
     price_year: { type: sequelize_1.DataTypes.DECIMAL(15, 2), comment: "ກີບ / ປີ — null = ຍັງບໍ່ໄດ້ຕັ້ງ" },
+    price_once: { type: sequelize_1.DataTypes.DECIMAL(15, 2), comment: "ກີບ ຊື້ຂາດ (ບໍ່ມີວັນໝົດອາຍຸ) — null = ບໍ່ຂາຍແບບຊື້ຂາດ / ຍັງບໍ່ໄດ້ຕັ້ງ" },
     sort: { type: sequelize_1.DataTypes.INTEGER, allowNull: false, defaultValue: 0 },
     status: { type: sequelize_1.DataTypes.TINYINT, allowNull: false, defaultValue: 1 },
     createdAt: { type: sequelize_1.DataTypes.DATE, allowNull: false, defaultValue: sequelize_1.DataTypes.NOW },

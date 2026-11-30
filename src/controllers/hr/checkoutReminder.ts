@@ -76,8 +76,8 @@ const remindCheckout = async () => {
 export const scheduleCheckoutReminders = () => {
   const tick = () => forEachCompany(async () => {
     const companyId = currentCompanyId()!;
-    // ບໍລິສັດທີ່ບໍ່ໄດ້ຊື້ໂມດູນເຂົ້າ-ອອກວຽກ ຫຼື ໝົດອາຍຸ = ບໍ່ເຕືອນ
-    if (!(await companyUsesModule(companyId, "attendance"))) return;
+    // ບໍລິສັດທີ່ບໍ່ໄດ້ຊື້ໂມດູນ HR (ເຂົ້າ-ອອກວຽກ) ຫຼື ໝົດອາຍຸ = ບໍ່ເຕືອນ
+    if (!(await companyUsesModule(companyId, "hr"))) return;
     await remindCheckout();
   }, "checkout reminders");
   const run = () => tick().catch((error) => console.error("❌ checkout reminders:", error));

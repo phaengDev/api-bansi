@@ -3,10 +3,12 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
+exports.BILLING_CYCLES = void 0;
 const sequelize_1 = require("sequelize");
 const database_1 = __importDefault(require("../config/database"));
 const autoSync_1 = require("../utils/autoSync");
 const district_1 = __importDefault(require("./district"));
+exports.BILLING_CYCLES = ["month", "year", "once"];
 /**
  * ຂໍ້ມູນບໍລິສັດ — ມີແຖວດຽວ. ທີ່ຢູ່ເກັບແຕ່ district_id (ແຂວງເອົາຈາກ tbl_district.province_id). ພິກັດ + scan_radius (ແມັດ) = ຂອບເຂດທີ່ພະນັກງານສະແກນເຂົ້າ-ອອກວຽກໄດ້.
  * QR ສະແກນເຂົ້າ-ອອກວຽກ: scan_token = ລະຫັດລັບໃນ QR ທີ່ຕິດໄວ້ບໍລິສັດ (ສ້າງໃໝ່ = QR ເກົ່າໃຊ້ບໍ່ໄດ້), scan_require_qr = 1
@@ -101,6 +103,11 @@ Company.init({
     /** ຈຳນວນບັນຊີຜູ້ໃຊ້ / ພະນັກງານ ສູງສຸດ ສະເພາະບໍລິສັດນີ້ (ແທນຄ່າຂອງແພັກເກດ) — null = ຕາມແພັກເກດ */
     plan_max_users: sequelize_1.DataTypes.INTEGER,
     plan_max_employees: sequelize_1.DataTypes.INTEGER,
+    // ---- ການຂາຍ (ເຈົ້າຂອງລະບົບຕິດຕາມການຈ່າຍເງິນ — tbl_platform_payment) ----
+    /** month = ຈ່າຍລາຍເດືອນ, year = ລາຍປີ (ຄົບກຳນົດຈ່າຍ = plan_expires_at), once = ຊື້ຂາດ (ບໍ່ມີວັນໝົດອາຍຸ); null = ຍັງບໍ່ໄດ້ຕັ້ງ / ທົດລອງ */
+    billing_cycle: { type: sequelize_1.DataTypes.STRING(10), comment: "month | year | once" },
+    /** ລາຄາທີ່ຕົກລົງຕໍ່ງວດ (ກີບ) — null = ຕາມລາຄາຂອງແພັກເກດ */
+    billing_price: sequelize_1.DataTypes.DECIMAL(15, 2),
 }, {
     sequelize: database_1.default,
     modelName: "Company",

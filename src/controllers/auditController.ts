@@ -62,7 +62,11 @@ export const getAuditLogs = async (req: Request, res: Response) => {
       if (ids.length) names[field] = Object.fromEntries(await lookup(ids));
     }));
 
-    const userList = (await Users.findAll({ attributes: ["user_uuid", "user_name"], order: [["user_name", "ASC"]], raw: true }) as any[])
+    const userList = (await Users.findAll({ 
+      attributes: ["user_uuid", "user_name"], 
+      order: [["user_name", "ASC"]], 
+      raw: true 
+    }) as any[])
       .map((u) => ({ value: Number(u.user_uuid), label: u.user_name }));
     res.status(200).json({
       month,

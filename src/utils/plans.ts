@@ -6,7 +6,8 @@ import { nowLao } from "../controllers/hr/workCalendar";
  * ແພັກເກດ / ໂມດູນ ຂອງແຕ່ລະບໍລິສັດ (ຂາຍໃຫ້ຫຼາຍບໍລິສັດ — ບໍລິສັດທີ່ບໍ່ໄດ້ຊື້ໂມດູນໃດ ບໍ່ເຫັນ ແລະ ໃຊ້ API ຂອງໂມດູນນັ້ນບໍ່ໄດ້;
  * ບໍລິສັດອື່ນບໍ່ກະທົບ).
  *
- * - ໂມດູນ = ກຸ່ມເມນູ desktop (path ຂອງ tbl_main_menu / ໜ້າຂອງຂ້ອຍ /me/…) + prefix ຂອງ API ທີ່ເປັນຂອງໂມດູນນັ້ນແທ້ໆ.
+ * - ໂມດູນ = ກຸ່ມເມນູ desktop (ບັນຊີ / HR / ສິນເຊື່ອ — path ຂອງ tbl_main_menu, ໜ້າຂອງຂ້ອຍ /me/…) + prefix ຂອງ API ຂອງໂມດູນນັ້ນ;
+ *   ແພັກເກດ = ຊຸດຂອງໂມດູນທີ່ຂາຍ (ເລືອກຕອນຂາຍ). ຂໍ້ມູນສະແດງ (ຊື່, ໄອຄອນ, ສີ, ຄຳອະທິບາຍ) ສົ່ງໄປ office ທາງ GET /platform/package.
  *   ເມນູທີ່ບໍ່ຢູ່ໃນໂມດູນໃດ = ພື້ນຖານ ທຸກບໍລິສັດໄດ້ (ຕັ້ງຄ່າ, ຜູ້ໃຊ້, ປະຕິທິນ, ທີມ/ອະນຸມັດ, ແຈ້ງເຕືອນ).
  *   API ທີ່ຫຼາຍໜ້າໃຊ້ຮ່ວມກັນ (ຜັງບັນຊີ, ລາຍຊື່ພະນັກງານ, ຄູ່ຄ້າ…) ບໍ່ປິດຕາມໂມດູນ — ປິດແຕ່ເມນູ
  * - tbl_company.package_id null = ທຸກໂມດູນ (ບໍລິສັດຂອງເຮົາເອງ, ຕິດຕັ້ງແຍກ); ມີ = ໂມດູນຂອງແພັກເກດ + plan_addons
@@ -16,53 +17,42 @@ import { nowLao } from "../controllers/hr/workCalendar";
  */
 
 export const MODULES = [
+  // ບັນຊີ — ກອບ "ບັນຊີ" ຂອງ desktop (ຕັ້ງຄ່າບັນຊີ = ພື້ນຖານ ທຸກບໍລິສັດໄດ້)
   {
-    code: "accounting", name_la: "ບັນຊີ", name_en: "Accounting", requires: [],
-    menus: ["/account/journal", "/account/chart", "/account/ledger", "/account/cash-bank", "/account/trial-balance", "/account/statements"],
-    api: [],
+    code: "accounting", name_la: "ບັນຊີ", name_en: "Accounting", icon: "fa-calculator", tone: "cyan", requires: [],
+    description: "ປຶ້ມບັນຊີ, ເງິນສົດ-ທະນາຄານ, ລູກໜີ້-ເຈົ້າໜີ້, ງົບປະມານ, ຊັບສົມບັດຄົງທີ່, ປິດງວດ ແລະ ລາຍງານການເງິນ",
+    menus: [
+      "/account/journal", "/account/chart", "/account/ledger", "/account/cash-bank", "/account/trial-balance", "/account/statements",
+      "/account/receivable", "/account/payable", "/account/budget", "/account/fixed-assets", "/account/closing",
+    ],
+    api: ["/budget", "/fixed-asset", "/period-close", "/fx-reval", "/bank-rec"],
   },
-  {
-    code: "arap", name_la: "ລູກໜີ້ ແລະ ເຈົ້າໜີ້", name_en: "Receivables & payables", requires: ["accounting"],
-    menus: ["/account/receivable", "/account/payable"], api: [],
-  },
-  { code: "budget", name_la: "ງົບປະມານ", name_en: "Budget", requires: ["accounting"], menus: ["/account/budget"], api: ["/budget"] },
-  {
-    code: "lao_compliance", name_la: "ຊັບສົມບັດຄົງທີ່ ແລະ ປິດງວດບັນຊີ", name_en: "Fixed assets & period closing", requires: ["accounting"],
-    menus: ["/account/fixed-assets", "/account/closing"],
-    api: ["/fixed-asset", "/period-close", "/fx-reval", "/bank-rec"],
-  },
-  {
-    code: "loans", name_la: "ເງິນກູ້", name_en: "Loans", requires: ["accounting"],
-    menus: ["/account/loans"], api: ["/loan"],
-  },
-  // ສະຖາບັນການເງິນ / ປ່ອຍກູ້ໃຫ້ລູກຄ້າ — ສັນຍາແມ່ນເງິນໃຫ້ກູ້: ຮັບຊຳລະຜ່ານ /loan/pay, ດອກເບ້ຍຄ້າງຢູ່ໜ້າຕ່າງ ເງິນກູ້ → ຕ້ອງມີ loans ນຳ
-  {
-    code: "credit", name_la: "ລະບົບສິນເຊື່ອ", name_en: "Credit system", requires: ["accounting", "loans"],
-    menus: ["/credit/overview", "/credit/customers", "/credit/applications", "/credit/contracts", "/credit/collections", "/credit/classification", "/credit/reports", "/credit/settings"], api: ["/credit"],
-  },
-  { code: "hr", name_la: "ພະນັກງານ", name_en: "Employees", requires: [], menus: ["/hr/employees", "/hr/movements"], api: ["/movement"] },
-  {
-    code: "attendance", name_la: "ເຂົ້າ-ອອກວຽກ ແລະ ລາພັກ", name_en: "Attendance & leave", requires: ["hr"],
-    menus: ["/hr/attendance", "/me/work"],
-    api: ["/attendance", "/leave", "/correction", "/overtime", "/shift"],
-  },
-  {
-    code: "payroll", name_la: "ເງິນເດືອນ", name_en: "Payroll", requires: ["hr"],
-    menus: ["/hr/payroll", "/me/pay"], api: ["/payroll", "/advance", "/allowance"],
-  },
+  // HR — ກອບ "ບຸກຄະລາກອນ" (ຕັ້ງຄ່າຂໍ້ມູນພື້ນຖານ /hr = ພື້ນຖານ) + ໜ້າຂອງຂ້ອຍທີ່ເປັນຂອງ HR + app ພະນັກງານ (ຜູ້ຊ່ວຍ AI)
   // ໜ້າ "ວຽກຂອງຂ້ອຍ" (/me/tasks) ມີແຜນວຽກ + ບັນທຶກ (ພື້ນຖານ) ນຳ — ໜ້າເວັບຊ່ອນແຕ່ແຖບວຽກທີ່ໄດ້ຮັບ / ມອບໝາຍ
-  { code: "tasks", name_la: "ມອບໝາຍວຽກ", name_en: "Task assignment", requires: ["hr"], menus: ["/hr/tasks"], api: ["/task"] },
   {
-    code: "ai", name_la: "ຜູ້ຊ່ວຍ AI ໃນ app ພະນັກງານ", name_en: "AI assistant (staff app)", requires: ["hr"],
-    menus: [], api: ["/app/ai", "/app/voice"],
+    code: "hr", name_la: "HR", name_en: "HR", icon: "fa-people-group", tone: "sky", requires: [],
+    description: "ພະນັກງານ, ເຂົ້າ-ອອກວຽກ / ລາພັກ ຜ່ານ app, ເງິນເດືອນ, ມອບໝາຍວຽກ ແລະ ຜູ້ຊ່ວຍ AI ໃນ app ພະນັກງານ",
+    menus: ["/hr/employees", "/hr/movements", "/hr/attendance", "/hr/payroll", "/hr/tasks", "/me/work", "/me/pay"],
+    api: ["/attendance", "/leave", "/correction", "/overtime", "/shift", "/movement", "/payroll", "/advance", "/allowance", "/task", "/app/ai", "/app/voice"],
   },
+  // ສິນເຊື່ອ — ກອບ "ສິນເຊື່ອ ແລະ ເງິນກູ້" (ລວມ ເງິນກູ້ /account/loans); ລົງບັນຊີປ່ອຍກູ້ / ຮັບຊຳລະ → ຕ້ອງມີບັນຊີ
+  {
+    code: "credit", name_la: "ສິນເຊື່ອ", name_en: "Credit", icon: "fa-hand-holding-dollar", tone: "emerald", requires: ["accounting"],
+    description: "ລູກຄ້າສິນເຊື່ອ, ຄຳຮ້ອງ-ອະນຸມັດ, ສັນຍາ, ຮັບຊຳລະ / ຕິດຕາມໜີ້, ຈັດຊັ້ນໜີ້, ລາຍງານ ແລະ ເງິນກູ້",
+    menus: [
+      "/account/loans", "/credit/overview", "/credit/customers", "/credit/applications", "/credit/contracts",
+      "/credit/collections", "/credit/classification", "/credit/reports", "/credit/settings",
+    ],
+    api: ["/loan", "/credit"],
+  },
+  // ໂມດູນໃໝ່: ເພີ່ມອີກແຖວໃນນີ້ (code, ຊື່, ໄອຄອນ, ເມນູ, prefix ຂອງ API) — office ແລະ ເວັບ bansi ອ່ານຈາກນີ້ເອງ
 ] as const;
 
 export type ModuleCode = (typeof MODULES)[number]["code"];
 const CODES = new Set<string>(MODULES.map((m) => m.code));
 export const ALL_MODULES = MODULES.map((m) => m.code) as ModuleCode[];
 
-/** ລວມໂມດູນທີ່ຕ້ອງມີນຳ (ເງິນເດືອນ → ພະນັກງານ, ງົບປະມານ → ບັນຊີ …) */
+/** ລວມໂມດູນທີ່ຕ້ອງມີນຳ (ສິນເຊື່ອ → ບັນຊີ …) */
 export const withRequired = (codes: Iterable<ModuleCode>) => {
   const set = new Set<ModuleCode>(codes);
   for (const m of MODULES) if (set.has(m.code)) m.requires.forEach((code) => set.add(code as ModuleCode));
@@ -99,6 +89,8 @@ export type CompanyPlan = {
   modules: Set<ModuleCode>;
   expiresAt: string | null;
   trial: boolean;
+  /** month | year | once — null = ຍັງບໍ່ໄດ້ຕັ້ງ / ທົດລອງ */
+  billingCycle: string | null;
   maxUsers: number | null;
   maxEmployees: number | null;
 };
@@ -117,7 +109,7 @@ export const planOf = async (companyId: number): Promise<CompanyPlan> => {
   if (hit && Date.now() - hit.at < CACHE_MS) return hit.plan;
 
   const company = await Company.findByPk(companyId, {
-    attributes: ["_uuid", "package_id", "plan_expires_at", "plan_trial", "plan_addons", "plan_max_users", "plan_max_employees"],
+    attributes: ["_uuid", "package_id", "plan_expires_at", "plan_trial", "plan_addons", "plan_max_users", "plan_max_employees", "billing_cycle"],
     raw: true,
   }) as Company | null;
   const pkg = company?.package_id ? await Package.findByPk(company.package_id, { raw: true }) as Package | null : null;
@@ -130,6 +122,7 @@ export const planOf = async (companyId: number): Promise<CompanyPlan> => {
     modules: withRequired(all ? ALL_MODULES : [...readModules(pkg!.modules), ...readModules(company?.plan_addons)]),
     expiresAt: company?.plan_expires_at ?? null,
     trial: Number(company?.plan_trial) === 1,
+    billingCycle: company?.billing_cycle ?? null,
     maxUsers: positive(company?.plan_max_users) ?? positive(pkg?.max_users),
     maxEmployees: positive(company?.plan_max_employees) ?? positive(pkg?.max_employees),
   };
@@ -176,17 +169,17 @@ export const trialPlanValues = async () => {
 const DRAFT_PACKAGES: { code: string; name_la: string; name_en: string; description: string; modules: ModuleCode[]; max_users: number; max_employees: number; sort: number }[] = [
   {
     code: "BASIC", name_la: "ເລີ່ມຕົ້ນ", name_en: "Starter", sort: 1, max_users: 3, max_employees: 10,
-    description: "ບັນຊີ ຮັບ-ຈ່າຍ, ເງິນສົດ-ທະນາຄານ, ລູກໜີ້-ເຈົ້າໜີ້ ແລະ ລາຍງານການເງິນ — ສຳລັບຮ້ານ / ທຸລະກິດນ້ອຍ",
-    modules: ["accounting", "arap"],
+    description: "ບັນຊີ — ສຳລັບຮ້ານ / ທຸລະກິດນ້ອຍ",
+    modules: ["accounting"],
   },
   {
     code: "STANDARD", name_la: "ທຸລະກິດ", name_en: "Business", sort: 2, max_users: 10, max_employees: 50,
-    description: "ເລີ່ມຕົ້ນ + ງົບປະມານ, ເງິນກູ້, ພະນັກງານ, ເຂົ້າ-ອອກວຽກ / ລາພັກ ຜ່ານ app ແລະ ເງິນເດືອນ (ລົງບັນຊີເອງ)",
-    modules: ["accounting", "arap", "budget", "loans", "hr", "attendance", "payroll"],
+    description: "ບັນຊີ + HR (ພະນັກງານ, ເຂົ້າ-ອອກວຽກ, ເງິນເດືອນ)",
+    modules: ["accounting", "hr"],
   },
   {
     code: "PRO", name_la: "ຄົບຊຸດ", name_en: "Complete", sort: 3, max_users: 30, max_employees: 200,
-    description: "ທຸກໂມດູນ: ທຸລະກິດ + ຊັບສົມບັດຄົງທີ່ / ປິດງວດຕາມມາດຕະຖານລາວ, ມອບໝາຍວຽກ ແລະ ຜູ້ຊ່ວຍ AI",
+    description: "ທຸກໂມດູນ: ບັນຊີ + HR + ສິນເຊື່ອ",
     modules: [...ALL_MODULES],
   },
 ];

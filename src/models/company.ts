@@ -3,6 +3,9 @@ import sequelize from "../config/database";
 import { autoSync } from "../utils/autoSync";
 import District from "./district";
 
+export const BILLING_CYCLES = ["month", "year", "once"] as const;
+export type BillingCycle = (typeof BILLING_CYCLES)[number];
+
 /**
  * ຂໍ້ມູນບໍລິສັດ — ມີແຖວດຽວ. ທີ່ຢູ່ເກັບແຕ່ district_id (ແຂວງເອົາຈາກ tbl_district.province_id). ພິກັດ + scan_radius (ແມັດ) = ຂອບເຂດທີ່ພະນັກງານສະແກນເຂົ້າ-ອອກວຽກໄດ້.
  * QR ສະແກນເຂົ້າ-ອອກວຽກ: scan_token = ລະຫັດລັບໃນ QR ທີ່ຕິດໄວ້ບໍລິສັດ (ສ້າງໃໝ່ = QR ເກົ່າໃຊ້ບໍ່ໄດ້), scan_require_qr = 1
@@ -45,6 +48,8 @@ class Company extends Model {
   public plan_addons!: string | null;
   public plan_max_users!: number | null;
   public plan_max_employees!: number | null;
+  public billing_cycle!: BillingCycle | null;
+  public billing_price!: string | null;
   public createdAt!: Date;
   public updatedAt!: Date;
 }
@@ -132,6 +137,11 @@ Company.init(
     /** ຈຳນວນບັນຊີຜູ້ໃຊ້ / ພະນັກງານ ສູງສຸດ ສະເພາະບໍລິສັດນີ້ (ແທນຄ່າຂອງແພັກເກດ) — null = ຕາມແພັກເກດ */
     plan_max_users: DataTypes.INTEGER,
     plan_max_employees: DataTypes.INTEGER,
+    // ---- ການຂາຍ (ເຈົ້າຂອງລະບົບຕິດຕາມການຈ່າຍເງິນ — tbl_platform_payment) ----
+    /** month = ຈ່າຍລາຍເດືອນ, year = ລາຍປີ (ຄົບກຳນົດຈ່າຍ = plan_expires_at), once = ຊື້ຂາດ (ບໍ່ມີວັນໝົດອາຍຸ); null = ຍັງບໍ່ໄດ້ຕັ້ງ / ທົດລອງ */
+    billing_cycle: { type: DataTypes.STRING(10), comment: "month | year | once" },
+    /** ລາຄາທີ່ຕົກລົງຕໍ່ງວດ (ກີບ) — null = ຕາມລາຄາຂອງແພັກເກດ */
+    billing_price: DataTypes.DECIMAL(15, 2),
   },
   {
     sequelize,

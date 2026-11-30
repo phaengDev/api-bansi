@@ -80,8 +80,8 @@ const remindCheckout = async () => {
 const scheduleCheckoutReminders = () => {
     const tick = () => (0, tenantSchema_1.forEachCompany)(async () => {
         const companyId = (0, tenant_1.currentCompanyId)();
-        // ບໍລິສັດທີ່ບໍ່ໄດ້ຊື້ໂມດູນເຂົ້າ-ອອກວຽກ ຫຼື ໝົດອາຍຸ = ບໍ່ເຕືອນ
-        if (!(await (0, plans_1.companyUsesModule)(companyId, "attendance")))
+        // ບໍລິສັດທີ່ບໍ່ໄດ້ຊື້ໂມດູນ HR (ເຂົ້າ-ອອກວຽກ) ຫຼື ໝົດອາຍຸ = ບໍ່ເຕືອນ
+        if (!(await (0, plans_1.companyUsesModule)(companyId, "hr")))
             return;
         await remindCheckout();
     }, "checkout reminders");

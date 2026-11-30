@@ -1,10 +1,43 @@
 "use strict";
+var __createBinding = (this && this.__createBinding) || (Object.create ? (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    var desc = Object.getOwnPropertyDescriptor(m, k);
+    if (!desc || ("get" in desc ? !m.__esModule : desc.writable || desc.configurable)) {
+      desc = { enumerable: true, get: function() { return m[k]; } };
+    }
+    Object.defineProperty(o, k2, desc);
+}) : (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    o[k2] = m[k];
+}));
+var __setModuleDefault = (this && this.__setModuleDefault) || (Object.create ? (function(o, v) {
+    Object.defineProperty(o, "default", { enumerable: true, value: v });
+}) : function(o, v) {
+    o["default"] = v;
+});
+var __importStar = (this && this.__importStar) || (function () {
+    var ownKeys = function(o) {
+        ownKeys = Object.getOwnPropertyNames || function (o) {
+            var ar = [];
+            for (var k in o) if (Object.prototype.hasOwnProperty.call(o, k)) ar[ar.length] = k;
+            return ar;
+        };
+        return ownKeys(o);
+    };
+    return function (mod) {
+        if (mod && mod.__esModule) return mod;
+        var result = {};
+        if (mod != null) for (var k = ownKeys(mod), i = 0; i < k.length; i++) if (k[i] !== "default") __createBinding(result, mod, k[i]);
+        __setModuleDefault(result, mod);
+        return result;
+    };
+})();
 var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.setCompanyPlan = exports.updatePackage = exports.createPackage = exports.listPackages = exports.getMyPlan = void 0;
-const company_1 = __importDefault(require("../models/company"));
+const company_1 = __importStar(require("../models/company"));
 const package_1 = __importDefault(require("../models/package"));
 const userModel_1 = __importDefault(require("../models/userModel"));
 const employee_1 = __importDefault(require("../models/employee"));
@@ -30,6 +63,7 @@ const getMyPlan = async (req, res) => {
                 expires_at: plan.expiresAt,
                 days_left: (0, plans_1.daysLeft)(plan),
                 trial: plan.trial,
+                billing_cycle: plan.billingCycle,
                 expired: (0, plans_1.isExpired)(plan),
                 limits: { users: plan.maxUsers, employees: plan.maxEmployees },
                 usage: { users, employees },
@@ -54,16 +88,19 @@ const presentPackage = (row) => ({
     max_employees: row.max_employees,
     price_month: row.price_month === null ? null : Number(row.price_month),
     price_year: row.price_year === null ? null : Number(row.price_year),
+    price_once: row.price_once === null ? null : Number(row.price_once),
     sort: row.sort,
     status: row.status,
 });
-/** GET /platform/package — ທຸກແພັກເກດ + ລາຍການໂມດູນ (ຊື່ / ໂມດູນທີ່ຕ້ອງມີນຳ) */
+/** GET /platform/package — ທຸກແພັກເກດ + ລາຍການໂມດູນ (ຊື່, ໄອຄອນ, ສີ, ຄຳອະທິບາຍ, ໂມດູນທີ່ຕ້ອງມີນຳ) */
 const listPackages = async (_req, res) => {
     try {
         const rows = await package_1.default.findAll({ order: [["sort", "ASC"], ["_uuid", "ASC"]] });
         res.status(200).json({
             data: rows.map(presentPackage),
-            modules: plans_1.MODULES.map((m) => ({ code: m.code, name_la: m.name_la, name_en: m.name_en, requires: m.requires, menus: m.menus })),
+            modules: plans_1.MODULES.map((m) => ({
+                code: m.code, name_la: m.name_la, name_en: m.name_en, icon: m.icon, tone: m.tone, description: m.description, requires: m.requires, menus: m.menus,
+            })),
         });
     }
     catch (error) {
@@ -119,7 +156,7 @@ const parsePackage = (body, partial) => {
             return { error: "ຈຳນວນສູງສຸດຕ້ອງເປັນຕົວເລກ 0 ຂຶ້ນໄປ (ວ່າງ = ບໍ່ຈຳກັດ)" };
         out[key] = value;
     }
-    for (const key of ["price_month", "price_year"]) {
+    for (const key of ["price_month", "price_year", "price_once"]) {
         if (!has(key))
             continue;
         const value = priceOf(body[key]);
@@ -181,7 +218,8 @@ exports.updatePackage = updatePackage;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 /**
  * PUT /platform/company/:id/plan { package_id (null = ທຸກໂມດູນ), expires_at (null = ບໍ່ໝົດອາຍຸ), trial, addons[],
- * max_users, max_employees (null = ຕາມແພັກເກດ) } — ສົ່ງສະເພາະຖັນທີ່ປ່ຽນກໍ່ໄດ້ (ລະບົບຂາຍພາຍນອກໃຊ້ໄດ້ຄືກັນ)
+ * max_users, max_employees (null = ຕາມແພັກເກດ), billing_cycle (month | year | once | null), billing_price (null = ຕາມແພັກເກດ) }
+ * — ສົ່ງສະເພາະຖັນທີ່ປ່ຽນກໍ່ໄດ້ (ລະບົບຂາຍພາຍນອກໃຊ້ໄດ້ຄືກັນ). ຮັບເງິນ / ຕໍ່ອາຍຸ ໃຊ້ POST /platform/company/:id/payment
  */
 const setCompanyPlan = async (req, res) => {
     try {
@@ -219,6 +257,18 @@ const setCompanyPlan = async (req, res) => {
             if (value === undefined)
                 return void res.status(400).json({ message: "ຈຳນວນສູງສຸດຕ້ອງເປັນຕົວເລກ 0 ຂຶ້ນໄປ (ວ່າງ = ຕາມແພັກເກດ)" });
             input[column] = value;
+        }
+        if (body.billing_cycle !== undefined) {
+            if (body.billing_cycle !== null && body.billing_cycle !== "" && !company_1.BILLING_CYCLES.includes(body.billing_cycle)) {
+                return void res.status(400).json({ message: "ແບບການຂາຍ: month, year ຫຼື once" });
+            }
+            input.billing_cycle = body.billing_cycle || null;
+        }
+        if (body.billing_price !== undefined) {
+            const value = priceOf(body.billing_price);
+            if (value === undefined)
+                return void res.status(400).json({ message: "ລາຄາຕ້ອງເປັນຕົວເລກ 0 ຂຶ້ນໄປ (ວ່າງ = ຕາມແພັກເກດ)" });
+            input.billing_price = value;
         }
         await row.update({ ...input, updatedAt: new Date() });
         (0, plans_1.forgetPlanCache)();

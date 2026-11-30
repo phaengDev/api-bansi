@@ -1,9 +1,10 @@
 import { Router } from "express";
 import { createUpload, createUploadFile } from "../utils/uploadFile";
 import { verifyToken, login, checkSession } from "../middleware/auth";
-import { createCompany, listCompanies, setCompanyStatus } from "../controllers/platformController";
+import { createCompany, listCompanies, setCompanyStatus, updateCompanyInfo } from "../controllers/platformController";
+import { cancelPayment, listPayments, recordPayment } from "../controllers/platformBilling";
 import { createPackage, getMyPlan, listPackages, setCompanyPlan, updatePackage } from "../controllers/planController";
-import { createAdmin, listAdmins, platformLogin, platformMe, requirePlatformAdmin, updateAdmin } from "../controllers/platformAuth";
+import { createAdmin, listAdmins, platformLogin, platformLoginWithOffice, platformMe, requirePlatformAdmin, updateAdmin } from "../controllers/platformAuth";
 import { appExpiredGuard, moduleGate } from "../middleware/planAccess";
 import { requirePermission } from "../middleware/permission";
 import { hideSalaryFields, requireSalaryAccess } from "../middleware/salaryAccess";
@@ -175,6 +176,7 @@ router.post("/user/login", login);
 
 // ================= ເຈົ້າຂອງລະບົບ (Ensure Line Office) — ບັນຊີແຍກ (tbl_platform_admin), token ຂອງຕົນເອງ; ບໍ່ຜ່ານ verifyToken ຂອງບໍລິສັດ
 router.post("/platform/auth/login", platformLogin);
+router.post("/platform/auth/office", platformLoginWithOffice);
 router.get("/platform/me", requirePlatformAdmin, platformMe);
 router.get("/platform/admins", requirePlatformAdmin, listAdmins);
 router.post("/platform/admins", requirePlatformAdmin, createAdmin);
@@ -182,7 +184,13 @@ router.put("/platform/admins/:id", requirePlatformAdmin, updateAdmin);
 router.get("/platform/company", requirePlatformAdmin, listCompanies);
 router.post("/platform/company", requirePlatformAdmin, createCompany);
 router.put("/platform/company/:id/status", requirePlatformAdmin, setCompanyStatus);
+router.put("/platform/company/:id", requirePlatformAdmin, companyLogoUpload, updateCompanyInfo);
+router.get("/platform/address", requirePlatformAdmin, getProvinces);
+router.post("/platform/map-link", requirePlatformAdmin, resolveMapLink);
 router.put("/platform/company/:id/plan", requirePlatformAdmin, setCompanyPlan);
+router.post("/platform/company/:id/payment", requirePlatformAdmin, recordPayment);
+router.get("/platform/payments", requirePlatformAdmin, listPayments);
+router.delete("/platform/payment/:id", requirePlatformAdmin, cancelPayment);
 router.get("/platform/package", requirePlatformAdmin, listPackages);
 router.post("/platform/package", requirePlatformAdmin, createPackage);
 router.put("/platform/package/:id", requirePlatformAdmin, updatePackage);
