@@ -33,6 +33,9 @@ class Employee extends Model {
   public position_id!: number | null;
   /** ຫົວໜ້າ (ລາຍງານຕໍ່ພະນັກງານຄົນນີ້) — ໂຄງຮ່າງການຈັດຕັ້ງ; null = ສູງສຸດ / ຍັງບໍ່ກຳນົດ */
   public reports_to_id!: number | null;
+  public branch_id!: number | null;
+  public scan_any_branch!: number;
+  public shift_id!: number | null;
   // ---- ຂໍ້ມູນເພີ່ມເຕີມ (ບໍ່ບັງຄັບ — ບໍລິສັດທີ່ບໍ່ໃຊ້ ປະໄວ້ຫວ່າງ) ----
   public nationality!: string | null;
   public ethnicity!: string | null;
@@ -118,6 +121,12 @@ Employee.init(
     },
     position_id: DataTypes.INTEGER,
     reports_to_id: DataTypes.INTEGER,
+    /** ສາຂາ (tbl_branch) — null = ສຳນັກງານໃຫຍ່; ໃຊ້ເມື່ອບໍລິສັດເປີດ use_branches */
+    branch_id: DataTypes.INTEGER,
+    /** 1 = ສະແກນເຂົ້າ-ອອກວຽກໄດ້ທຸກສາຂາ (ຜູ້ຈັດການ, ກວດກາ) — 0 = ສະເພາະສາຂາຂອງຕົນ */
+    scan_any_branch: { type: DataTypes.TINYINT, allowNull: false, defaultValue: 0 },
+    /** ກະປະຈຳ (tbl_shift) — null = ເວລາປົກກະຕິຂອງສາຂາ/ບໍລິສັດ; ໃຊ້ເມື່ອບໍລິສັດເປີດ use_shifts */
+    shift_id: DataTypes.INTEGER,
     nationality: DataTypes.STRING(60),
     ethnicity: DataTypes.STRING(60),
     religion: DataTypes.STRING(60),

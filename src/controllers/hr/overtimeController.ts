@@ -14,8 +14,9 @@ import { syncDraftPayroll } from "./payrollController";
 import { notify } from "./notificationController";
 import { selfEmployee } from "./attendanceController";
 import {
-  HHMM, PERIOD, currentPeriod, employedOn, findCompany, holidaysBetween, isWorkday, monthOf, workRulesOf,
+  HHMM, PERIOD, currentPeriod, employedOn, isWorkday, monthOf,
 } from "./workCalendar";
+import { loadSchedule, workdaysFor } from "./workSchedule";
 
 /**
  * ການເຮັດວຽກລ່ວງເວລາ (OT) — HR ບັນທຶກມື້ທີ່ພະນັກງານເຮັດ OT (ຫຼາຍຄົນພ້ອມກັນໄດ້): ເວລາເລີ່ມ–ເລີກ (ຂ້າມທ່ຽງຄືນໄດ້) ຫຼື
@@ -30,7 +31,7 @@ const MAX_HOURS = 24;
 const employeeInclude = {
   model: Employee,
   as: "employee",
-  attributes: ["_uuid", "emp_code", "first_name", "last_name", "profile", "basic_salary"],
+  attributes: ["_uuid", "emp_code", "first_name", "last_name", "profile", "basic_salary", "branch_id", "shift_id"],
   include: [{ model: Department, as: "department", attributes: ["_uuid", "depart_name"] }],
 };
 
@@ -121,20 +122,24 @@ export const getOvertimes = async (req: Request, res: Response) => {
     const period = PERIOD.test(raw) ? raw : currentPeriod();
     const employeeId = Number(req.body?.employee_id) || null;
     const { start, end, dates } = monthOf(period);
-    const [rows, settings, company, holidays, paid] = await Promise.all([
+    const [rows, settings, sched, paid] = await Promise.all([
       Overtime.findAll({
         where: { work_date: { [Op.between]: [start, end] }, ...(employeeId ? { employee_id: employeeId } : {}) },
         include: [employeeInclude],
         order: [["work_date", "DESC"], ["start_time", "ASC"], ["_uuid", "ASC"]],
       }),
       loadPayrollSettings(),
-      findCompany(),
-      holidaysBetween(start, end),
+      loadSchedule(start, end, employeeId ? [employeeId] : null),
       payrollPaidFor(start),
     ]);
-    const rules = workRulesOf(company);
-    const days = dates.map((date) => ({ date, workday: isWorkday(date, rules, holidays), holiday: holidays.get(date) ?? null }));
-    const workdays = days.filter((d) => d.workday).length;
+    const days = dates.map((date) => ({ date, workday: isWorkday(date, sched.base, sched.holidays), holiday: sched.holidays.get(date) ?? null }));
+    // ມື້ເຮັດວຽກຂອງເດືອນ ຕາມເວລາ / ກະ ຂອງແຕ່ລະຄົນ (ຄືໃບເງິນເດືອນ)
+    const workdayCount = new Map<number, number>();
+    const workdaysOf = (emp: any) => {
+      const id = Number(emp?._uuid);
+      if (!workdayCount.has(id)) workdayCount.set(id, emp ? workdaysFor(sched, emp, dates).length : 0);
+      return workdayCount.get(id)!;
+    };
 
     const people = new Map<number, { employee: any; basic: number; rows: Overtime[] }>();
     for (const row of rows) {
@@ -146,6 +151,7 @@ export const getOvertimes = async (req: Request, res: Response) => {
     const summary = [...people.entries()].map(([employeeId, p]) => {
       const totals = otTotals(p.rows, settings);
       const byKind = Object.fromEntries(KINDS.map((k) => [k, p.rows.filter((r) => Number(r.kind) === k).reduce((n, r) => n + (Number(r.hours) || 0), 0)]));
+      const workdays = workdaysOf((p.rows[0] as any)?.employee);
       const hourly = workdays > 0 ? p.basic / workdays / Math.max(1, settings.ot_hours_per_day) : 0;
       return {
         employee_id: employeeId,
@@ -164,6 +170,7 @@ export const getOvertimes = async (req: Request, res: Response) => {
     const payOf = (row: Overtime) => {
       if (Number(row.pay_type) !== OT_PAY_RATE) return otFixedOf(row);
       const basic = Number((row as any).employee?.basic_salary) || 0;
+      const workdays = workdaysOf((row as any).employee);
       const hourly = workdays > 0 ? basic / workdays / Math.max(1, settings.ot_hours_per_day) : 0;
       return Math.round((hourly * (Number(row.hours) || 0) * otRateOf(Number(row.kind), settings)) / 100);
     };
@@ -196,18 +203,16 @@ export const getMyOvertime = async (req: Request, res: Response) => {
     const raw = String(req.query.period ?? "");
     const period = PERIOD.test(raw) ? raw : currentPeriod();
     const { start, end, dates } = monthOf(period);
-    const [rows, settings, company, holidays, paid] = await Promise.all([
+    const [rows, settings, sched, paid] = await Promise.all([
       Overtime.findAll({
         where: { employee_id: me._uuid, work_date: { [Op.between]: [start, end] } },
         order: [["work_date", "DESC"], ["start_time", "ASC"], ["_uuid", "ASC"]],
       }),
       loadPayrollSettings(),
-      findCompany(),
-      holidaysBetween(start, end),
+      loadSchedule(start, end, [me._uuid]),
       payrollPaidFor(start),
     ]);
-    const rules = workRulesOf(company);
-    const workdays = dates.filter((date) => isWorkday(date, rules, holidays)).length;
+    const workdays = workdaysFor(sched, me, dates).length;
     // ຄ່າແຮງຕໍ່ຊົ່ວໂມງ = ເງິນເດືອນ ÷ ມື້ເຮັດວຽກ ÷ ຊົ່ວໂມງຕໍ່ມື້ (ຄືກັບ POST /overtime/fetch)
     const hourly = workdays > 0 ? (Number(me.basic_salary) || 0) / workdays / Math.max(1, settings.ot_hours_per_day) : 0;
     const payOf = (row: Overtime) =>

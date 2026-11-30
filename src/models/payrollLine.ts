@@ -7,7 +7,7 @@ import Payroll from "./payroll";
 /**
  * ເງິນເດືອນລາຍຄົນຂອງໃບເງິນເດືອນ (UNIQUE payroll_id + employee_id). ຊື່/ພະແນກ/ບັນຊີທະນາຄານ ເກັບເປັນສຳເນົາ
  * ຕອນສ້າງ/ຄິດໄລ່ໃໝ່ (ໃບທີ່ຈ່າຍແລ້ວບໍ່ປ່ຽນຕາມຂໍ້ມູນພະນັກງານ). ສູດຢູ່ controllers/hr/payrollRules.ts:
- * ເງິນເດືອນຕາມວັນເຮັດວຽກ (base_pay) − ຫັກຂາດວຽກ − ຫັກມາຊ້າ + ເງິນອຸດໜູນ + ລ່ວງເວລາ + ໂບນັດ = gross;
+ * ເງິນເດືອນຕາມວັນເຮັດວຽກ (base_pay) − ຫັກຂາດວຽກ − ຫັກມາຊ້າ + ເງິນອຸດໜູນ + ລ່ວງເວລາ + ເງິນອຸດໜູນກະ + ໂບນັດ = gross;
  * net = gross − ປກສ ພະນັກງານ − ອາກອນ − ຫັກອື່ນ − ຫັກເງິນເບີກ. ລ່ວງເວລາ (overtime) ຄິດຈາກບັນທຶກ OT (overtime_mode 1) ຫຼື ປ້ອນເອງ (0).
  * ຫັກເງິນເບີກລ່ວງໜ້າ (advance_deduction): advance_mode 1 ຕາມງວດຂອງເດືອນ (advance_due), 0 ປ້ອນເອງ (ບໍ່ເກີນ advance_balance = ຍອດຄ້າງກ່ອນຫັກ).
  * deduction_mode / sso_mode / tax_mode = ນະໂຍບາຍສະເພາະຄົນຂອງແຕ່ລະກຸ່ມການຫັກ:
@@ -42,6 +42,9 @@ class PayrollLine extends Model {
   public ot_weighted_hours!: string;
   public ot_fixed_amount!: string;
   public overtime_mode!: number;
+  public shift_days!: number;
+  public shift_allowance!: string;
+  public minutes_per_day!: number | null;
   public bonus!: string;
   public gross!: string;
   public sso_base!: string;
@@ -126,6 +129,11 @@ PayrollLine.init(
     ot_fixed_amount: { type: DataTypes.DECIMAL(16, 2), allowNull: false, defaultValue: 0 },
     // 1 ຄິດຈາກບັນທຶກ OT, 0 ປ້ອນເອງ — ຄ່າເລີ່ມຕົ້ນຂອງຖັນ 0: ແຖວທີ່ມີກ່ອນມີບັນທຶກ OT ຍັງເປັນຈຳນວນທີ່ປ້ອນໄວ້; ແຖວໃໝ່ = 1
     overtime_mode: { type: DataTypes.TINYINT, allowNull: false, defaultValue: 0 },
+    // ເງິນອຸດໜູນກະ (tbl_shift.allowance) — ມື້ທີ່ມາວຽກໃນກະທີ່ມີເງິນອຸດໜູນ ແລະ ຍອດລວມ; ເຂົ້າ gross ເອງ
+    shift_days: count(),
+    shift_allowance: money(),
+    // ນາທີເຮັດວຽກຕໍ່ມື້ (ສະເລ່ຍຂອງມື້ເຮັດວຽກໃນເດືອນ ຕາມກະ/ສາຂາ) — ໃຊ້ຄິດຫັກມາຊ້າ; null = ແຖວເກົ່າ (ໃຊ້ເວລາຂອງບໍລິສັດ)
+    minutes_per_day: DataTypes.INTEGER,
     bonus: money(),
     gross: money(),
     sso_base: money(),

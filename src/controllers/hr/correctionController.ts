@@ -14,8 +14,9 @@ import { selfEmployee } from "./attendanceController";
 import { notify } from "./notificationController";
 import { syncDraftPayroll } from "./payrollController";
 import {
-  BY_HR, HHMM, PRESENT, atLao, clockOf, employedOn, findCompany, holidaysBetween, isWorkday, lateEarlyOf, nowLao, todayLao, workRulesOf,
+  BY_HR, HHMM, PRESENT, atWorkDay, clockOf, employedOn, lateEarlyOf, nowLao, outIsNextDay, todayLao,
 } from "./workCalendar";
+import { loadSchedule, planOf } from "./workSchedule";
 
 /**
  * ຄຳຮ້ອງແຈ້ງລືມສະແກນ / ຂໍແກ້ເວລາເຂົ້າ-ອອກວຽກ:
@@ -119,7 +120,9 @@ export const createMyCorrection = async (req: Request, res: Response) => {
     const finalIn = checkIn ?? clockOf(recorded?.check_in);
     const finalOut = checkOut ?? clockOf(recorded?.check_out);
     if (!finalIn) return fail("ມື້ນີ້ຍັງບໍ່ມີເວລາເຂົ້າວຽກ — ກະລຸນາປ້ອນເວລາເຂົ້າວຽກນຳ");
-    if (finalOut && finalOut <= finalIn) return fail("ເວລາອອກວຽກຕ້ອງຫຼັງເວລາເຂົ້າວຽກ");
+    // ກະຂ້າມທ່ຽງຄືນ: ເວລາອອກກ່ອນເວລາເຂົ້າ = ມື້ຖັດໄປ
+    const plan = planOf(await loadSchedule(date, date, [me._uuid]), me, date);
+    if (finalOut && finalOut <= finalIn && !outIsNextDay(plan.rules, finalIn, finalOut)) return fail("ເວລາອອກວຽກຕ້ອງຫຼັງເວລາເຂົ້າວຽກ");
 
     const pending = await AttendanceRequest.findOne({ where: { employee_id: me._uuid, work_date: date, status: PENDING } });
     if (pending) return fail(`ມີຄຳຮ້ອງຂອງວັນທີ ${dayText(date)} ລໍຖ້າອະນຸມັດຢູ່ແລ້ວ — ຍົກເລີກອັນເກົ່າກ່ອນ`);
@@ -227,26 +230,27 @@ export const approveCorrection = async (req: Request<{ id: string }>, res: Respo
     const inText = row.check_in ?? clockOf(current?.check_in);
     const outText = row.check_out ?? clockOf(current?.check_out);
     if (!inText) return fail(400, "ມື້ນີ້ບໍ່ມີເວລາເຂົ້າວຽກ — ອະນຸມັດບໍ່ໄດ້ (ໃຫ້ພະນັກງານສົ່ງໃໝ່ພ້ອມເວລາເຂົ້າ)");
-    if (outText && outText <= inText) return fail(400, "ເວລາອອກວຽກຕ້ອງຫຼັງເວລາເຂົ້າວຽກ");
-
-    const rules = workRulesOf(await findCompany(t));
-    const workday = isWorkday(date, rules, await holidaysBetween(date, date, t));
+    const plan = planOf(await loadSchedule(date, date, [Number(row.employee_id)], t), employee, date);
+    const nextDay = !!outText && outIsNextDay(plan.rules, inText, outText);
+    if (outText && outText <= inText && !nextDay) return fail(400, "ເວລາອອກວຽກຕ້ອງຫຼັງເວລາເຂົ້າວຽກ");
     // ເວລາທີ່ບໍ່ໄດ້ຂໍ = ຮັກສາເວລາສະແກນຈິງ ແລະ ພິກັດໄວ້
     const keep = (existing: Date | null | undefined, wanted: string | null, prefix: "in" | "out") => {
       if (!wanted) return { [`check_${prefix}`]: null };
       if (existing && clockOf(existing) === wanted) return { [`check_${prefix}`]: existing };
       return {
-        [`check_${prefix}`]: atLao(date, wanted),
+        [`check_${prefix}`]: atWorkDay(date, wanted, prefix === "out" && nextDay),
         [`${prefix}_latitude`]: null, [`${prefix}_longitude`]: null, [`${prefix}_distance`]: null, [`${prefix}_accuracy`]: null,
+        [`${prefix}_branch_id`]: null,
       };
     };
     const times: Record<string, any> = { ...keep(current?.check_in, inText, "in"), ...keep(current?.check_out, outText, "out") };
     const actor = Number(actorOf(req)) || null;
     const values = {
       ...times,
-      ...lateEarlyOf(rules, times.check_in, times.check_out, workday),
+      ...lateEarlyOf(plan.rules, date, times.check_in, times.check_out, plan.workday),
       status: PRESENT,
       source: BY_HR,
+      shift_id: plan.shift?._uuid ?? null,
       note: `ແຈ້ງລືມສະແກນ: ${row.reason}`.slice(0, 255),
       updatedbyid: actor,
     };

@@ -8,7 +8,13 @@ import { sendError } from "./bansiHelpers";
  * ອັດຕາອາກອນກຳໄລ ແລະ ນະໂຍບາຍບັນຊີ. ວັນທີປິດງວດ (lock_date) ປ່ຽນຜ່ານ /period-close ເທົ່ານັ້ນ
  */
 
-const FLAGS = ["use_vat", "use_fixed_assets", "use_withholding", "use_fx_revaluation", "use_bank_reconciliation", "use_credit", "credit_waiver_approval"] as const;
+const FLAGS = [
+  "use_vat", "use_fixed_assets", "use_withholding", "use_fx_revaluation", "use_bank_reconciliation", "use_credit", "credit_waiver_approval",
+  // HR: ສາຂາ / ກະເຮັດວຽກ — ປ່ຽນ = ມື້ເຮັດວຽກຂອງໃບເງິນເດືອນຮ່າງປ່ຽນ
+  "use_branches", "use_shifts",
+] as const;
+/** ຟັງຊັນທີ່ປ່ຽນມື້ / ເວລາເຮັດວຽກ — ເປີດ/ປິດ = ໃບເງິນເດືອນຮ່າງຄິດໃໝ່ */
+const SCHEDULE_FLAGS = ["use_branches", "use_shifts"] as const;
 const TEXTS: [field: "tax_id" | "chief_accountant" | "director" | "invoice_license", max: number][] = [
   ["tax_id", 50],
   ["invoice_license", 100],
@@ -75,7 +81,13 @@ export const updateAccountSetting = async (req: Request, res: Response) => {
     if (body.invoice_copies !== undefined) patch.invoice_copies = Number(body.invoice_copies) === 1 ? 1 : 2;
     if (body.policies !== undefined) patch.policies = String(body.policies ?? "").trim().slice(0, MAX_POLICIES) || null;
     const row = await loadAccountSetting();
+    const scheduleChanged = SCHEDULE_FLAGS.some((f) => patch[f] !== undefined && Number(patch[f]) !== Number(row[f]));
     await row.update({ ...patch, updatedAt: new Date() });
+    if (scheduleChanged) {
+      // import ຕອນໃຊ້ — payrollController ໃຊ້ຕັ້ງຄ່ານີ້ຢູ່ແລ້ວ (ກັນ import ວົນ)
+      const { syncDraftPayrolls } = await import("../hr/payrollController");
+      await syncDraftPayrolls();
+    }
     res.status(200).json({ message: "Successfully saved account settings", data: row });
   } catch (error) {
     sendError(res, error, "Error saving account settings");

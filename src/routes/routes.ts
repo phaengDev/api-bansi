@@ -135,6 +135,8 @@ import { getMyWorkHistory } from "../controllers/hr/historyController";
 import { getMyColleagues } from "../controllers/hr/teamController";
 import { autoAssignBosses, getMyOrg, getOrgChart, setBoss } from "../controllers/hr/orgController";
 import { createPosition, deletePosition, getPositionOption, getPositions, updatePosition } from "../controllers/hr/positionController";
+import { createBranch, deleteBranch, getBranchOptions, getBranchScanQr, getBranches, saveBranchScanQr, updateBranch } from "../controllers/hr/branchController";
+import { createShift, deleteShift, getRoster, getShifts, saveRoster, updateShift } from "../controllers/hr/shiftController";
 import { createHrOption, deleteHrOption, getHrOptionList, getHrOptions, updateHrOption } from "../controllers/hr/hrOptionController";
 import { deleteSkill, deleteSkillType, getSkills, saveSkill, saveSkillType, setEmployeeSkills } from "../controllers/hr/skillController";
 import { createResume, deleteResume, downloadResumeFile, updateResume } from "../controllers/hr/resumeController";
@@ -498,6 +500,14 @@ router.get("/position/option", getPositionOption);
 router.post("/position/create", requirePermission("creates"), createPosition);
 router.put("/position/:id", requirePermission("updates"), updatePosition);
 router.delete("/position/:id", requirePermission("deletes"), deletePosition);
+// ສາຂາ (ບໍລິສັດທີ່ເປີດ use_branches) — ຈຸດສະແກນ / QR / ເວລາຂອງແຕ່ລະສາຂາ; ລະຫັດລັບ QR ອ່ານສະເພາະ HR
+router.get("/branch/fetch", getBranches);
+router.get("/branch/option", getBranchOptions);
+router.post("/branch/create", requirePermission("creates"), createBranch);
+router.get("/branch/scan-qr/:id", requirePermission("updates"), getBranchScanQr);
+router.put("/branch/scan-qr/:id", requirePermission("updates"), saveBranchScanQr);
+router.put("/branch/:id", requirePermission("updates"), AUDIT.branchUpdate, updateBranch);
+router.delete("/branch/:id", requirePermission("deletes"), AUDIT.branchDelete, deleteBranch);
 router.get("/org/chart", getOrgChart);
 router.get("/org/me", getMyOrg);
 router.put("/org/boss/:id", requirePermission("updates"), setBoss);
@@ -603,6 +613,13 @@ router.post("/attendance/monthly", getMonthlyAttendance);
 router.post("/attendance/records", getEmployeeAttendance);
 router.post("/attendance/save", requirePermission("updates"), saveAttendance);
 router.delete("/attendance/:id", requirePermission("deletes"), deleteAttendance);
+// ກະເຮັດວຽກ + ຕາຕະລາງໝູນກະ (ບໍລິສັດທີ່ເປີດ use_shifts)
+router.get("/shift/fetch", getShifts);
+router.post("/shift/create", requirePermission("creates"), createShift);
+router.post("/shift/roster", getRoster);
+router.post("/shift/roster/save", requirePermission("updates"), saveRoster);
+router.put("/shift/:id", requirePermission("updates"), AUDIT.shiftUpdate, updateShift);
+router.delete("/shift/:id", requirePermission("deletes"), AUDIT.shiftDelete, deleteShift);
 // ວັນພັກລັດຖະການ (ນອກຈາກວັນພັກປະຈຳອາທິດ) — ບໍ່ນັບເປັນມື້ເຮັດວຽກ
 // ວັນພັກຂອງປີ + ຈຳນວນວັນພັກແຕ່ລະປີ ສຳລັບ app ມືຖື
 router.get("/holiday/me", getMyHolidays);

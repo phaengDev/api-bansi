@@ -6,7 +6,8 @@ import { sendError } from "../bansi/bansiHelpers";
 import { profileUrl } from "./hrHelpers";
 import { loadPayrollSettings } from "./payrollRules";
 import { selfEmployee } from "./attendanceController";
-import { attendanceByEmployee, findCompany, holidaysBetween, monthOf, monthStatsOf, todayLao, workRulesOf } from "./workCalendar";
+import { attendanceByEmployee, monthOf, todayLao } from "./workCalendar";
+import { loadSchedule, monthStatsOf } from "./workSchedule";
 
 /**
  * ປະຫວັດການເຮັດວຽກໃນບໍລິສັດຂອງຕົນເອງ (app ມືຖື) — ວັນເລີ່ມວຽກ, ອາຍຸງານ, ຕຳແໜ່ງ/ພະແນກປັດຈຸບັນ
@@ -37,10 +38,9 @@ export const getMyWorkHistory = async (req: Request, res: Response) => {
     const lastMonth = year === thisYear ? Number(today.slice(5, 7)) : 12;
     const yearStart = `${year}-01-01`;
     const yearEnd = `${year}-12-31`;
-    const [company, settings, holidays, rowsById, overtime] = await Promise.all([
-      findCompany(),
+    const [sched, settings, rowsById, overtime] = await Promise.all([
+      loadSchedule(yearStart, yearEnd, [me._uuid]),
       loadPayrollSettings(),
-      holidaysBetween(yearStart, yearEnd),
       attendanceByEmployee([me._uuid], yearStart, yearEnd),
       Overtime.findAll({
         where: { employee_id: me._uuid, work_date: { [Op.between]: [yearStart, yearEnd] } },
@@ -48,7 +48,6 @@ export const getMyWorkHistory = async (req: Request, res: Response) => {
         raw: true,
       }),
     ]);
-    const rules = workRulesOf(company);
     const rows = rowsById.get(me._uuid) ?? new Map();
 
     const months: any[] = [];
@@ -56,7 +55,7 @@ export const getMyWorkHistory = async (req: Request, res: Response) => {
       for (let m = lastMonth; m >= firstMonth; m--) {
         const period = `${year}-${String(m).padStart(2, "0")}`;
         const { dates } = monthOf(period);
-        const { stats } = monthStatsOf(me, rows, dates, rules, holidays, today, settings.late_grace_minutes);
+        const { stats } = monthStatsOf(me, rows, dates, sched, today, settings.late_grace_minutes);
         const otHours = (overtime as any[])
           .filter((o) => String(o.work_date).startsWith(period))
           .reduce((n, o) => n + (Number(o.hours) || 0), 0);

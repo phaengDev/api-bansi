@@ -7,7 +7,8 @@ import Employee from "./employee";
 /**
  * ການເຂົ້າ-ອອກວຽກ — 1 ແຖວ ຕໍ່ ພະນັກງານ ຕໍ່ ວັນ (UNIQUE employee_id + work_date).
  * check_in / check_out ເປັນເວລາຈິງ (DATETIME), ພິກັດ + ໄລຍະຫ່າງຈາກບໍລິສັດ (ແມັດ) ເກັບໄວ້ກວດຄືນ.
- * late_minutes / early_minutes ຄິດຕອນບັນທຶກ ຈາກເວລາເຂົ້າ-ອອກວຽກຂອງບໍລິສັດໃນຕອນນັ້ນ (ປ່ຽນເວລາພາຍຫຼັງ ປະຫວັດບໍ່ປ່ຽນ).
+ * late_minutes / early_minutes ຄິດຕອນບັນທຶກ ຈາກເວລາເຮັດວຽກຂອງມື້ນັ້ນ (ກະ / ສາຂາ / ບໍລິສັດ) ໃນຕອນນັ້ນ (ປ່ຽນເວລາພາຍຫຼັງ ປະຫວັດບໍ່ປ່ຽນ).
+ * ກະຂ້າມທ່ຽງຄືນ: work_date = ມື້ເລີ່ມກະ, check_out ຢູ່ມື້ຖັດໄປ.
  * status: 1 ມາວຽກ, 2 ລາພັກ (ໄດ້ເງິນເດືອນ), 3 ລາພັກບໍ່ໄດ້ເງິນເດືອນ; source: 1 ສະແກນ (app), 2 HR ບັນທຶກ/ແກ້ໄຂ
  */
 class Attendance extends Model {
@@ -24,6 +25,9 @@ class Attendance extends Model {
   public out_longitude!: string | null;
   public out_distance!: number | null;
   public out_accuracy!: number | null;
+  public in_branch_id!: number | null;
+  public out_branch_id!: number | null;
+  public shift_id!: number | null;
   public late_minutes!: number;
   public early_minutes!: number;
   public status!: number;
@@ -59,6 +63,11 @@ Attendance.init(
     out_longitude: DataTypes.DECIMAL(10, 7),
     out_distance: DataTypes.INTEGER,
     out_accuracy: DataTypes.INTEGER,
+    /** ສາຂາທີ່ສະແກນເຂົ້າ / ອອກ (null = ສຳນັກງານໃຫຍ່ ຫຼື HR ບັນທຶກ) */
+    in_branch_id: DataTypes.INTEGER,
+    out_branch_id: DataTypes.INTEGER,
+    /** ກະຂອງມື້ນັ້ນຕອນບັນທຶກ (null = ເວລາປົກກະຕິ) — ມາຊ້າ/ອອກກ່ອນ ຄິດຈາກກະນີ້ */
+    shift_id: DataTypes.INTEGER,
     late_minutes: {
       type: DataTypes.INTEGER,
       allowNull: false,

@@ -1,0 +1,285 @@
+import moment from "moment";
+import { Op, Transaction } from "sequelize";
+import Attendance from "../../models/attendance";
+import Branch from "../../models/branch";
+import Company from "../../models/company";
+import Shift from "../../models/shift";
+import ShiftRoster from "../../models/shiftRoster";
+import { loadAccountSetting } from "../bansi/accountSettingController";
+import {
+  PRESENT, buildRules, dayStateOf, employedOn, findCompany, holidaysBetween, parseDaysOff, workRulesOf,
+  type DayState, type EmploymentRef, type WorkRules,
+} from "./workCalendar";
+
+/**
+ * ເວລາເຮັດວຽກຂອງແຕ່ລະຄົນແຕ່ລະມື້ — ບ່ອນດຽວທີ່ການເຂົ້າ-ອອກວຽກ, ລາພັກ, OT ແລະ ເງິນເດືອນ ໃຊ້ຮ່ວມກັນ.
+ * ລຳດັບ (ສາຂາ/ກະ ນັບສະເພາະເມື່ອບໍລິສັດເປີດ use_branches / use_shifts ໃນ tbl_account_setting):
+ * 1. ຕາຕະລາງກະຂອງມື້ນັ້ນ (tbl_shift_roster): ກະ = ເຮັດວຽກ, null = ມື້ພັກ
+ * 2. ກະປະຈຳຂອງພະນັກງານ (employee.shift_id) — ວັນພັກຂອງກະ (ບໍ່ຕັ້ງ = ຕາມຂໍ້ 3)
+ * 3. ເວລາຂອງສາຂາ (ຕັ້ງໄວ້) ຫຼື ຂອງບໍລິສັດ
+ * ວັນພັກທົ່ວບໍລິສັດ (tbl_holiday) ບໍ່ແມ່ນມື້ເຮັດວຽກສະເໝີ. ປິດທັງສອງ = ທຸກຄົນໃຊ້ເວລາຂອງບໍລິສັດ ຄືເກົ່າ
+ */
+
+export type HrFeatures = { useBranches: boolean; useShifts: boolean };
+
+/** ບໍລິສັດເປີດໃຊ້ສາຂາ / ກະ ບໍ່ */
+export const hrFeatures = async (t?: Transaction): Promise<HrFeatures> => {
+  const setting = await loadAccountSetting(t);
+  return { useBranches: Number(setting.use_branches) === 1, useShifts: Number(setting.use_shifts) === 1 };
+};
+
+/** ກະແບບຫຍໍ້ ທີ່ສົ່ງໃຫ້ໜ້າເວັບ / app */
+export type ShiftRef = {
+  _uuid: number;
+  code: string;
+  name: string;
+  color: string | null;
+  work_start: string;
+  work_end: string;
+  overnight: boolean;
+  allowance: number;
+};
+
+export const shiftRefOf = (row: Shift): ShiftRef => ({
+  _uuid: row._uuid,
+  code: row.code,
+  name: row.name,
+  color: row.color,
+  work_start: row.work_start,
+  work_end: row.work_end,
+  overnight: row.work_end <= row.work_start,
+  allowance: Math.round(Number(row.allowance) || 0),
+});
+
+/** ເວລາຂອງສາຂາ — ຕັ້ງເວລາເອງ (ເຂົ້າ+ອອກ) = ໃຊ້ຂອງສາຂາທັງໝົດ (ພັກທ່ຽງຂອງສາຂາ); ວັນພັກ null = ຂອງບໍລິສັດ */
+export const branchRulesOf = (branch: Pick<Branch, "work_start" | "work_end" | "break_start" | "break_end" | "days_off">, base: WorkRules): WorkRules => {
+  const daysOff = branch.days_off === null || branch.days_off === undefined ? base.daysOff : parseDaysOff(branch.days_off);
+  if (branch.work_start && branch.work_end) return buildRules(branch.work_start, branch.work_end, branch.break_start, branch.break_end, daysOff);
+  return { ...base, daysOff };
+};
+
+/** ເວລາຂອງກະ — ວັນພັກ null = ຕາມສາຂາ / ບໍລິສັດຂອງຄົນນັ້ນ */
+export const shiftRulesOf = (shift: Pick<Shift, "work_start" | "work_end" | "break_start" | "break_end" | "days_off">, fallbackDaysOff: number[]) =>
+  buildRules(
+    shift.work_start, shift.work_end, shift.break_start, shift.break_end,
+    shift.days_off === null || shift.days_off === undefined ? fallbackDaysOff : parseDaysOff(shift.days_off),
+  );
+
+export type Schedule = HrFeatures & {
+  company: Company | null;
+  base: WorkRules;
+  branchRules: Map<number, WorkRules>;
+  shifts: Map<number, Shift>;
+  /** employee_id → (ວັນທີ → shift_id | null ມື້ພັກ) */
+  roster: Map<number, Map<string, number | null>>;
+  holidays: Map<string, string>;
+};
+
+/** ພະນັກງານທີ່ຕ້ອງໃຊ້ຄິດເວລາ */
+export type ScheduleEmployee = EmploymentRef & { _uuid: number; branch_id?: number | null; shift_id?: number | null };
+
+/**
+ * ໂຫຼດທຸກຢ່າງທີ່ຕ້ອງໃຊ້ຄິດເວລາເຮັດວຽກໃນຊ່ວງ start–end — employeeIds = ຕາຕະລາງກະສະເພາະຄົນເຫຼົ່ານີ້ (null = ທຸກຄົນ)
+ */
+export const loadSchedule = async (start: string, end: string, employeeIds: number[] | null = null, t?: Transaction): Promise<Schedule> => {
+  const [company, features, holidays] = await Promise.all([findCompany(t), hrFeatures(t), holidaysBetween(start, end, t)]);
+  const base = workRulesOf(company);
+  const [branches, shifts, roster] = await Promise.all([
+    features.useBranches
+      ? Branch.findAll({ attributes: ["_uuid", "work_start", "work_end", "break_start", "break_end", "days_off"], transaction: t })
+      : Promise.resolve([] as Branch[]),
+    features.useShifts ? Shift.findAll({ transaction: t }) : Promise.resolve([] as Shift[]),
+    features.useShifts && (employeeIds === null || employeeIds.length)
+      ? ShiftRoster.findAll({
+        where: { work_date: { [Op.between]: [start, end] }, ...(employeeIds ? { employee_id: { [Op.in]: employeeIds } } : {}) },
+        attributes: ["employee_id", "work_date", "shift_id"],
+        raw: true,
+        transaction: t,
+      })
+      : Promise.resolve([] as ShiftRoster[]),
+  ]);
+  const rosterMap = new Map<number, Map<string, number | null>>();
+  for (const r of roster as any[]) {
+    const id = Number(r.employee_id);
+    if (!rosterMap.has(id)) rosterMap.set(id, new Map());
+    rosterMap.get(id)!.set(String(r.work_date), r.shift_id === null ? null : Number(r.shift_id));
+  }
+  return {
+    ...features,
+    company,
+    base,
+    branchRules: new Map(branches.map((b) => [b._uuid, branchRulesOf(b, base)])),
+    shifts: new Map(shifts.map((s) => [s._uuid, s])),
+    roster: rosterMap,
+    holidays,
+  };
+};
+
+/** ເວລາຂອງມື້ນັ້ນ: workday = ຕ້ອງມາວຽກ, rules = ເວລາ, shift = ກະ (null = ເວລາປົກກະຕິ), rostered = ມາຈາກຕາຕະລາງກະ */
+export type DayPlan = {
+  date: string;
+  workday: boolean;
+  holiday: string | null;
+  rules: WorkRules;
+  shift: ShiftRef | null;
+  branch_id: number | null;
+  rostered: boolean;
+};
+
+/** ເວລາປົກກະຕິຂອງຄົນ (ສາຂາ ຫຼື ບໍລິສັດ) — ບໍ່ນັບກະ */
+export const baseRulesOf = (sched: Schedule, emp: Pick<ScheduleEmployee, "branch_id">) =>
+  (sched.useBranches && emp.branch_id && sched.branchRules.get(Number(emp.branch_id))) || sched.base;
+
+export const planOf = (sched: Schedule, emp: Pick<ScheduleEmployee, "_uuid" | "branch_id" | "shift_id">, date: string): DayPlan => {
+  const holiday = sched.holidays.get(date) ?? null;
+  const base = baseRulesOf(sched, emp);
+  const branch_id = sched.useBranches && emp.branch_id ? Number(emp.branch_id) : null;
+  const weekday = moment(date, "YYYY-MM-DD").day();
+  if (sched.useShifts) {
+    const day = sched.roster.get(Number(emp._uuid));
+    if (day?.has(date)) {
+      const shift = sched.shifts.get(day.get(date) as number);
+      if (!shift) return { date, workday: false, holiday, rules: base, shift: null, branch_id, rostered: true };
+      return { date, workday: !holiday, holiday, rules: shiftRulesOf(shift, base.daysOff), shift: shiftRefOf(shift), branch_id, rostered: true };
+    }
+    const fixed = emp.shift_id ? sched.shifts.get(Number(emp.shift_id)) : undefined;
+    if (fixed) {
+      const rules = shiftRulesOf(fixed, base.daysOff);
+      return { date, workday: !holiday && !rules.daysOff.includes(weekday), holiday, rules, shift: shiftRefOf(fixed), branch_id, rostered: false };
+    }
+  }
+  return { date, workday: !holiday && !base.daysOff.includes(weekday), holiday, rules: base, shift: null, branch_id, rostered: false };
+};
+
+/** ມື້ເຮັດວຽກຂອງຄົນໃນລາຍການວັນທີ */
+export const workdaysFor = (sched: Schedule, emp: ScheduleEmployee, dates: string[]) => dates.filter((d) => planOf(sched, emp, d).workday);
+
+export type MonthStats = {
+  /** ມື້ເຮັດວຽກທັງເດືອນ (ບໍ່ລວມວັນພັກ) ຕາມເວລາ / ກະ ຂອງຄົນນັ້ນ */
+  workdays: number;
+  /** ມື້ເຮັດວຽກທີ່ເປັນພະນັກງານຢູ່ (ເຂົ້າວຽກກາງເດືອນ/ລາອອກ = ໜ້ອຍກວ່າ workdays) */
+  employed_days: number;
+  present_days: number;
+  late_days: number;
+  /** ນາທີມາຊ້າ / ອອກກ່ອນ ທີ່ເກີນນາທີຜ່ອນຜັນ (ມື້ທີ່ບໍ່ເກີນ ບໍ່ນັບ) */
+  late_minutes: number;
+  early_minutes: number;
+  leave_days: number;
+  unpaid_days: number;
+  absent_days: number;
+  offday_work_days: number;
+  /** ມື້ເຮັດວຽກທີ່ຍັງບໍ່ຮອດ (ລວມມື້ນີ້ທີ່ຍັງບໍ່ສະແກນ) */
+  pending_days: number;
+  /** ມື້ທີ່ມາວຽກໃນກະທີ່ມີເງິນອຸດໜູນ ແລະ ຍອດເງິນອຸດໜູນກະ (ກີບ) */
+  shift_days: number;
+  shift_allowance: number;
+  /** ນາທີເຮັດວຽກຕໍ່ມື້ (ສະເລ່ຍຂອງມື້ເຮັດວຽກ) — ໃຊ້ຄິດຫັກມາຊ້າ */
+  minutes_per_day: number;
+};
+
+/** ສະຖິຕິການເຂົ້າວຽກຂອງເດືອນ + ສະຖານະ ແລະ ເວລາຂອງແຕ່ລະມື້ (ລຽງຕາມ dates) */
+export const monthStatsOf = (
+  emp: ScheduleEmployee,
+  rows: Map<string, Attendance>,
+  dates: string[],
+  sched: Schedule,
+  today: string,
+  grace: number,
+) => {
+  const stats: MonthStats = {
+    workdays: 0, employed_days: 0, present_days: 0, late_days: 0, late_minutes: 0, early_minutes: 0,
+    leave_days: 0, unpaid_days: 0, absent_days: 0, offday_work_days: 0, pending_days: 0,
+    shift_days: 0, shift_allowance: 0, minutes_per_day: sched.base.minutesPerDay,
+  };
+  let workMinutes = 0;
+  const plans = dates.map((date) => planOf(sched, emp, date));
+  const states: DayState[] = plans.map((plan) => {
+    const { date, workday } = plan;
+    const employed = employedOn(emp, date);
+    if (workday) {
+      stats.workdays++;
+      workMinutes += plan.rules.minutesPerDay;
+    }
+    if (workday && employed) stats.employed_days++;
+    const row = rows.get(date);
+    const state = dayStateOf(date, workday, employed, row, today, grace);
+    if (!employed) return state;
+    if (state === "present" || state === "late") stats.present_days++;
+    if (state === "late") stats.late_days++;
+    if (state === "absent") stats.absent_days++;
+    if (state === "offwork") stats.offday_work_days++;
+    if (state === "pending" || state === "future") stats.pending_days++;
+    if (workday && state === "leave") stats.leave_days++;
+    if (workday && state === "unpaid") stats.unpaid_days++;
+    if (workday && row && Number(row.status) === PRESENT) {
+      const late = Number(row.late_minutes) || 0;
+      const early = Number(row.early_minutes) || 0;
+      if (late > grace) stats.late_minutes += late;
+      if (early > grace) stats.early_minutes += early;
+      if (plan.shift && plan.shift.allowance > 0) {
+        stats.shift_days++;
+        stats.shift_allowance += plan.shift.allowance;
+      }
+    }
+    return state;
+  });
+  if (stats.workdays > 0) stats.minutes_per_day = Math.max(1, Math.round(workMinutes / stats.workdays));
+  return { stats, states, plans };
+};
+
+// ================= ຈຸດສະແກນ (ສຳນັກງານໃຫຍ່ + ສາຂາ)
+
+/** ຈຸດສະແກນເຂົ້າ-ອອກວຽກ 1 ແຫ່ງ — branch_id null = ສຳນັກງານໃຫຍ່ (ຂໍ້ມູນບໍລິສັດ) */
+export type ScanZone = {
+  branch_id: number | null;
+  name: string;
+  latitude: number | null;
+  longitude: number | null;
+  scan_radius: number;
+  require_qr: boolean;
+  token: string | null;
+};
+
+const decimal = (value: unknown) => (value === null || value === undefined ? null : Number(value));
+
+export const headOfficeZone = (company: Company): ScanZone => ({
+  branch_id: null,
+  name: company.name_la,
+  latitude: decimal(company.latitude),
+  longitude: decimal(company.longitude),
+  scan_radius: Number(company.scan_radius) || 0,
+  require_qr: Number(company.scan_require_qr) === 1,
+  token: company.scan_token,
+});
+
+export const branchZone = (branch: Branch): ScanZone => ({
+  branch_id: branch._uuid,
+  name: branch.name,
+  latitude: decimal(branch.latitude),
+  longitude: decimal(branch.longitude),
+  scan_radius: Number(branch.scan_radius) || 0,
+  require_qr: Number(branch.scan_require_qr) === 1,
+  token: branch.scan_token,
+});
+
+/**
+ * ຈຸດສະແກນຂອງພະນັກງານ: own = ສາຂາຂອງຕົນ (null = ສາຂາຖືກປິດ), allowed = ບ່ອນທີ່ສະແກນໄດ້
+ * (ສາຂາຂອງຕົນ, ຫຼື ທຸກແຫ່ງເມື່ອ scan_any_branch = 1), all = ທຸກແຫ່ງທີ່ເປີດຢູ່ (ໃຊ້ບອກວ່າ QR ເປັນຂອງສາຂາໃດ).
+ * ບໍລິສັດບໍ່ໄດ້ເປີດສາຂາ = ສຳນັກງານໃຫຍ່ແຫ່ງດຽວ ຄືເກົ່າ
+ */
+export const scanZonesOf = async (
+  emp: { branch_id?: number | null; scan_any_branch?: number | null },
+  company: Company,
+  useBranches: boolean,
+) => {
+  const head = headOfficeZone(company);
+  if (!useBranches) return { own: head as ScanZone | null, allowed: [head], all: [head] };
+  const branches = await Branch.findAll({ where: { status: 1 }, order: [["sort", "ASC"], ["_uuid", "ASC"]] });
+  const all = [head, ...branches.map(branchZone)];
+  const own = emp.branch_id ? all.find((z) => z.branch_id === Number(emp.branch_id)) ?? null : head;
+  const allowed = Number(emp.scan_any_branch) === 1 ? all : own ? [own] : [];
+  return { own, allowed, all };
+};
+
+/** ຈຸດສະແກນແບບບໍ່ມີລະຫັດ QR (ສົ່ງໃຫ້ app) */
+export const publicZone = ({ token: _token, ...zone }: ScanZone) => zone;

@@ -240,6 +240,8 @@ export type LineInput = {
   overtime_mode: number;
   ot_weighted_hours: number;
   ot_fixed_amount: number;
+  /** ເງິນອຸດໜູນກະ (ຄິດຈາກມື້ທີ່ມາວຽກໃນກະ — workSchedule.monthStatsOf) */
+  shift_allowance?: number;
   bonus: number;
   other_deduction: number;
   deduction_mode: number;
@@ -263,7 +265,7 @@ export type LineInput = {
  * - ເງິນເດືອນຕາມວັນ = ພື້ນຖານ × ມື້ທີ່ເປັນພະນັກງານ ÷ ມື້ເຮັດວຽກຂອງເດືອນ (ເຂົ້າ/ອອກກາງເດືອນ)
  * - ຫັກຂາດວຽກ = ຄ່າແຮງຕໍ່ມື້ × (ຂາດ + ລາບໍ່ໄດ້ເງິນ); ຫັກມາຊ້າ = ຄ່າແຮງຕໍ່ນາທີ × ນາທີ (ຫັກບໍ່ເກີນເງິນເດືອນຕາມວັນ)
  * - ລ່ວງເວລາ = ຄ່າແຮງຕໍ່ມື້ ÷ ຊົ່ວໂມງຕໍ່ມື້ × ຊົ່ວໂມງຄູນອັດຕາ + OT ທີ່ກຳນົດເງິນເອງ (ຫຼື ຈຳນວນທີ່ປ້ອນເອງທັງໝົດ)
- * - gross = ເງິນເດືອນຕາມວັນ − ຫັກ + ເງິນອຸດໜູນ + ລ່ວງເວລາ + ໂບນັດ
+ * - gross = ເງິນເດືອນຕາມວັນ − ຫັກ + ເງິນອຸດໜູນ + ລ່ວງເວລາ + ເງິນອຸດໜູນກະ + ໂບນັດ
  * - ປກສ ຄິດຈາກ gross (ບໍ່ເກີນເພດານ); ອາກອນຄິດຈາກ gross − ປກສ ພະນັກງານ (− ລ່ວງເວລາທີ່ຍົກເວັ້ນ)
  * - ແຕ່ລະກຸ່ມ (ຂາດ/ຊ້າ, ປກສ, ອາກອນ) ຕາມ *_mode ຂອງຄົນນັ້ນ: ຕາມນະໂຍບາຍບໍລິສັດ (ປິດ = 0), ຫັກສະເໝີ, ບໍ່ຫັກ ຫຼື ປ້ອນເອງ
  * - ຫັກເງິນເບີກລ່ວງໜ້າ = ງວດຂອງເດືອນ (ຫັກບໍ່ເກີນເງິນທີ່ເຫຼືອ — ສ່ວນທີ່ຫັກບໍ່ໄດ້ຍົກໄປເດືອນໜ້າ) ຫຼື ປ້ອນເອງ (ບໍ່ເກີນຍອດຄ້າງ);
@@ -288,7 +290,8 @@ export const computeLine = (line: LineInput, settings: PayrollSettings, minutesP
     ? kip(line.overtime)
     : Math.round((daily / Math.max(1, settings.ot_hours_per_day)) * (Number(line.ot_weighted_hours) || 0)) + kip(line.ot_fixed_amount);
   const bonus = kip(line.bonus);
-  const gross = base_pay - absence_deduction - late_deduction + allowance + overtime + bonus;
+  const shift_allowance = kip(line.shift_allowance);
+  const gross = base_pay - absence_deduction - late_deduction + allowance + overtime + shift_allowance + bonus;
 
   const sso_base = settings.sso_salary_cap > 0 ? Math.min(gross, settings.sso_salary_cap) : gross;
   const ssoOf = (rate: number) => () => Math.round((sso_base * rate) / 100);
@@ -306,7 +309,7 @@ export const computeLine = (line: LineInput, settings: PayrollSettings, minutesP
   const net = beforeAdvance - advance_deduction;
 
   return {
-    basic_salary: basic, base_pay, absence_deduction, late_deduction, allowance, overtime, bonus, gross,
+    basic_salary: basic, base_pay, absence_deduction, late_deduction, allowance, overtime, shift_allowance, bonus, gross,
     sso_base, sso_employee, sso_employer, taxable, tax, other_deduction, advance_deduction, net,
   };
 };

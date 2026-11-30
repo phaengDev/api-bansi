@@ -22,6 +22,8 @@ import { optionError } from "./hrOptionController";
 import { levelsOf } from "./skillController";
 import { bossError, releaseReports } from "./orgController";
 import District from "../../models/district";
+import Branch from "../../models/branch";
+import Shift from "../../models/shift";
 import Users from "../../models/userModel";
 import Banks from "../../models/bankModel";
 import { url } from "../../utils";
@@ -292,6 +294,27 @@ const parseInput = async (body: any, existing?: Employee): Promise<EmployeeInput
     const error = await bossError(existing?._uuid ?? null, bossId);
     if (error) return { error };
     input.reports_to_id = bossId;
+  }
+
+  // ສາຂາ (null = ສຳນັກງານໃຫຍ່) ແລະ ກະປະຈຳ (null = ເວລາປົກກະຕິ) — ອັນທີ່ປິດແລ້ວ ໃຊ້ໄດ້ສະເພາະຄົນທີ່ມີຢູ່ແລ້ວ
+  if (has("branch_id")) {
+    const branchId = Number(body.branch_id) || null;
+    if (branchId) {
+      const branch = await Branch.findByPk(branchId, { attributes: ["_uuid", "status"] });
+      if (!branch) return { error: "ບໍ່ພົບສາຂາ" };
+      if (Number(branch.status) !== 1 && branchId !== existing?.branch_id) return { error: "ສາຂານີ້ຖືກປິດແລ້ວ" };
+    }
+    input.branch_id = branchId;
+  }
+  if (has("scan_any_branch")) input.scan_any_branch = Number(body.scan_any_branch) === 1 ? 1 : 0;
+  if (has("shift_id")) {
+    const shiftId = Number(body.shift_id) || null;
+    if (shiftId) {
+      const shift = await Shift.findByPk(shiftId, { attributes: ["_uuid", "status"] });
+      if (!shift) return { error: "ບໍ່ພົບກະ" };
+      if (Number(shift.status) !== 1 && shiftId !== existing?.shift_id) return { error: "ກະນີ້ຖືກປິດແລ້ວ" };
+    }
+    input.shift_id = shiftId;
   }
 
   // ---- ຂໍ້ມູນເພີ່ມເຕີມ (ບໍ່ບັງຄັບ) ----

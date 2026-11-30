@@ -19,6 +19,8 @@ import SalaryAdvance from "../models/salaryAdvance";
 import Users from "../models/userModel";
 import MainMenu from "../models/mainMenuModel";
 import CompanyDocument from "../models/companyDocument";
+import Branch from "../models/branch";
+import Shift from "../models/shift";
 import ExpenseRecurring from "../models/expenseRecurring";
 import Loan, { LoanPayment } from "../models/loan";
 import { LoanApplication, LoanCustomer, LoanPenalty, LoanProduct, LoanRestructure, LoanWriteoff } from "../models/loanCredit";
@@ -36,11 +38,13 @@ const text = (...parts: unknown[]) => parts.filter((part) => part !== null && pa
 const INCOME_FIELDS = ["income_date", "incom_title", "acount_id_fk", "receive_type", "partner_id", "balances", "tax", "balance_income", "description", "status"];
 const EXPENSE_FIELDS = ["expense_date", "expense_title", "acount_id_fk", "pay_type", "partner_id", "payee_name", "bill_no", "subtotal", "tax", "balance_expense", "description", "status"];
 const DOC_FIELDS = ["doc_date", "due_date", "partner_id", "exchange_rate", "subtotal", "tax", "total", "status"];
-const EMPLOYEE_FIELDS = ["basic_salary", "bank_id", "bank_account_no", "department_id", "position_id", "work_status", "start_date", "end_date"];
+const EMPLOYEE_FIELDS = ["basic_salary", "bank_id", "bank_account_no", "department_id", "position_id", "branch_id", "shift_id", "scan_any_branch", "work_status", "start_date", "end_date"];
+const BRANCH_FIELDS = ["branch_code", "name", "latitude", "longitude", "scan_radius", "work_start", "work_end", "break_start", "break_end", "days_off", "status"];
+const SHIFT_FIELDS = ["code", "name", "work_start", "work_end", "break_start", "break_end", "days_off", "allowance", "status"];
 const PAYROLL_LINE_FIELDS = ["allowance", "bonus", "overtime", "other_deduction", "advance_deduction", "tax", "sso_employee", "net", "note"];
 const USER_FIELDS = ["user_name", "status", "type_user", "employee_id", "creates", "updates", "deletes", "menu_access", "approve_leave", "approve_correction", "approve_advance"];
 const SETTING_FIELDS = ["accounting_mode", "number_format", "tax_id", "chief_accountant", "director", "use_vat", "use_fixed_assets", "use_withholding",
-  "use_fx_revaluation", "use_bank_reconciliation", "use_credit", "profit_tax_rate", "invoice_license", "invoice_account_id", "invoice_copies"];
+  "use_fx_revaluation", "use_bank_reconciliation", "use_credit", "use_branches", "use_shifts", "profit_tax_rate", "invoice_license", "invoice_account_id", "invoice_copies"];
 
 const income = { entity: "income", load: byPk(Incomes), label: (r: any) => text(r.number, r.incom_title) };
 const expense = { entity: "expense", load: byPk(Expenses), label: (r: any) => text(r.number, r.expense_title) };
@@ -133,6 +137,10 @@ export const AUDIT = {
   fiscalDelete: audit({ ...fiscal, action: "delete", fields: ["start_date", "end_date"] }),
   employeeUpdate: audit({ ...employee, action: "update", fields: EMPLOYEE_FIELDS }),
   employeeDelete: audit({ ...employee, action: "delete", fields: ["basic_salary", "department_id", "start_date"] }),
+  branchUpdate: audit({ entity: "branch", action: "update", load: byPk(Branch), label: (r: any) => text(r.branch_code, r.name), fields: BRANCH_FIELDS }),
+  branchDelete: audit({ entity: "branch", action: "delete", load: byPk(Branch), label: (r: any) => text(r.branch_code, r.name), fields: ["name"] }),
+  shiftUpdate: audit({ entity: "shift", action: "update", load: byPk(Shift), label: (r: any) => text(r.code, r.name), fields: SHIFT_FIELDS }),
+  shiftDelete: audit({ entity: "shift", action: "delete", load: byPk(Shift), label: (r: any) => text(r.code, r.name), fields: ["name"] }),
   employeeAppPassword: audit({ ...employee, action: "password" }),
   payrollPay: audit({ ...payroll, action: "pay", fields: ["status"] }),
   payrollUnpay: audit({ ...payroll, action: "unpay", fields: ["status"] }),

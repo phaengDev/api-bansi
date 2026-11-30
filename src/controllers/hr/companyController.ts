@@ -9,6 +9,7 @@ import { loadAccountSetting } from "../bansi/accountSettingController";
 import { COMPANY_FOLDER, companyLogoUrl, districtInclude } from "./hrHelpers";
 import { syncDraftPayrolls } from "./payrollController";
 import { ownCompanyWhere } from "../../utils/tenant";
+import { failed, parseBreak, parseDaysOff, parseHours, parseLocation, parseRadius } from "./workInput";
 
 /**
  * ຂໍ້ມູນບໍລິສັດ (ແຖວດຽວ) — ຊື່ ລາວ/ອັງກິດ, ໂລໂກ້, ເບີໂທ 1/2, ເລກອາກອນ, ທີ່ຢູ່, ພິກັດ + ໄລຍະສະແກນເຂົ້າ-ອອກວຽກ,
@@ -16,9 +17,6 @@ import { ownCompanyWhere } from "../../utils/tenant";
  * ເລກອາກອນ (tax_id) ເກັບຢູ່ tbl_account_setting ບ່ອນດຽວ (ໃບເກັບເງິນອາກອນ ແລະ ງົບການເງິນອ່ານຈາກນັ້ນ) — /company ອ່ານ-ຂຽນແທນ
  */
 
-const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
-const MIN_RADIUS = 10;
-const MAX_RADIUS = 1000;
 /** ເຄື່ອງແບບ: 0 ບໍ່ກຳນົດ, 1 ເສື້ອໂປໂລບໍລິສັດ, 2 ເສື້ອເຊີດ, 3 ເສື້ອທຳມະດາ */
 const UNIFORM_TYPES = 3;
 
@@ -78,13 +76,6 @@ export const getCompany = async (_req: Request, res: Response) => {
 
 const text = (value: unknown, max: number) => String(value ?? "").trim().slice(0, max) || null;
 
-/** ພິກັດ — ຫວ່າງ = null, ນອກຂອບເຂດ = NaN */
-const coordinate = (value: unknown, limit: number) => {
-  if (value === undefined || value === null || String(value).trim() === "") return null;
-  const n = Number(value);
-  return Number.isFinite(n) && Math.abs(n) <= limit ? Math.round(n * 1e7) / 1e7 : NaN;
-};
-
 const parseInput = async (body: any): Promise<Record<string, unknown> | { error: string }> => {
   const name = text(body.name_la, 200);
   if (!name) return { error: "ກະລຸນາປ້ອນຊື່ບໍລິສັດ (ພາສາລາວ)" };
@@ -92,41 +83,23 @@ const parseInput = async (body: any): Promise<Record<string, unknown> | { error:
   const districtId = Number(body.district_id) || null;
   if (districtId && !(await District.findByPk(districtId))) return { error: "ບໍ່ພົບເມືອງທີ່ເລືອກ" };
 
-  const latitude = coordinate(body.latitude, 90);
-  const longitude = coordinate(body.longitude, 180);
-  if (Number.isNaN(latitude) || Number.isNaN(longitude)) return { error: "ພິກັດບໍ່ຖືກຕ້ອງ" };
-  if ((latitude === null) !== (longitude === null)) return { error: "ກະລຸນາປ້ອນພິກັດໃຫ້ຄົບທັງ latitude ແລະ longitude" };
+  const location = parseLocation(body);
+  if (failed(location)) return location;
+  const { latitude, longitude } = location;
 
-  const radius = Math.round(Number(body.scan_radius));
-  if (!Number.isFinite(radius) || radius < MIN_RADIUS || radius > MAX_RADIUS) {
-    return { error: `ໄລຍະສະແກນຕ້ອງຢູ່ລະຫວ່າງ ${MIN_RADIUS}–${MAX_RADIUS} ແມັດ` };
-  }
+  const radius = parseRadius(body.scan_radius);
+  if (failed(radius)) return radius;
 
-  const start = String(body.work_start ?? "").trim();
-  const end = String(body.work_end ?? "").trim();
-  if (!TIME.test(start) || !TIME.test(end)) return { error: "ເວລາເຂົ້າ-ອອກວຽກບໍ່ຖືກຕ້ອງ (HH:mm)" };
-  if (end <= start) return { error: "ເວລາອອກວຽກຕ້ອງຫຼັງເວລາເຂົ້າວຽກ" };
+  const hours = parseHours(body);
+  if (failed(hours)) return hours;
+  const { work_start: start, work_end: end } = hours;
 
   // ພັກທ່ຽງ (ບໍ່ບັງຄັບ): ວ່າງທັງສອງ = ບໍ່ມີເວລາພັກທ່ຽງ; ບໍ່ສົ່ງມາ (ໜ້າເວັບລຸ້ນເກົ່າ) = ບໍ່ແຕະຂອງເດີມ
-  let lunch: { break_start: string | null; break_end: string | null } | null = null;
-  if (body.break_start !== undefined || body.break_end !== undefined) {
-    const breakStart = String(body.break_start ?? "").trim();
-    const breakEnd = String(body.break_end ?? "").trim();
-    if (!breakStart && !breakEnd) {
-      lunch = { break_start: null, break_end: null };
-    } else {
-      if (!TIME.test(breakStart) || !TIME.test(breakEnd)) return { error: "ເວລາພັກທ່ຽງບໍ່ຖືກຕ້ອງ (HH:mm) — ປ້ອນໃຫ້ຄົບທັງເວລາພັກ ແລະ ເວລາເຂົ້າວຽກຄືນ" };
-      if (breakEnd <= breakStart) return { error: "ເວລາເຂົ້າວຽກຄືນຕ້ອງຫຼັງເວລາພັກທ່ຽງ" };
-      if (breakStart <= start || breakEnd >= end) return { error: "ເວລາພັກທ່ຽງຕ້ອງຢູ່ລະຫວ່າງເວລາເຂົ້າ ແລະ ອອກວຽກ" };
-      lunch = { break_start: breakStart, break_end: breakEnd };
-    }
-  }
+  const lunch = parseBreak(body, start, end) ?? null;
+  if (failed(lunch)) return lunch;
 
-  // ວັນພັກ "6,0" ຫຼື ["6","0"] — 0 ອາທິດ … 6 ເສົາ, ຕ້ອງເຫຼືອວັນເຮັດວຽກຢ່າງໜ້ອຍ 1 ວັນ
-  const raw = Array.isArray(body.days_off) ? body.days_off : String(body.days_off ?? "").split(",");
-  const days = [...new Set(raw.map((d: unknown) => String(d).trim()).filter((d: string) => d !== ""))].map(Number);
-  if (days.some((d) => !Number.isInteger(d) || d < 0 || d > 6)) return { error: "ວັນພັກບໍ່ຖືກຕ້ອງ" };
-  if (days.length >= 7) return { error: "ຕ້ອງມີວັນເຮັດວຽກຢ່າງໜ້ອຍ 1 ວັນ" };
+  const days = parseDaysOff(body.days_off);
+  if (failed(days)) return days;
 
   // ເຄື່ອງແບບປະຈຳວັນ "3,1,1,2,2,3,3" (7 ຄ່າ ອາທິດ → ເສົາ) — ບໍ່ສົ່ງມາ (ໜ້າເວັບລຸ້ນເກົ່າ) = ບໍ່ແຕະຂອງເດີມ
   let uniform: { uniform_days: string | null } | null = null;
@@ -256,7 +229,7 @@ export const removeUniformPhoto = async (req: Request<{ type: string }>, res: Re
 export const QR_PREFIX = "BANSI-ATT:";
 export const qrPayload = (token: string) => `${QR_PREFIX}${token}`;
 
-const newToken = () => randomBytes(16).toString("hex");
+export const newToken = () => randomBytes(16).toString("hex");
 
 const presentQr = (row: Company) => ({
   payload: row.scan_token ? qrPayload(row.scan_token) : null,

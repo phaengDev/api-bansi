@@ -44,7 +44,7 @@ export const MODULES = [
   {
     code: "attendance", name_la: "ເຂົ້າ-ອອກວຽກ ແລະ ລາພັກ", name_en: "Attendance & leave", requires: ["hr"],
     menus: ["/hr/attendance", "/me/work"],
-    api: ["/attendance", "/leave", "/correction", "/overtime"],
+    api: ["/attendance", "/leave", "/correction", "/overtime", "/shift"],
   },
   {
     code: "payroll", name_la: "ເງິນເດືອນ", name_en: "Payroll", requires: ["hr"],

@@ -185,6 +185,9 @@ const INDEXES: [string, string, string[], boolean][] = [
   // ການເຂົ້າ-ອອກວຽກ ແລະ ເງິນເດືອນ — controllers/hr/attendanceController.ts, payrollController.ts
   ["tbl_attendance", "uq_attendance_employee_date", ["employee_id", "work_date"], true],
   ["tbl_attendance", "idx_attendance_date", ["work_date"], false],
+  // ກະເຮັດວຽກ — 1 ແຖວ ຕໍ່ ຄົນ ຕໍ່ ມື້ (controllers/hr/shiftController.ts)
+  ["tbl_shift_roster", "uq_shift_roster_employee_date", ["employee_id", "work_date"], true],
+  ["tbl_shift_roster", "idx_shift_roster_date", ["work_date"], false],
   ["tbl_overtime", "idx_overtime_date", ["work_date", "employee_id"], false],
   ["tbl_payroll_line", "uq_payroll_line_employee", ["payroll_id", "employee_id"], true],
   // ມອບໝາຍວຽກ (controllers/hr/taskController.ts)

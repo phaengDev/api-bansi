@@ -7,7 +7,8 @@ import { sendError } from "../bansi/bansiHelpers";
 import { aiTools, ProposedPlan } from "./aiTools";
 import { selfEmployee } from "./attendanceController";
 import { synthesize, voiceOf, VoiceError } from "./voiceController";
-import { findCompany, holidaysBetween, isWorkday, todayLao, workRulesOf } from "./workCalendar";
+import { todayLao } from "./workCalendar";
+import { loadSchedule, planOf } from "./workSchedule";
 
 /**
  * ຜູ້ຊ່ວຍ AI ຂອງແອັບພະນັກງານ (Claude) — ຖາມ-ຕອບທຸກຢ່າງທີ່ແອັບມີ ກ່ຽວກັບຕົນເອງ (ການເຂົ້າວຽກ, ວັນລາ, ເງິນເດືອນ,
@@ -82,7 +83,7 @@ const historyOf = (raw: unknown): Anthropic.Beta.BetaMessageParam[] | null => {
 };
 
 /** ແຜນທີ່ AI ສະເໜີ — ຕັດອັນທີ່ວັນທີຜິດ / ກ່ອນມື້ນີ້ອອກ ແລະ ເລື່ອນໄປມື້ເຮັດວຽກ */
-const plansOf = (raw: unknown, today: string, rules: ReturnType<typeof workRulesOf>, holidays: Map<string, string>): ProposedPlan[] => {
+const plansOf = (raw: unknown, today: string, isWorkday: (date: string) => boolean): ProposedPlan[] => {
   if (!Array.isArray(raw)) return [];
   const valid = (d: string) => /^\d{4}-\d{2}-\d{2}$/.test(d) && moment(d, "YYYY-MM-DD", true).isValid();
   return raw
@@ -96,7 +97,7 @@ const plansOf = (raw: unknown, today: string, rules: ReturnType<typeof workRules
     .map((p) => {
       // ມື້ເລີ່ມກົງວັນພັກ = ເລື່ອນໄປມື້ເຮັດວຽກຖັດໄປ (ບໍ່ເກີນມື້ສຸດທ້າຍ)
       let start = p.start_date;
-      for (let i = 0; i < 14 && start < p.end_date && !isWorkday(start, rules, holidays); i++) start = moment(start).add(1, "day").format("YYYY-MM-DD");
+      for (let i = 0; i < 14 && start < p.end_date && !isWorkday(start); i++) start = moment(start).add(1, "day").format("YYYY-MM-DD");
       return { ...p, start_date: start };
     })
     .slice(0, MAX_PLANS);
@@ -173,11 +174,12 @@ export const aiChat = async (req: Request, res: Response) => {
       return;
     }
 
-    const rules = workRulesOf(await findCompany());
-    const holidays = await holidaysBetween(today, moment(today).add(AHEAD_DAYS, "days").format("YYYY-MM-DD"));
+    // ມື້ເຮັດວຽກຂອງຄົນຖາມເອງ (ສາຂາ / ກະ / ຕາຕະລາງກະ)
+    const sched = await loadSchedule(today, moment(today).add(AHEAD_DAYS, "days").format("YYYY-MM-DD"), [self.employee._uuid]);
+    const isWorkday = (date: string) => planOf(sched, self.employee as any, date).workday;
     const proposed: ProposedPlan[] = [];
     const tools = aiTools(req, self.employee._uuid, today, (raw) => {
-      const valid = plansOf(raw, today, rules, holidays).slice(0, MAX_PLANS - proposed.length);
+      const valid = plansOf(raw, today, isWorkday).slice(0, MAX_PLANS - proposed.length);
       proposed.push(...valid);
       return valid.length;
     });
