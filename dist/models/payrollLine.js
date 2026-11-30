@@ -11,7 +11,7 @@ const payroll_1 = __importDefault(require("./payroll"));
 /**
  * ເງິນເດືອນລາຍຄົນຂອງໃບເງິນເດືອນ (UNIQUE payroll_id + employee_id). ຊື່/ພະແນກ/ບັນຊີທະນາຄານ ເກັບເປັນສຳເນົາ
  * ຕອນສ້າງ/ຄິດໄລ່ໃໝ່ (ໃບທີ່ຈ່າຍແລ້ວບໍ່ປ່ຽນຕາມຂໍ້ມູນພະນັກງານ). ສູດຢູ່ controllers/hr/payrollRules.ts:
- * ເງິນເດືອນຕາມວັນເຮັດວຽກ (base_pay) − ຫັກຂາດວຽກ − ຫັກມາຊ້າ + ເງິນອຸດໜູນ + ລ່ວງເວລາ + ເງິນອຸດໜູນກະ + ໂບນັດ = gross;
+ * ເງິນເດືອນຕາມວັນເຮັດວຽກ (base_pay) − ຫັກຂາດວຽກ − ຫັກມາຊ້າ + ເງິນອຸດໜູນ (ຕາມປະເພດ + ປ້ອນເອງ) + ລ່ວງເວລາ + ເງິນອຸດໜູນກະ + ໂບນັດ = gross;
  * net = gross − ປກສ ພະນັກງານ − ອາກອນ − ຫັກອື່ນ − ຫັກເງິນເບີກ. ລ່ວງເວລາ (overtime) ຄິດຈາກບັນທຶກ OT (overtime_mode 1) ຫຼື ປ້ອນເອງ (0).
  * ຫັກເງິນເບີກລ່ວງໜ້າ (advance_deduction): advance_mode 1 ຕາມງວດຂອງເດືອນ (advance_due), 0 ປ້ອນເອງ (ບໍ່ເກີນ advance_balance = ຍອດຄ້າງກ່ອນຫັກ).
  * deduction_mode / sso_mode / tax_mode = ນະໂຍບາຍສະເພາະຄົນຂອງແຕ່ລະກຸ່ມການຫັກ:
@@ -88,6 +88,15 @@ PayrollLine.init({
     shift_allowance: money(),
     // ນາທີເຮັດວຽກຕໍ່ມື້ (ສະເລ່ຍຂອງມື້ເຮັດວຽກໃນເດືອນ ຕາມກະ/ສາຂາ) — ໃຊ້ຄິດຫັກມາຊ້າ; null = ແຖວເກົ່າ (ໃຊ້ເວລາຂອງບໍລິສັດ)
     minutes_per_day: sequelize_1.DataTypes.INTEGER,
+    // ເງິນອຸດໜູນຕາມປະເພດ (ຕຳແໜ່ງ / ລາຍຄົນ — controllers/hr/payTerms.ts): ລວມ, ສ່ວນທີ່ບໍ່ຄິດອາກອນ, ສ່ວນທີ່ບໍ່ນັບ ປກສ,
+    // ລາຍການ (JSON [{ type_id, name, basis, amount, days, taxable, in_sso }]); allowance = ເງິນອຸດໜູນອື່ນທີ່ປ້ອນເອງ
+    allowance_auto: money(),
+    allowance_untaxed: money(),
+    allowance_no_sso: money(),
+    allowance_items: sequelize_1.DataTypes.TEXT,
+    // ເງິນເດືອນປ່ຽນກາງເດືອນ: ເງິນເດືອນຕາມວັນທີ່ແບ່ງຕາມມື້ ແລະ ຊ່ວງເງິນເດືອນ (JSON [{ from, to, salary }]) — null = ບໍ່ປ່ຽນ
+    prorated_base: { type: sequelize_1.DataTypes.DECIMAL(16, 2), allowNull: true },
+    salary_segments: sequelize_1.DataTypes.TEXT,
     bonus: money(),
     gross: money(),
     sso_base: money(),

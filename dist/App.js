@@ -12,6 +12,7 @@ const glSeed_1 = require("./controllers/bansi/glSeed");
 const notificationController_1 = require("./controllers/hr/notificationController");
 const myWorkPlanController_1 = require("./controllers/hr/myWorkPlanController");
 const checkoutReminder_1 = require("./controllers/hr/checkoutReminder");
+const movementController_1 = require("./controllers/hr/movementController");
 const os_1 = require("os");
 const PORT = process.env.PORT || 8888;
 const getPositiveNumber = (value, fallback) => {
@@ -65,6 +66,8 @@ async function startServer() {
     (0, myWorkPlanController_1.scheduleWorkPlanReminders)();
     // ຮອດເວລາເລີກວຽກ ເຕືອນຄົນທີ່ຍັງບໍ່ສະແກນອອກ (ສຽງເວົ້າ "ຢ່າລືມກົດອອກວຽກ")
     (0, checkoutReminder_1.scheduleCheckoutReminders)();
+    // ການເຄື່ອນໄຫວພະນັກງານທີ່ອະນຸມັດແລ້ວ ແລະ ຮອດວັນມີຜົນ → ປ່ຽນຂໍ້ມູນພະນັກງານເອງ (ທຸກຊົ່ວໂມງ)
+    (0, movementController_1.scheduleMovementApply)();
     server_1.default.listen(PORT, () => {
         console.log(`🚀 Server running at:`);
         console.log(`   Local:   http://localhost:${PORT}`);

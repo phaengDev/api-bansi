@@ -22,7 +22,7 @@ const menuController_1 = require("./menuController");
  * ສິດ creates / updates / deletes: 1 = ອະນຸຍາດ, 2 = ບໍ່ອະນຸຍາດ; status 1 ໃຊ້ງານ, 0 ປິດ (login ບໍ່ໄດ້).
  * ຜູກກັບພະນັກງານໄດ້ (employee_id) — ໜຶ່ງພະນັກງານມີໄດ້ບັນຊີດຽວ. ສິດຂອງຜູ້ເອີ້ນກວດຢູ່ routes (requirePermission);
  * ຕົນເອງປິດບັນຊີ, ຖອນສິດແກ້ໄຂ ຫຼື ລຶບບັນຊີຂອງຕົນເອງບໍ່ໄດ້ (ກັນລັອກຕົວເອງອອກຈາກລະບົບ).
- * ສິດອະນຸມັດຜ່ານ app (approve_leave / approve_correction / approve_advance: 1 ໄດ້, 0 ບໍ່ໄດ້) ໃຊ້ໄດ້ສະເພາະບັນຊີທີ່ຜູກພະນັກງານ —
+ * ສິດອະນຸມັດຜ່ານ app (approve_leave / approve_correction / approve_advance / approve_movement: 1 ໄດ້, 0 ບໍ່ໄດ້) ໃຊ້ໄດ້ສະເພາະບັນຊີທີ່ຜູກພະນັກງານ —
  * ບໍ່ຜູກ / ຖອນການຜູກ = ລ້າງເປັນ 0.
  * ເມນູທີ່ໃຊ້ໄດ້ (menu_access): null = ທຸກເມນູ, array ຂອງ tbl_main_menu._uuid = ສະເພາະເມນູນັ້ນ (ສົ່ງອອກເປັນ array ຫຼື null);
  * ບັນຊີຂອງຕົນເອງຕ້ອງມີເມນູ ຕັ້ງຄ່າຂໍ້ມູນພື້ນຖານ ສະເໝີ (ບ່ອນຈັດການຜູ້ໃຊ້)
@@ -32,7 +32,7 @@ const DENY = 2;
 const MIN_PASSWORD = 6;
 const PHONE = /^\+?\d{6,20}$/;
 const FLAGS = ["creates", "updates", "deletes"];
-const APPROVALS = ["approve_leave", "approve_correction", "approve_advance"];
+const APPROVALS = ["approve_leave", "approve_correction", "approve_advance", "approve_movement"];
 const includeAll = [
     { model: typeUserModel_1.default, as: "typeuser", attributes: ["_uuid", "names"] },
     {

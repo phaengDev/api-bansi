@@ -44,7 +44,7 @@ exports.MODULES = [
         code: "credit", name_la: "ລະບົບສິນເຊື່ອ", name_en: "Credit system", requires: ["accounting", "loans"],
         menus: ["/credit/overview", "/credit/customers", "/credit/applications", "/credit/contracts", "/credit/collections", "/credit/classification", "/credit/reports", "/credit/settings"], api: ["/credit"],
     },
-    { code: "hr", name_la: "ພະນັກງານ", name_en: "Employees", requires: [], menus: ["/hr/employees"], api: [] },
+    { code: "hr", name_la: "ພະນັກງານ", name_en: "Employees", requires: [], menus: ["/hr/employees", "/hr/movements"], api: ["/movement"] },
     {
         code: "attendance", name_la: "ເຂົ້າ-ອອກວຽກ ແລະ ລາພັກ", name_en: "Attendance & leave", requires: ["hr"],
         menus: ["/hr/attendance", "/me/work"],
@@ -52,7 +52,7 @@ exports.MODULES = [
     },
     {
         code: "payroll", name_la: "ເງິນເດືອນ", name_en: "Payroll", requires: ["hr"],
-        menus: ["/hr/payroll", "/me/pay"], api: ["/payroll", "/advance"],
+        menus: ["/hr/payroll", "/me/pay"], api: ["/payroll", "/advance", "/allowance"],
     },
     // ໜ້າ "ວຽກຂອງຂ້ອຍ" (/me/tasks) ມີແຜນວຽກ + ບັນທຶກ (ພື້ນຖານ) ນຳ — ໜ້າເວັບຊ່ອນແຕ່ແຖບວຽກທີ່ໄດ້ຮັບ / ມອບໝາຍ
     { code: "tasks", name_la: "ມອບໝາຍວຽກ", name_en: "Task assignment", requires: ["hr"], menus: ["/hr/tasks"], api: ["/task"] },

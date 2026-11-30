@@ -3,13 +3,14 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.publicZone = exports.scanZonesOf = exports.branchZone = exports.headOfficeZone = exports.monthStatsOf = exports.workdaysFor = exports.planOf = exports.baseRulesOf = exports.loadSchedule = exports.shiftRulesOf = exports.branchRulesOf = exports.shiftRefOf = exports.hrFeatures = void 0;
+exports.publicZone = exports.scanZonesOf = exports.branchZone = exports.headOfficeZone = exports.monthStatsOf = exports.workdaysFor = exports.planOf = exports.baseRulesOf = exports.branchOn = exports.loadSchedule = exports.shiftRulesOf = exports.branchRulesOf = exports.shiftRefOf = exports.hrFeatures = void 0;
 const moment_1 = __importDefault(require("moment"));
 const sequelize_1 = require("sequelize");
 const branch_1 = __importDefault(require("../../models/branch"));
 const shift_1 = __importDefault(require("../../models/shift"));
 const shiftRoster_1 = __importDefault(require("../../models/shiftRoster"));
 const accountSettingController_1 = require("../bansi/accountSettingController");
+const movementTimeline_1 = require("./movementTimeline");
 const workCalendar_1 = require("./workCalendar");
 /** ບໍລິສັດເປີດໃຊ້ສາຂາ / ກະ ບໍ່ */
 const hrFeatures = async (t) => {
@@ -45,7 +46,7 @@ exports.shiftRulesOf = shiftRulesOf;
 const loadSchedule = async (start, end, employeeIds = null, t) => {
     const [company, features, holidays] = await Promise.all([(0, workCalendar_1.findCompany)(t), (0, exports.hrFeatures)(t), (0, workCalendar_1.holidaysBetween)(start, end, t)]);
     const base = (0, workCalendar_1.workRulesOf)(company);
-    const [branches, shifts, roster] = await Promise.all([
+    const [branches, shifts, roster, branchMoves] = await Promise.all([
         features.useBranches
             ? branch_1.default.findAll({ attributes: ["_uuid", "work_start", "work_end", "break_start", "break_end", "days_off"], transaction: t })
             : Promise.resolve([]),
@@ -58,6 +59,7 @@ const loadSchedule = async (start, end, employeeIds = null, t) => {
                 transaction: t,
             })
             : Promise.resolve([]),
+        features.useBranches ? (0, movementTimeline_1.loadTimeline)(employeeIds, "branch", t) : Promise.resolve(new Map()),
     ]);
     const rosterMap = new Map();
     for (const r of roster) {
@@ -74,16 +76,28 @@ const loadSchedule = async (start, end, employeeIds = null, t) => {
         shifts: new Map(shifts.map((s) => [s._uuid, s])),
         roster: rosterMap,
         holidays,
+        branchMoves,
     };
 };
 exports.loadSchedule = loadSchedule;
+/** ສາຂາຂອງຄົນໃນວັນທີ date (ການຍ້າຍທີ່ອະນຸມັດແລ້ວ) — ບໍ່ສົ່ງວັນທີ = ສາຂາປັດຈຸບັນ */
+const branchOn = (sched, emp, date) => {
+    if (!sched.useBranches)
+        return null;
+    const id = date ? (0, movementTimeline_1.valueAt)(emp, sched.branchMoves.get(Number(emp._uuid)), "branch", date) : emp.branch_id;
+    return id ? Number(id) : null;
+};
+exports.branchOn = branchOn;
 /** ເວລາປົກກະຕິຂອງຄົນ (ສາຂາ ຫຼື ບໍລິສັດ) — ບໍ່ນັບກະ */
-const baseRulesOf = (sched, emp) => (sched.useBranches && emp.branch_id && sched.branchRules.get(Number(emp.branch_id))) || sched.base;
+const baseRulesOf = (sched, emp, date) => {
+    const branchId = (0, exports.branchOn)(sched, emp, date);
+    return (branchId && sched.branchRules.get(branchId)) || sched.base;
+};
 exports.baseRulesOf = baseRulesOf;
 const planOf = (sched, emp, date) => {
     const holiday = sched.holidays.get(date) ?? null;
-    const base = (0, exports.baseRulesOf)(sched, emp);
-    const branch_id = sched.useBranches && emp.branch_id ? Number(emp.branch_id) : null;
+    const base = (0, exports.baseRulesOf)(sched, emp, date);
+    const branch_id = (0, exports.branchOn)(sched, emp, date);
     const weekday = (0, moment_1.default)(date, "YYYY-MM-DD").day();
     if (sched.useShifts) {
         const day = sched.roster.get(Number(emp._uuid));

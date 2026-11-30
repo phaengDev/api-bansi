@@ -29,6 +29,7 @@ const orgController_1 = require("./orgController");
 const district_1 = __importDefault(require("../../models/district"));
 const branch_1 = __importDefault(require("../../models/branch"));
 const shift_1 = __importDefault(require("../../models/shift"));
+const movementController_1 = require("./movementController");
 const userModel_1 = __importDefault(require("../../models/userModel"));
 const bankModel_1 = __importDefault(require("../../models/bankModel"));
 const utils_1 = require("../../utils");
@@ -225,7 +226,8 @@ const text = (value, max) => String(value ?? "").trim().slice(0, max) || null;
  * ຂໍ້ມູນຈາກ body (multipart — ທຸກຄ່າເປັນຂໍ້ຄວາມ). existing = ແຖວເດີມຕອນແກ້ໄຂ: ຖັນທີ່ບໍ່ສົ່ງມາ ໃຊ້ຄ່າເດີມກວດ
  * (ເຊັ່ນ ຕຳແໜ່ງຕ້ອງຢູ່ໃນພະແນກ, ເມືອງຕ້ອງຢູ່ໃນແຂວງ)
  */
-const parseInput = async (body, existing) => {
+/** directEdit = ຜູ້ມີສິດອະນຸມັດການເຄື່ອນໄຫວ — ແກ້ ພະແນກ / ຕຳແໜ່ງ / ສາຂາ / ເງິນເດືອນ ໄດ້ໂດຍກົງ */
+const parseInput = async (body, existing, directEdit = false) => {
     const input = {};
     const has = (key) => body[key] !== undefined;
     const merged = (key) => (has(key) ? body[key] : existing?.[key]);
@@ -276,6 +278,21 @@ const parseInput = async (body, existing) => {
         if (email && !EMAIL.test(email))
             return { error: "ອີເມວບໍ່ຖືກຕ້ອງ" };
         input.email = email;
+    }
+    // ຫຼັງເຂົ້າວຽກແລ້ວ ພະແນກ / ຕຳແໜ່ງ / ສາຂາ / ເງິນເດືອນ ປ່ຽນຜ່ານ "ການເຄື່ອນໄຫວພະນັກງານ" (ມີຜູ້ອະນຸມັດ) —
+    // ຜູ້ມີສິດອະນຸມັດການເຄື່ອນໄຫວແກ້ໂດຍກົງໄດ້ (ຕັ້ງຂໍ້ມູນເລີ່ມຕົ້ນ / ແກ້ຂໍ້ມູນຜິດ; ປະຫວັດການແກ້ໄຂບັນທຶກໄວ້)
+    if (existing && !directEdit) {
+        const changed = movementController_1.LOCKED_EMPLOYEE_FIELDS.filter((key) => {
+            if (!has(key))
+                return false;
+            const next = body[key] === "" || body[key] === undefined ? null : body[key];
+            const now = existing[key] ?? null;
+            return key === "basic_salary"
+                ? Math.round((Number(next) || 0) * 100) !== Math.round((Number(now) || 0) * 100)
+                : (Number(next) || null) !== (Number(now) || null);
+        });
+        if (changed.length)
+            return { error: "ພະແນກ / ຕຳແໜ່ງ / ສາຂາ / ເງິນເດືອນ ປ່ຽນໄດ້ຜ່ານ ການເຄື່ອນໄຫວພະນັກງານ (ມີຜູ້ອະນຸມັດ)" };
     }
     const departmentId = Number(merged("department_id"));
     if (has("department_id") || !existing) {
@@ -499,7 +516,7 @@ const updateEmployee = async (req, res) => {
             res.status(404).json({ message: "ບໍ່ພົບພະນັກງານ" });
             return;
         }
-        const input = await parseInput(req.body || {}, row);
+        const input = await parseInput(req.body || {}, row, !!(await (0, movementController_1.approverUser)(req)));
         if ("error" in input) {
             discardProfile(req);
             res.status(400).json({ message: input.error });

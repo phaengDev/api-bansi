@@ -17,6 +17,7 @@ const sequelize_1 = require("sequelize");
 const leaveController_1 = require("./leaveController");
 const workCalendar_1 = require("./workCalendar");
 const companyDocumentController_1 = require("./companyDocumentController");
+const movementController_1 = require("./movementController");
 /** ພາບລວມທີ່ດຶງຂໍ້ມູນຂ້າມໂມດູນ HR — ຄຳຮ້ອງທີ່ລໍຖ້າ HR ແລະ ສະຫຼຸບຂອງພະນັກງານ 1 ຄົນ */
 const PENDING = 1;
 const PAYROLL_PAID = 2;
@@ -75,20 +76,23 @@ const getExpiring = async (_req, res) => {
     }
 };
 exports.getExpiring = getExpiring;
-/** GET /hr/pending — ຈຳນວນຄຳຮ້ອງທີ່ລໍຖ້າ HR (ໜ້າ desktop): ລາພັກ, ແຈ້ງລືມສະແກນ, ເບີກເງິນ (ລໍຖ້າອະນຸມັດ / ລໍຖ້າຈ່າຍ) */
+/** GET /hr/pending — ຈຳນວນຄຳຮ້ອງທີ່ລໍຖ້າ HR (ໜ້າ desktop): ລາພັກ, ແຈ້ງລືມສະແກນ, ເບີກເງິນ (ລໍຖ້າອະນຸມັດ / ລໍຖ້າຈ່າຍ), ການເຄື່ອນໄຫວ */
 const getHrPending = async (_req, res) => {
     try {
-        const [leave, correction, advance, expiring, companyDocs] = await Promise.all([
+        const [leave, correction, advance, expiring, companyDocs, movement] = await Promise.all([
             // ລໍຫົວໜ້າທີມຢູ່ = HR ຍັງເຮັດຫຍັງບໍ່ໄດ້ — ບໍ່ນັບ
             leaveRequest_1.default.count({ where: { status: PENDING, [sequelize_1.Op.or]: [{ lead_status: null }, { lead_status: { [sequelize_1.Op.ne]: leaveController_1.LEAD_WAITING } }] } }),
             attendanceRequest_1.default.count({ where: { status: PENDING } }),
             (0, advanceController_1.advancePendingCounts)(),
             (0, exports.expiringItems)(),
             (0, companyDocumentController_1.companyDocsDue)(),
+            (0, movementController_1.pendingMovements)(),
         ]);
         res.status(200).json({
             data: {
                 leave, correction, advance: advance.pending, advance_to_pay: advance.approved,
+                // ການເຄື່ອນໄຫວພະນັກງານທີ່ລໍຖ້າອະນຸມັດ
+                movement,
                 // ຈຳນວນຄົນທີ່ມີເອກະສານ / ສັນຍາ ໃກ້ໝົດອາຍຸ
                 expiring: new Set(expiring.map((item) => item.employee_id)).size,
                 // ເອກະສານບໍລິສັດ ໝົດແລ້ວ / ໝົດພາຍໃນ 60 ມື້

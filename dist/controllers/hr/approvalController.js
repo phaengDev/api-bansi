@@ -15,6 +15,8 @@ const leaveType_1 = __importDefault(require("../../models/leaveType"));
 const attendanceRequest_1 = __importDefault(require("../../models/attendanceRequest"));
 const attendance_1 = __importDefault(require("../../models/attendance"));
 const salaryAdvance_1 = __importDefault(require("../../models/salaryAdvance"));
+const employeeMovement_1 = __importDefault(require("../../models/employeeMovement"));
+const movementController_1 = require("./movementController");
 const bansiHelpers_1 = require("../bansi/bansiHelpers");
 const attendanceController_1 = require("./attendanceController");
 const hrHelpers_1 = require("./hrHelpers");
@@ -46,14 +48,17 @@ const personInclude = {
         { model: position_1.default, as: "position", attributes: ["position_name"] },
     ],
 };
-const KINDS = ["leave", "correction", "advance", "team"];
-const HR_KINDS = ["leave", "correction", "advance"];
+const KINDS = ["leave", "correction", "advance", "movement", "team"];
+const HR_KINDS = ["leave", "correction", "advance", "movement"];
 /** ລາພັກທີ່ HR ຕັດສິນໄດ້ = ບໍ່ໄດ້ລໍຫົວໜ້າທີມ */
 const notWaitingLead = { [sequelize_1.Op.or]: [{ lead_status: null }, { lead_status: { [sequelize_1.Op.ne]: leaveController_1.LEAD_WAITING } }] };
 /** ສະຖານະແບບດຽວກັນທຸກປະເພດ (ເບີກເງິນ: ອະນຸມັດ / ຈ່າຍແລ້ວ / ຫັກຄົບ = approved) */
 const stateOf = (kind, status) => {
     if (status === PENDING)
         return "pending";
+    // ການເຄື່ອນໄຫວ: 2 ລໍວັນມີຜົນ / 5 ມີຜົນແລ້ວ = approved, 3 ບໍ່ອະນຸມັດ, 4 ຍົກເລີກ
+    if (kind === "movement")
+        return status === 3 ? "rejected" : status === 4 ? "cancelled" : "approved";
     if (kind === "advance")
         return status === 5 ? "rejected" : status === 6 ? "cancelled" : "approved";
     return status === 2 ? "approved" : status === 3 ? "rejected" : "cancelled";
@@ -71,7 +76,7 @@ const approverOf = async (req) => {
         return self;
     const user = await userModel_1.default.findOne({
         where: { employee_id: self.employee._uuid, status: 1 },
-        attributes: ["user_uuid", "approve_leave", "approve_correction", "approve_advance"],
+        attributes: ["user_uuid", "approve_leave", "approve_correction", "approve_advance", "approve_movement"],
     });
     const me = Number(self.employee._uuid);
     const rights = Object.fromEntries(HR_KINDS.map((k) => [k, !!user && Number(user[approvers_1.APPROVAL_FLAGS[k]]) === 1]));
@@ -80,7 +85,7 @@ const approverOf = async (req) => {
         || (await leaveRequest_1.default.count({ where: { lead_id: me } })) > 0;
     return { me, user, rights };
 };
-const modelOf = (kind) => (kind === "leave" || kind === "team" ? leaveRequest_1.default : kind === "correction" ? attendanceRequest_1.default : salaryAdvance_1.default);
+const modelOf = (kind) => (kind === "leave" || kind === "team" ? leaveRequest_1.default : kind === "correction" ? attendanceRequest_1.default : kind === "movement" ? employeeMovement_1.default : salaryAdvance_1.default);
 /** ຊື່ຜູ້ອະນຸມັດ (ຊື່ພະນັກງານທີ່ຜູກ ຫຼື ຊື່ບັນຊີ) */
 const reviewerNames = async (ids) => {
     const unique = [...new Set(ids.filter((id) => id > 0))];
@@ -137,6 +142,15 @@ const itemsOf = async (kind, rows) => {
                 const scan = await attendance_1.default.findOne({ where: { employee_id: r.employee_id, work_date: r.work_date }, attributes: ["check_in", "check_out"] });
                 lines.push(`ສະແກນໄວ້: ${times(clock(scan?.check_in), clock(scan?.check_out))}`);
             }
+        }
+        else if (kind === "movement") {
+            // ຜູ້ມີສິດອະນຸມັດເຫັນເງິນເດືອນທີ່ຈະປ່ຽນ (ຕ້ອງໃຊ້ຕັດສິນ)
+            title = (0, movementController_1.movementTitle)(row);
+            lines.push(...(await (0, movementController_1.movementLines)(row)));
+            if (r.decision_no)
+                lines.push(`ເລກທີ: ${r.decision_no}`);
+            if (!pending && Number(r.status) === 2)
+                lines.push("ອະນຸມັດແລ້ວ — ລໍວັນມີຜົນ");
         }
         else {
             title = `ເບີກເງິນ ${kip(r.amount)}`;
@@ -252,6 +266,7 @@ const HANDLERS = {
     leave: { approve: leaveController_1.approveLeave, reject: leaveController_1.rejectLeave },
     correction: { approve: correctionController_1.approveCorrection, reject: correctionController_1.rejectCorrection },
     advance: { approve: advanceController_1.approveAdvance, reject: advanceController_1.rejectAdvance },
+    movement: { approve: movementController_1.approveMovement, reject: movementController_1.rejectMovement },
 };
 /** PUT /approve/me/:kind/:id/:action (approve | reject) { note? } — ຂັ້ນຕອນດຽວກັບເວັບ; app ສົ່ງແຕ່ໝາຍເຫດ (ປະເພດ / ຈຳນວນເງິນ ຕາມຄຳຂໍ) */
 const decideMyApproval = async (req, res) => {
