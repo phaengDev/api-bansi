@@ -28,6 +28,7 @@ const attendanceController_1 = require("./attendanceController");
 const notificationController_1 = require("./notificationController");
 const payrollController_1 = require("./payrollController");
 const workCalendar_1 = require("./workCalendar");
+const workSchedule_1 = require("./workSchedule");
 /**
  * ຄຳຂໍລາພັກ:
  * - ພະນັກງານ (app ມືຖື): GET/POST /leave/me, PUT /leave/me/cancel/:id — ສະເພາະຄຳຂໍຂອງຕົນເອງ (ບັນຊີຕ້ອງຜູກກັບພະນັກງານ)
@@ -123,11 +124,18 @@ const datesBetween = (start, end) => {
         dates.push(d.format("YYYY-MM-DD"));
     return dates;
 };
-/** ມື້ເຮັດວຽກໃນຊ່ວງ (ບໍ່ລວມວັນພັກປະຈຳອາທິດ ແລະ ວັນພັກລັດຖະການ) */
-const workdaysIn = async (start, end, t) => {
-    const [company, holidays] = await Promise.all([(0, workCalendar_1.findCompany)(t), (0, workCalendar_1.holidaysBetween)(start, end, t)]);
-    const rules = (0, workCalendar_1.workRulesOf)(company);
-    return datesBetween(start, end).filter((d) => (0, workCalendar_1.isWorkday)(d, rules, holidays));
+/**
+ * ມື້ເຮັດວຽກຂອງພະນັກງານໃນຊ່ວງ (ບໍ່ລວມວັນພັກປະຈຳອາທິດ, ວັນພັກລັດຖະການ ແລະ ມື້ພັກຕາມກະ/ຕາຕະລາງກະ) —
+ * employee = ແຖວພະນັກງານ ຫຼື ລະຫັດ
+ */
+const workdaysIn = async (employee, start, end, t) => {
+    const emp = typeof employee === "number"
+        ? await employee_1.default.findByPk(employee, { attributes: ["_uuid", "branch_id", "shift_id"], transaction: t })
+        : employee;
+    if (!emp)
+        return [];
+    const sched = await (0, workSchedule_1.loadSchedule)(start, end, [Number(emp._uuid)], t);
+    return (0, workSchedule_1.workdaysFor)(sched, emp, datesBetween(start, end));
 };
 /** ເດືອນທຳອິດໃນຊ່ວງທີ່ຈ່າຍເງິນເດືອນແລ້ວ — ບໍ່ມີ = null */
 const lockedPeriod = async (start, end, t) => {
@@ -163,7 +171,7 @@ const writeLeaveDays = async (employee, start, end, leaveType, reason, actor, t)
     const locked = await lockedPeriod(start, end, t);
     if (locked)
         return { error: lockedMessage(locked) };
-    const dates = (await workdaysIn(start, end, t)).filter((d) => (0, workCalendar_1.employedOn)(employee, d));
+    const dates = (await workdaysIn(employee, start, end, t)).filter((d) => (0, workCalendar_1.employedOn)(employee, d));
     if (!dates.length)
         return { error: "ບໍ່ມີມື້ເຮັດວຽກໃນຊ່ວງນີ້ໃຫ້ບັນທຶກລາພັກ" };
     const existing = await attendance_1.default.findAll({
@@ -231,7 +239,7 @@ const daysInYear = async (row, year, t) => {
     const end = String(row.end_date);
     if (start >= from && end <= to)
         return Number(row.days) || 0;
-    return (await workdaysIn(start > from ? start : from, end < to ? end : to, t)).length;
+    return (await workdaysIn(Number(row.employee_id), start > from ? start : from, end < to ? end : to, t)).length;
 };
 /** ມື້ຂອງປະເພດໃນປີ: used = ອະນຸມັດແລ້ວ, pending = ລໍຖ້າ — exceptId = ຄຳຂໍທີ່ກຳລັງກວດ (ບໍ່ນັບຕົວເອງ) */
 const usageOf = async (employeeId, typeId, year, exceptId, t) => {
@@ -495,7 +503,7 @@ const createMyLeave = async (req, res) => {
         const locked = await lockedPeriod(range.start, range.end);
         if (locked)
             return fail(lockedMessage(locked));
-        const workdays = await workdaysIn(range.start, range.end);
+        const workdays = await workdaysIn(employee, range.start, range.end);
         if (!workdays.length)
             return fail("ຊ່ວງວັນທີນີ້ເປັນວັນພັກທັງໝົດ — ບໍ່ຕ້ອງຂໍລາພັກ");
         const overlap = await overlappingLeave(employee._uuid, range.start, range.end);

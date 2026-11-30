@@ -22,6 +22,9 @@ const companyController_1 = require("./companyController");
 const payrollRules_1 = require("./payrollRules");
 const notificationController_1 = require("./notificationController");
 const workCalendar_1 = require("./workCalendar");
+const workSchedule_1 = require("./workSchedule");
+const shift_1 = __importDefault(require("../../models/shift"));
+const branch_1 = __importDefault(require("../../models/branch"));
 /**
  * ການເຂົ້າ-ອອກວຽກ:
  * - ພະນັກງານ (app ມືຖື): POST /attendance/scan ດ້ວຍພິກັດ GPS — ຕ້ອງຢູ່ໃນໄລຍະສະແກນຂອງບໍລິສັດ, ບັນຊີຜູ້ໃຊ້ຕ້ອງຜູກກັບພະນັກງານ;
@@ -51,6 +54,8 @@ const employeeRef = (row) => {
         start_date: e.start_date,
         end_date: e.end_date,
         work_status: e.work_status,
+        branch_id: e.branch_id ?? null,
+        shift_id: e.shift_id ?? null,
     };
 };
 const decimal = (value) => (value === null || value === undefined ? null : Number(value));
@@ -66,9 +71,67 @@ const presentAttendance = (row) => {
         out_longitude: decimal(r.out_longitude),
         check_in_time: (0, workCalendar_1.clockOf)(r.check_in),
         check_out_time: (0, workCalendar_1.clockOf)(r.check_out),
+        // ອອກວຽກມື້ຖັດໄປ (ກະຂ້າມທ່ຽງຄືນ) — ໜ້າເວັບ / app ສະແດງ "+1"
+        check_out_next_day: !!r.check_out && ((0, workCalendar_1.minutesSince)(String(r.work_date), r.check_out) ?? 0) >= 1440,
     };
 };
 exports.presentAttendance = presentAttendance;
+/** ກະກາງຄືນ: ສະແກນອອກໄດ້ຮອດ (ນາທີ) ຫຼັງເວລາເລີກກະ — ກາຍນີ້ = ການສະແກນຂອງມື້ໃໝ່ */
+const OVERNIGHT_OUT_WINDOW = 6 * 60;
+/**
+ * ມື້ເຮັດວຽກທີ່ການສະແກນຕອນນີ້ເປັນຂອງ — ປົກກະຕິ = ມື້ນີ້. ມື້ວານເປັນກະຂ້າມທ່ຽງຄືນ: ເຂົ້າວຽກແລ້ວ ແລະ ບໍ່ເກີນ 6 ຊົ່ວໂມງຫຼັງເລີກກະ
+ * (ອອກວຽກ) ຫຼື ຍັງຢູ່ໃນເວລາກະ ແຕ່ຍັງບໍ່ໄດ້ເຂົ້າ (ເຂົ້າຊ້າ) = ມື້ວານ
+ */
+const activeDayOf = async (employee, now) => {
+    const today = now.format("YYYY-MM-DD");
+    const yesterday = now.clone().subtract(1, "day").format("YYYY-MM-DD");
+    const sched = await (0, workSchedule_1.loadSchedule)(yesterday, today, [employee._uuid]);
+    const previous = (0, workSchedule_1.planOf)(sched, employee, yesterday);
+    if (previous.shift && previous.rules.overnight) {
+        const { e } = (0, workCalendar_1.windowOf)(previous.rules);
+        const at = (0, workCalendar_1.minutesSince)(yesterday, now.toDate()) ?? 0;
+        if (at <= e + OVERNIGHT_OUT_WINDOW) {
+            const row = await attendance_1.default.findOne({ where: { employee_id: employee._uuid, work_date: yesterday } });
+            if (row?.check_in && Number(row.status) === workCalendar_1.PRESENT)
+                return { date: yesterday, plan: previous, sched, row };
+            if (!row && previous.workday && at <= e)
+                return { date: yesterday, plan: previous, sched, row: null };
+        }
+    }
+    const row = await attendance_1.default.findOne({ where: { employee_id: employee._uuid, work_date: today } });
+    return { date: today, plan: (0, workSchedule_1.planOf)(sched, employee, today), sched, row };
+};
+/** ກະຂອງມື້ (ຫຍໍ້) ສຳລັບ response */
+const planRef = (plan) => ({
+    workday: plan.workday,
+    shift: plan.shift,
+    work_start: plan.rules.start,
+    work_end: plan.rules.end,
+    break_start: plan.rules.breakStart,
+    break_end: plan.rules.breakEnd,
+    overnight: plan.rules.overnight,
+});
+/** ຕົວກັ່ນສາຂາຂອງໜ້າ HR: "" / undefined = ທຸກແຫ່ງ, 0 = ສຳນັກງານໃຫຍ່, N = ສາຂາ N (ບໍລິສັດບໍ່ເປີດສາຂາ = ບໍ່ກັ່ນ) */
+const branchFilterOf = (raw, sched) => {
+    if (!sched.useBranches || raw === undefined || raw === null || String(raw).trim() === "")
+        return null;
+    const id = Number(raw);
+    return Number.isInteger(id) && id >= 0 ? id : null;
+};
+const inBranch = (filter, emp) => filter === null || (filter === 0 ? !emp.branch_id : Number(emp.branch_id) === filter);
+/** ລາຍການກະ ແລະ ສາຂາທັງໝົດ (ຫຍໍ້) ໃຫ້ໜ້າເວັບສະແດງຊື່/ສີ — ບໍລິສັດບໍ່ເປີດ = ລາຍການວ່າງ */
+const lookupsOf = async (sched) => {
+    const [shifts, branches] = await Promise.all([
+        sched.useShifts ? shift_1.default.findAll({ order: [["sort", "ASC"], ["_uuid", "ASC"]] }) : Promise.resolve([]),
+        sched.useBranches ? branch_1.default.findAll({ attributes: ["_uuid", "branch_code", "name", "status"], order: [["sort", "ASC"], ["_uuid", "ASC"]] }) : Promise.resolve([]),
+    ]);
+    return {
+        use_branches: sched.useBranches,
+        use_shifts: sched.useShifts,
+        shifts: shifts.map(workSchedule_1.shiftRefOf),
+        branches: branches.map((b) => ({ _uuid: b._uuid, branch_code: b.branch_code, name: b.name, status: b.status })),
+    };
+};
 /** ເດືອນທີ່ຈ່າຍເງິນເດືອນແລ້ວ — ການເຂົ້າວຽກຂອງເດືອນນັ້ນລັອກ */
 const paidPeriod = async (date) => (await payroll_1.default.count({ where: { period: date.slice(0, 7), status: PAID } })) > 0;
 const lockedMessage = (date) => `ເດືອນ ${(0, moment_1.default)(date).format("MM/YYYY")} ຈ່າຍເງິນເດືອນແລ້ວ — ແກ້ການເຂົ້າວຽກບໍ່ໄດ້ (ຍົກເລີກການຈ່າຍເງິນເດືອນກ່ອນ)`;
@@ -113,9 +176,10 @@ const coordinate = (value, limit) => {
 };
 /**
  * POST /attendance/scan { latitude, longitude, accuracy?, type?: "in" | "out", qr? } — ສະແກນດ້ວຍ GPS ຂອງມືຖື
- * (+ ຂໍ້ຄວາມຈາກ QR ທີ່ຕິດໄວ້ບໍລິສັດ: ບັງຄັບເມື່ອ scan_require_qr = 1, ສົ່ງມາແລ້ວຕ້ອງຖືກຕ້ອງສະເໝີ).
+ * (+ ຂໍ້ຄວາມຈາກ QR ທີ່ຕິດໄວ້: ບັງຄັບເມື່ອຈຸດສະແກນຕັ້ງ scan_require_qr = 1, ສົ່ງມາແລ້ວຕ້ອງຖືກຕ້ອງສະເໝີ).
+ * ຈຸດສະແກນ = ສຳນັກງານໃຫຍ່ ຫຼື ສາຂາຂອງພະນັກງານ (ສະແກນໄດ້ທຸກສາຂາ = ຈຸດທີ່ໃກ້ສຸດ / ສາຂາຂອງ QR) — ບັນທຶກສາຂາໄວ້ນຳ.
  * ບໍ່ສົ່ງ type: ຍັງບໍ່ເຂົ້າວຽກ = ເຂົ້າວຽກ, ເຂົ້າແລ້ວ = ອອກວຽກ (ສະແກນອອກຊ້ຳ = ເວລາອອກລ່າສຸດ).
- * ນອກໄລຍະສະແກນ = 400 ພ້ອມ distance / radius
+ * ກະຂ້າມທ່ຽງຄືນ: ອອກວຽກຫຼັງທ່ຽງຄືນ ນັບເປັນມື້ທີ່ເລີ່ມກະ (activeDayOf). ນອກໄລຍະສະແກນ = 400 ພ້ອມ distance / radius
  */
 const scanAttendance = async (req, res) => {
     try {
@@ -126,25 +190,43 @@ const scanAttendance = async (req, res) => {
         }
         const { employee } = self;
         const company = await (0, workCalendar_1.findCompany)();
-        const companyLat = decimal(company?.latitude);
-        const companyLng = decimal(company?.longitude);
-        if (!company || companyLat === null || companyLng === null) {
+        if (!company) {
             res.status(400).json({ message: "ບໍລິສັດຍັງບໍ່ໄດ້ປັກໝຸດທີ່ຕັ້ງ — ສະແກນບໍ່ໄດ້ (ຕິດຕໍ່ HR)" });
             return;
         }
+        const { useBranches } = await (0, workSchedule_1.hrFeatures)();
+        const zones = await (0, workSchedule_1.scanZonesOf)(employee, company, useBranches);
+        if (!zones.allowed.length) {
+            res.status(400).json({ message: "ສາຂາຂອງທ່ານຖືກປິດໃຊ້ງານ — ສະແກນບໍ່ໄດ້ (ຕິດຕໍ່ HR)" });
+            return;
+        }
+        const place = useBranches ? "ສາຂາ" : "ບໍລິສັດ";
         const body = req.body || {};
-        // QR ທີ່ຕິດໄວ້ບໍລິສັດ — ສົ່ງມາຕ້ອງຖືກຕ້ອງ; ບໍລິສັດບັງຄັບ QR = ຕ້ອງສົ່ງມາທຸກຄັ້ງ
+        // QR ທີ່ຕິດໄວ້ — ສົ່ງມາຕ້ອງເປັນຂອງຈຸດທີ່ສະແກນໄດ້
         const qr = String(body.qr ?? "").trim();
-        if (qr || Number(company.scan_require_qr) === 1) {
-            if (!qr) {
-                res.status(400).json({ message: "ກະລຸນາສະແກນ QR ທີ່ຕິດໄວ້ບໍລິສັດ" });
-                return;
-            }
+        let qrZone = null;
+        if (qr) {
             const token = qr.startsWith(companyController_1.QR_PREFIX) ? qr.slice(companyController_1.QR_PREFIX.length) : qr;
-            if (!company.scan_token || !sameSecret(token, company.scan_token)) {
-                res.status(400).json({ message: "QR ບໍ່ຖືກຕ້ອງ ຫຼື ຖືກປ່ຽນແລ້ວ — ສະແກນ QR ອັນໃໝ່ທີ່ບໍລິສັດ" });
+            const match = zones.all.find((z) => !!z.token && sameSecret(token, z.token));
+            if (!match) {
+                res.status(400).json({ message: `QR ບໍ່ຖືກຕ້ອງ ຫຼື ຖືກປ່ຽນແລ້ວ — ສະແກນ QR ອັນໃໝ່ທີ່${place}` });
                 return;
             }
+            if (!zones.allowed.includes(match)) {
+                res.status(400).json({ message: `QR ນີ້ເປັນຂອງ ${match.name} — ທ່ານສະແກນໄດ້ສະເພາະ ${zones.own?.name ?? "ສາຂາຂອງຕົນເອງ"}` });
+                return;
+            }
+            qrZone = match;
+        }
+        else if (zones.allowed.every((z) => z.require_qr)) {
+            res.status(400).json({ message: `ກະລຸນາສະແກນ QR ທີ່ຕິດໄວ້${place}` });
+            return;
+        }
+        const located = (qrZone ? [qrZone] : zones.allowed).filter((z) => z.latitude !== null && z.longitude !== null);
+        if (!located.length) {
+            const name = qrZone?.name ?? (zones.allowed.length === 1 && useBranches ? zones.allowed[0].name : null);
+            res.status(400).json({ message: `${name ?? "ບໍລິສັດ"}ຍັງບໍ່ໄດ້ປັກໝຸດທີ່ຕັ້ງ — ສະແກນບໍ່ໄດ້ (ຕິດຕໍ່ HR)` });
+            return;
         }
         const lat = coordinate(body.latitude, 90);
         const lng = coordinate(body.longitude, 180);
@@ -153,21 +235,31 @@ const scanAttendance = async (req, res) => {
             return;
         }
         const accuracy = Number.isFinite(Number(body.accuracy)) && Number(body.accuracy) >= 0 ? Math.round(Number(body.accuracy)) : null;
-        const distance = (0, workCalendar_1.distanceMeters)(companyLat, companyLng, lat, lng);
-        const radius = Number(company.scan_radius) || 0;
-        if (distance > radius) {
+        const measured = located
+            .map((zone) => ({ zone, distance: (0, workCalendar_1.distanceMeters)(zone.latitude, zone.longitude, lat, lng) }))
+            .sort((a, b) => a.distance - b.distance);
+        const inside = measured.find((m) => m.distance <= m.zone.scan_radius);
+        if (!inside) {
+            const nearest = measured[0];
             res.status(400).json({
-                message: `ທ່ານຢູ່ຫ່າງຈາກບໍລິສັດ ${distance} ແມັດ (ສະແກນໄດ້ພາຍໃນ ${radius} ແມັດ)`,
-                distance,
-                radius
+                message: useBranches
+                    ? `ທ່ານຢູ່ຫ່າງຈາກ ${nearest.zone.name} ${nearest.distance} ແມັດ (ສະແກນໄດ້ພາຍໃນ ${nearest.zone.scan_radius} ແມັດ)`
+                    : `ທ່ານຢູ່ຫ່າງຈາກບໍລິສັດ ${nearest.distance} ແມັດ (ສະແກນໄດ້ພາຍໃນ ${nearest.zone.scan_radius} ແມັດ)`,
+                distance: nearest.distance,
+                radius: nearest.zone.scan_radius,
             });
+            return;
+        }
+        const { zone, distance } = inside;
+        if (zone.require_qr && !qrZone) {
+            res.status(400).json({ message: `ກະລຸນາສະແກນ QR ທີ່ຕິດໄວ້${useBranches ? ` ${zone.name}` : "ບໍລິສັດ"}` });
             return;
         }
         const type = body.type === "in" || body.type === "out" ? body.type : null;
         const now = (0, workCalendar_1.nowLao)();
-        const date = now.format("YYYY-MM-DD");
-        const rules = (0, workCalendar_1.workRulesOf)(company);
-        const workday = (0, workCalendar_1.isWorkday)(date, rules, await (0, workCalendar_1.holidaysBetween)(date, date));
+        const { date, plan } = await activeDayOf(employee, now);
+        const { rules, workday } = plan;
+        const shiftId = plan.shift?._uuid ?? null;
         const at = now.toDate();
         const t = await attendance_1.default.sequelize.transaction();
         try {
@@ -176,14 +268,17 @@ const scanAttendance = async (req, res) => {
                 await t.rollback();
                 res.status(400).json({ message });
             };
-            const checkIn = { in_latitude: lat, in_longitude: lng, in_distance: distance, in_accuracy: accuracy };
+            const checkIn = { in_latitude: lat, in_longitude: lng, in_distance: distance, in_accuracy: accuracy, in_branch_id: zone.branch_id };
             let saved;
             let kind;
             if (!row || !row.check_in) {
                 if (type === "out")
                     return reject("ຍັງບໍ່ໄດ້ສະແກນເຂົ້າວຽກມື້ນີ້");
                 kind = "in";
-                const values = { check_in: at, ...checkIn, status: workCalendar_1.PRESENT, ...(0, workCalendar_1.lateEarlyOf)(rules, at, row?.check_out ?? null, workday) };
+                const values = {
+                    check_in: at, ...checkIn, status: workCalendar_1.PRESENT, shift_id: shiftId,
+                    ...(0, workCalendar_1.lateEarlyOf)(rules, date, at, row?.check_out ?? null, workday),
+                };
                 saved = row
                     ? await row.update({ ...values, updatedAt: new Date() }, { transaction: t })
                     : await attendance_1.default.create({ employee_id: employee._uuid, work_date: date, ...values, source: workCalendar_1.BY_SCAN }, { transaction: t });
@@ -196,8 +291,9 @@ const scanAttendance = async (req, res) => {
                 }
                 kind = "out";
                 saved = await row.update({
-                    check_out: at, out_latitude: lat, out_longitude: lng, out_distance: distance, out_accuracy: accuracy,
-                    ...(0, workCalendar_1.lateEarlyOf)(rules, row.check_in, at, workday),
+                    check_out: at, out_latitude: lat, out_longitude: lng, out_distance: distance, out_accuracy: accuracy, out_branch_id: zone.branch_id,
+                    shift_id: shiftId,
+                    ...(0, workCalendar_1.lateEarlyOf)(rules, date, row.check_in, at, workday),
                     updatedAt: new Date(),
                 }, { transaction: t });
             }
@@ -215,6 +311,8 @@ const scanAttendance = async (req, res) => {
                     workday,
                     late_minutes: record?.late_minutes ?? 0,
                     early_minutes: record?.early_minutes ?? 0,
+                    branch: useBranches ? { _uuid: zone.branch_id, name: zone.name } : null,
+                    shift: plan.shift,
                     record,
                 },
             });
@@ -235,8 +333,9 @@ const scanAttendance = async (req, res) => {
 };
 exports.scanAttendance = scanAttendance;
 /**
- * GET /attendance/me?month=YYYY-MM — ການເຂົ້າວຽກຂອງຕົນເອງ (app): ພະນັກງານ, ບໍລິສັດ (ພິກັດ, ໄລຍະ, ເວລາ),
- * ມື້ນີ້, ແຖວຂອງເດືອນ, ສະຖານະແຕ່ລະມື້ ແລະ ສະຫຼຸບ
+ * GET /attendance/me?month=YYYY-MM — ການເຂົ້າວຽກຂອງຕົນເອງ (app): ພະນັກງານ, ຈຸດສະແກນ (company = ສາຂາຂອງຕົນ ຫຼື ສຳນັກງານໃຫຍ່:
+ * ພິກັດ, ໄລຍະ, ເວລາຂອງມື້ນີ້ຕາມກະ), ມື້ນີ້, ແຖວຂອງເດືອນ, ສະຖານະ ແລະ ກະຂອງແຕ່ລະມື້ ແລະ ສະຫຼຸບ.
+ * today = ມື້ເຮັດວຽກທີ່ກຳລັງຢູ່ (ກະກາງຄືນທີ່ຍັງບໍ່ອອກ = ມື້ວານ) — app ໃຊ້ຕັດສິນປຸ່ມ ເຂົ້າ / ອອກ
  */
 const getMyAttendance = async (req, res) => {
     try {
@@ -246,48 +345,57 @@ const getMyAttendance = async (req, res) => {
             return;
         }
         const { employee } = self;
+        const emp = employee;
         const month = String(req.query.month ?? "");
         const period = workCalendar_1.PERIOD.test(month) ? month : (0, workCalendar_1.currentPeriod)();
         const { start, end, dates } = (0, workCalendar_1.monthOf)(period);
         const today = (0, workCalendar_1.todayLao)();
-        const [company, settings, holidays, rowsById, todayRow] = await Promise.all([
+        const [company, settings, rowsById, sched, active] = await Promise.all([
             (0, workCalendar_1.findCompany)(),
             (0, payrollRules_1.loadPayrollSettings)(),
-            (0, workCalendar_1.holidaysBetween)(start, end),
             (0, workCalendar_1.attendanceByEmployee)([employee._uuid], start, end),
-            attendance_1.default.findOne({ where: { employee_id: employee._uuid, work_date: today } }),
+            (0, workSchedule_1.loadSchedule)(start, end, [employee._uuid]),
+            activeDayOf(employee, (0, workCalendar_1.nowLao)()),
         ]);
-        const rules = (0, workCalendar_1.workRulesOf)(company);
         const rows = rowsById.get(employee._uuid) ?? new Map();
-        const { stats, states } = (0, workCalendar_1.monthStatsOf)(employee, rows, dates, rules, holidays, today, settings.late_grace_minutes);
-        const todayHolidays = await (0, workCalendar_1.holidaysBetween)(today, today);
+        const { stats, states, plans } = (0, workSchedule_1.monthStatsOf)(emp, rows, dates, sched, today, settings.late_grace_minutes);
+        const zones = company ? await (0, workSchedule_1.scanZonesOf)(emp, company, sched.useBranches) : null;
+        const zone = zones?.own ?? null;
+        const { plan } = active;
         res.status(200).json({
             employee: employeeRef(employee),
             company: company && {
                 name_la: company.name_la,
                 name_en: company.name_en,
-                latitude: decimal(company.latitude),
-                longitude: decimal(company.longitude),
-                scan_radius: company.scan_radius,
-                // ຕ້ອງສະແກນ QR ທີ່ຕິດໄວ້ບໍລິສັດນຳ (app ເປີດກ້ອງກ່ອນສົ່ງ /attendance/scan)
-                require_qr: Number(company.scan_require_qr) === 1,
-                work_start: rules.start,
-                work_end: rules.end,
-                break_start: rules.breakStart,
-                break_end: rules.breakEnd,
-                days_off: rules.daysOff,
+                // ຈຸດສະແກນຂອງຕົນ (ສາຂາ ຫຼື ສຳນັກງານໃຫຍ່) — app ລຸ້ນເກົ່າອ່ານຈາກນີ້
+                latitude: zone?.latitude ?? null,
+                longitude: zone?.longitude ?? null,
+                scan_radius: zone?.scan_radius ?? company.scan_radius,
+                // ຕ້ອງສະແກນ QR ທີ່ຕິດໄວ້ນຳ (app ເປີດກ້ອງກ່ອນສົ່ງ /attendance/scan)
+                require_qr: zone?.require_qr ?? false,
+                work_start: plan.rules.start,
+                work_end: plan.rules.end,
+                break_start: plan.rules.breakStart,
+                break_end: plan.rules.breakEnd,
+                days_off: (0, workSchedule_1.baseRulesOf)(sched, emp).daysOff,
             },
+            // ສາຂາ (ບໍລິສັດເປີດສາຂາ): ສາຂາຂອງຕົນ ແລະ ທຸກຈຸດທີ່ສະແກນໄດ້
+            branch: sched.useBranches && zone ? (0, workSchedule_1.publicZone)(zone) : null,
+            zones: sched.useBranches && zones ? zones.allowed.map(workSchedule_1.publicZone) : null,
             today: {
-                date: today,
-                workday: (0, workCalendar_1.isWorkday)(today, rules, todayHolidays),
-                holiday: todayHolidays.get(today) ?? null,
-                record: (0, exports.presentAttendance)(todayRow),
+                date: active.date,
+                workday: plan.workday,
+                holiday: plan.holiday,
+                shift: plan.shift,
+                overnight: plan.rules.overnight,
+                record: (0, exports.presentAttendance)(active.row),
             },
             period,
             days: dates.map((date, i) => ({
                 date,
-                workday: (0, workCalendar_1.isWorkday)(date, rules, holidays),
-                holiday: holidays.get(date) ?? null,
+                workday: plans[i].workday,
+                holiday: plans[i].holiday,
+                shift: plans[i].shift,
                 state: states[i],
                 record: (0, exports.presentAttendance)(rows.get(date)),
             })),
@@ -303,40 +411,43 @@ const getMyAttendance = async (req, res) => {
 exports.getMyAttendance = getMyAttendance;
 const countStates = (states) => states.reduce((acc, state) => ({ ...acc, [state]: (acc[state] ?? 0) + 1 }), {});
 /**
- * POST /attendance/daily { date? } — ທຸກຄົນທີ່ເປັນພະນັກງານໃນວັນນັ້ນ + ແຖວການເຂົ້າວຽກ + ສະຖານະ; ບໍ່ສົ່ງ = ມື້ນີ້
+ * POST /attendance/daily { date?, branch_id? } — ທຸກຄົນທີ່ເປັນພະນັກງານໃນວັນນັ້ນ + ແຖວການເຂົ້າວຽກ + ສະຖານະ + ກະຂອງມື້; ບໍ່ສົ່ງ = ມື້ນີ້.
+ * branch_id: ວ່າງ = ທຸກແຫ່ງ, 0 = ສຳນັກງານໃຫຍ່, N = ສາຂາ (ສະເພາະບໍລິສັດທີ່ເປີດສາຂາ)
  */
 const getDailyAttendance = async (req, res) => {
     try {
         const date = (0, bansiHelpers_1.toDateOnly)(req.body?.date) ?? (0, workCalendar_1.todayLao)();
         const today = (0, workCalendar_1.todayLao)();
-        const [company, settings, holidays, employees] = await Promise.all([
-            (0, workCalendar_1.findCompany)(),
+        const [settings, employees, sched] = await Promise.all([
             (0, payrollRules_1.loadPayrollSettings)(),
-            (0, workCalendar_1.holidaysBetween)(date, date),
             employee_1.default.findAll({ include: employeeInclude, order: [["emp_code", "ASC"]] }),
+            (0, workSchedule_1.loadSchedule)(date, date),
         ]);
-        const rules = (0, workCalendar_1.workRulesOf)(company);
-        const workday = (0, workCalendar_1.isWorkday)(date, rules, holidays);
-        const staff = employees.filter((e) => (0, workCalendar_1.employedOn)(e, date));
+        const branch = branchFilterOf(req.body?.branch_id, sched);
+        const workday = (0, workCalendar_1.isWorkday)(date, sched.base, sched.holidays);
+        const staff = employees.filter((e) => (0, workCalendar_1.employedOn)(e, date) && inBranch(branch, e));
         const rows = await (0, workCalendar_1.attendanceByEmployee)(staff.map((e) => e._uuid), date, date);
         const data = staff.map((e) => {
             const row = rows.get(e._uuid)?.get(date);
+            const plan = (0, workSchedule_1.planOf)(sched, e, date);
             return {
                 employee: employeeRef(e),
                 record: (0, exports.presentAttendance)(row),
-                state: (0, workCalendar_1.dayStateOf)(date, workday, true, row, today, settings.late_grace_minutes),
+                plan: planRef(plan),
+                state: (0, workCalendar_1.dayStateOf)(date, plan.workday, true, row, today, settings.late_grace_minutes),
             };
         });
         res.status(200).json({
             date,
             workday,
-            holiday: holidays.get(date) ?? null,
-            work_start: rules.start,
-            work_end: rules.end,
-            break_start: rules.breakStart,
-            break_end: rules.breakEnd,
+            holiday: sched.holidays.get(date) ?? null,
+            work_start: sched.base.start,
+            work_end: sched.base.end,
+            break_start: sched.base.breakStart,
+            break_end: sched.base.breakEnd,
             grace: settings.late_grace_minutes,
             locked: await paidPeriod(date),
+            ...(await lookupsOf(sched)),
             data,
             summary: { total: data.length, ...countStates(data.map((d) => d.state)) },
         });
@@ -347,8 +458,8 @@ const getDailyAttendance = async (req, res) => {
 };
 exports.getDailyAttendance = getDailyAttendance;
 /**
- * POST /attendance/monthly { month? } — ຕາຕະລາງເດືອນ: ທຸກຄົນທີ່ເປັນພະນັກງານຢ່າງໜ້ອຍ 1 ມື້ໃນເດືອນ,
- * ສະຖິຕິ + ສະຖານະແຕ່ລະມື້ (states ລຽງຕາມ days)
+ * POST /attendance/monthly { month?, branch_id? } — ຕາຕະລາງເດືອນ: ທຸກຄົນທີ່ເປັນພະນັກງານຢ່າງໜ້ອຍ 1 ມື້ໃນເດືອນ,
+ * ສະຖິຕິ + ສະຖານະແຕ່ລະມື້ (states ລຽງຕາມ days) + ກະຂອງແຕ່ລະມື້ (shift_ids — ບໍລິສັດທີ່ເປີດກະ)
  */
 const getMonthlyAttendance = async (req, res) => {
     try {
@@ -356,30 +467,35 @@ const getMonthlyAttendance = async (req, res) => {
         const period = workCalendar_1.PERIOD.test(month) ? month : (0, workCalendar_1.currentPeriod)();
         const { start, end, dates } = (0, workCalendar_1.monthOf)(period);
         const today = (0, workCalendar_1.todayLao)();
-        const [company, settings, holidays, employees, locked] = await Promise.all([
-            (0, workCalendar_1.findCompany)(),
+        const [settings, employees, locked, sched] = await Promise.all([
             (0, payrollRules_1.loadPayrollSettings)(),
-            (0, workCalendar_1.holidaysBetween)(start, end),
             employee_1.default.findAll({ include: employeeInclude, order: [["emp_code", "ASC"]] }),
             paidPeriod(start),
+            (0, workSchedule_1.loadSchedule)(start, end),
         ]);
-        const rules = (0, workCalendar_1.workRulesOf)(company);
-        const staff = employees.filter((e) => dates.some((d) => (0, workCalendar_1.employedOn)(e, d)));
+        const branch = branchFilterOf(req.body?.branch_id, sched);
+        const staff = employees.filter((e) => dates.some((d) => (0, workCalendar_1.employedOn)(e, d)) && inBranch(branch, e));
         const rows = await (0, workCalendar_1.attendanceByEmployee)(staff.map((e) => e._uuid), start, end);
         const data = staff.map((e) => {
-            const { stats, states } = (0, workCalendar_1.monthStatsOf)(e, rows.get(e._uuid) ?? new Map(), dates, rules, holidays, today, settings.late_grace_minutes);
-            return { employee: employeeRef(e), stats, states };
+            const { stats, states, plans } = (0, workSchedule_1.monthStatsOf)(e, rows.get(e._uuid) ?? new Map(), dates, sched, today, settings.late_grace_minutes);
+            return {
+                employee: employeeRef(e),
+                stats,
+                states,
+                ...(sched.useShifts ? { shift_ids: plans.map((p) => p.shift?._uuid ?? null) } : {}),
+            };
         });
         res.status(200).json({
             period,
             today,
-            work_start: rules.start,
-            work_end: rules.end,
-            break_start: rules.breakStart,
-            break_end: rules.breakEnd,
+            work_start: sched.base.start,
+            work_end: sched.base.end,
+            break_start: sched.base.breakStart,
+            break_end: sched.base.breakEnd,
             grace: settings.late_grace_minutes,
             locked,
-            days: dates.map((date) => ({ date, workday: (0, workCalendar_1.isWorkday)(date, rules, holidays), holiday: holidays.get(date) ?? null })),
+            ...(await lookupsOf(sched)),
+            days: dates.map((date) => ({ date, workday: (0, workCalendar_1.isWorkday)(date, sched.base, sched.holidays), holiday: sched.holidays.get(date) ?? null })),
             data,
         });
     }
@@ -389,7 +505,7 @@ const getMonthlyAttendance = async (req, res) => {
 };
 exports.getMonthlyAttendance = getMonthlyAttendance;
 /**
- * POST /attendance/records { employee_id, month? } — ແຖວການເຂົ້າວຽກຂອງຄົນດຽວໃນເດືອນ (ລາຍລະອຽດ: ເວລາ, ໄລຍະຫ່າງ, ໝາຍເຫດ)
+ * POST /attendance/records { employee_id, month? } — ແຖວການເຂົ້າວຽກຂອງຄົນດຽວໃນເດືອນ (ລາຍລະອຽດ: ເວລາ, ໄລຍະຫ່າງ, ກະ, ສາຂາ, ໝາຍເຫດ)
  */
 const getEmployeeAttendance = async (req, res) => {
     try {
@@ -403,29 +519,30 @@ const getEmployeeAttendance = async (req, res) => {
         }
         const { start, end, dates } = (0, workCalendar_1.monthOf)(period);
         const today = (0, workCalendar_1.todayLao)();
-        const [company, settings, holidays, rowsById, locked] = await Promise.all([
-            (0, workCalendar_1.findCompany)(),
+        const [settings, rowsById, locked, sched] = await Promise.all([
             (0, payrollRules_1.loadPayrollSettings)(),
-            (0, workCalendar_1.holidaysBetween)(start, end),
             (0, workCalendar_1.attendanceByEmployee)([employeeId], start, end),
             paidPeriod(start),
+            (0, workSchedule_1.loadSchedule)(start, end, [employeeId]),
         ]);
-        const rules = (0, workCalendar_1.workRulesOf)(company);
         const rows = rowsById.get(employeeId) ?? new Map();
-        const { stats, states } = (0, workCalendar_1.monthStatsOf)(employee, rows, dates, rules, holidays, today, settings.late_grace_minutes);
+        const { stats, states, plans } = (0, workSchedule_1.monthStatsOf)(employee, rows, dates, sched, today, settings.late_grace_minutes);
+        const base = (0, workSchedule_1.baseRulesOf)(sched, employee);
         res.status(200).json({
             period,
             locked,
             employee: employeeRef(employee),
-            work_start: rules.start,
-            work_end: rules.end,
-            break_start: rules.breakStart,
-            break_end: rules.breakEnd,
+            work_start: base.start,
+            work_end: base.end,
+            break_start: base.breakStart,
+            break_end: base.breakEnd,
             grace: settings.late_grace_minutes,
+            ...(await lookupsOf(sched)),
             days: dates.map((date, i) => ({
                 date,
-                workday: (0, workCalendar_1.isWorkday)(date, rules, holidays),
-                holiday: holidays.get(date) ?? null,
+                workday: plans[i].workday,
+                holiday: plans[i].holiday,
+                plan: planRef(plans[i]),
                 state: states[i],
                 record: (0, exports.presentAttendance)(rows.get(date)),
             })),
@@ -439,7 +556,8 @@ const getEmployeeAttendance = async (req, res) => {
 exports.getEmployeeAttendance = getEmployeeAttendance;
 /**
  * POST /attendance/save { employee_id, work_date, status, check_in?, check_out?, note? } — HR ບັນທຶກ/ແກ້ໄຂແທນ
- * (1 ແຖວ ຕໍ່ ຄົນ ຕໍ່ ມື້). ມາວຽກ = ຕ້ອງມີເວລາເຂົ້າ "HH:mm" (ເວລາອອກບໍ່ບັງຄັບ ແຕ່ຕ້ອງຫຼັງເວລາເຂົ້າ); ລາພັກ = ບໍ່ມີເວລາ
+ * (1 ແຖວ ຕໍ່ ຄົນ ຕໍ່ ມື້). ມາວຽກ = ຕ້ອງມີເວລາເຂົ້າ "HH:mm" (ເວລາອອກບໍ່ບັງຄັບ ແຕ່ຕ້ອງຫຼັງເວລາເຂົ້າ — ກະຂ້າມທ່ຽງຄືນ:
+ * ເວລາອອກກ່ອນເວລາເຂົ້າ = ມື້ຖັດໄປ); ລາພັກ = ບໍ່ມີເວລາ
  */
 const saveAttendance = async (req, res) => {
     try {
@@ -461,36 +579,39 @@ const saveAttendance = async (req, res) => {
             return fail("ສະຖານະບໍ່ຖືກຕ້ອງ");
         if (await paidPeriod(date))
             return fail(lockedMessage(date));
+        const plan = (0, workSchedule_1.planOf)(await (0, workSchedule_1.loadSchedule)(date, date, [employeeId]), employee, date);
         const inText = String(body.check_in ?? "").trim();
         const outText = String(body.check_out ?? "").trim();
+        const nextDay = status === workCalendar_1.PRESENT && !!outText && (0, workCalendar_1.outIsNextDay)(plan.rules, inText, outText);
         if (status === workCalendar_1.PRESENT) {
             if (!workCalendar_1.HHMM.test(inText))
                 return fail("ກະລຸນາປ້ອນເວລາເຂົ້າວຽກ (HH:mm)");
             if (outText && !workCalendar_1.HHMM.test(outText))
                 return fail("ເວລາອອກວຽກບໍ່ຖືກຕ້ອງ (HH:mm)");
-            if (outText && outText <= inText)
+            if (outText && outText <= inText && !nextDay)
                 return fail("ເວລາອອກວຽກຕ້ອງຫຼັງເວລາເຂົ້າວຽກ");
         }
-        const company = await (0, workCalendar_1.findCompany)();
-        const rules = (0, workCalendar_1.workRulesOf)(company);
-        const workday = (0, workCalendar_1.isWorkday)(date, rules, await (0, workCalendar_1.holidaysBetween)(date, date));
         const row = await attendance_1.default.findOne({ where: { employee_id: employeeId, work_date: date } });
-        // ເວລາເທົ່າເດີມ = ຮັກສາເວລາຈິງຂອງການສະແກນ (ວິນາທີ) ແລະ ພິກັດໄວ້
+        // ເວລາເທົ່າເດີມ = ຮັກສາເວລາຈິງຂອງການສະແກນ (ວິນາທີ), ພິກັດ ແລະ ສາຂາໄວ້
+        const cleared = (prefix) => ({
+            [`${prefix}_latitude`]: null, [`${prefix}_longitude`]: null, [`${prefix}_distance`]: null, [`${prefix}_accuracy`]: null, [`${prefix}_branch_id`]: null,
+        });
         const keep = (current, text, prefix) => {
             if (!text)
-                return { [`check_${prefix}`]: null, [`${prefix}_latitude`]: null, [`${prefix}_longitude`]: null, [`${prefix}_distance`]: null, [`${prefix}_accuracy`]: null };
+                return { [`check_${prefix}`]: null, ...cleared(prefix) };
             if (current && (0, workCalendar_1.clockOf)(current) === text)
                 return { [`check_${prefix}`]: current };
-            return { [`check_${prefix}`]: (0, workCalendar_1.atLao)(date, text), [`${prefix}_latitude`]: null, [`${prefix}_longitude`]: null, [`${prefix}_distance`]: null, [`${prefix}_accuracy`]: null };
+            return { [`check_${prefix}`]: (0, workCalendar_1.atWorkDay)(date, text, prefix === "out" && nextDay), ...cleared(prefix) };
         };
         const times = status === workCalendar_1.PRESENT
             ? { ...keep(row?.check_in, inText, "in"), ...keep(row?.check_out, outText, "out") }
             : { ...keep(null, "", "in"), ...keep(null, "", "out") };
         const values = {
             ...times,
-            ...(status === workCalendar_1.PRESENT ? (0, workCalendar_1.lateEarlyOf)(rules, times.check_in, times.check_out, workday) : { late_minutes: 0, early_minutes: 0 }),
+            ...(status === workCalendar_1.PRESENT ? (0, workCalendar_1.lateEarlyOf)(plan.rules, date, times.check_in, times.check_out, plan.workday) : { late_minutes: 0, early_minutes: 0 }),
             status,
             source: workCalendar_1.BY_HR,
+            shift_id: plan.shift?._uuid ?? null,
             note: String(body.note ?? "").trim().slice(0, 255) || null,
             updatedbyid: Number((0, bansiHelpers_1.actorOf)(req)) || null,
         };
@@ -556,7 +677,7 @@ const getMyHolidays = async (req, res) => {
         const today = (0, workCalendar_1.todayLao)();
         const year = /^\d{4}$/.test(String(req.query.year ?? "")) ? String(req.query.year) : today.slice(0, 4);
         const yearOf = (0, sequelize_1.fn)("YEAR", (0, sequelize_1.col)("holiday_date"));
-        const [rows, years, company] = await Promise.all([
+        const [rows, years, sched] = await Promise.all([
             holiday_1.default.findAll({
                 where: { holiday_date: { [sequelize_1.Op.between]: [`${year}-01-01`, `${year}-12-31`] } },
                 attributes: ["_uuid", "holiday_date", "name", "kind"],
@@ -569,9 +690,9 @@ const getMyHolidays = async (req, res) => {
                 order: [[yearOf, "DESC"]],
                 raw: true,
             }),
-            (0, workCalendar_1.findCompany)(),
+            (0, workSchedule_1.loadSchedule)(today, today, [self.employee._uuid]),
         ]);
-        const rules = (0, workCalendar_1.workRulesOf)(company);
+        const rules = (0, workSchedule_1.baseRulesOf)(sched, self.employee);
         const data = rows.map((r) => {
             const date = String(r.holiday_date);
             return {

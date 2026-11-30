@@ -25,6 +25,7 @@ const glCore_1 = require("../bansi/glCore");
 const glPosting_1 = require("../bansi/glPosting");
 const payrollRules_1 = require("./payrollRules");
 const workCalendar_1 = require("./workCalendar");
+const workSchedule_1 = require("./workSchedule");
 const attendanceController_1 = require("./attendanceController");
 const hrHelpers_1 = require("./hrHelpers");
 const notificationController_1 = require("./notificationController");
@@ -51,7 +52,7 @@ const NUMBER_FIELDS = [
 const LINE_NUMBER_FIELDS = [
     "basic_salary", "base_pay", "absence_deduction", "late_deduction", "allowance", "overtime", "bonus", "gross",
     "sso_base", "sso_employee", "sso_employer", "taxable", "tax", "other_deduction", "advance_due", "advance_balance", "advance_deduction", "net",
-    "ot_hours", "ot_weighted_hours", "ot_fixed_amount",
+    "ot_hours", "ot_weighted_hours", "ot_fixed_amount", "shift_allowance",
 ];
 const numbers = (r, fields) => Object.fromEntries(fields.map((f) => [f, Number(r[f]) || 0]));
 const presentLine = (row) => {
@@ -94,24 +95,23 @@ const eligibleEmployees = (period, t) => {
         transaction: t,
     });
 };
-/** ທຸກຢ່າງທີ່ຕ້ອງໃຊ້ຄິດເງິນເດືອນຂອງເດືອນ — ຕັ້ງຄ່າ, ເວລາເຮັດວຽກ, ວັນພັກ */
-const contextOf = async (period, t) => {
+/** ທຸກຢ່າງທີ່ຕ້ອງໃຊ້ຄິດເງິນເດືອນຂອງເດືອນ — ຕັ້ງຄ່າ, ເວລາເຮັດວຽກ (ບໍລິສັດ / ສາຂາ / ກະ / ຕາຕະລາງກະ), ວັນພັກ */
+const contextOf = async (period, t, employeeIds = null) => {
     const month = (0, workCalendar_1.monthOf)(period);
-    const [settings, company, holidays] = await Promise.all([
+    const [settings, sched] = await Promise.all([
         (0, payrollRules_1.loadPayrollSettings)(t),
-        (0, workCalendar_1.findCompany)(t),
-        (0, workCalendar_1.holidaysBetween)(month.start, month.end, t),
+        (0, workSchedule_1.loadSchedule)(month.start, month.end, employeeIds, t),
     ]);
-    return { ...month, settings, rules: (0, workCalendar_1.workRulesOf)(company), holidays, today: (0, workCalendar_1.todayLao)() };
+    return { ...month, settings, sched, today: (0, workCalendar_1.todayLao)() };
 };
-/** ມື້ເຮັດວຽກທັງເດືອນ (ບໍ່ລວມວັນພັກປະຈຳອາທິດ ແລະ ວັນພັກລັດຖະການ) */
-const workdaysOf = (ctx) => ctx.dates.filter((d) => (0, workCalendar_1.isWorkday)(d, ctx.rules, ctx.holidays)).length;
+/** ມື້ເຮັດວຽກທັງເດືອນຕາມເວລາຂອງບໍລິສັດ (ຫົວໃບເງິນເດືອນ — ແຕ່ລະຄົນນັບຕາມກະ/ສາຂາຂອງຕົນໃນແຖວ) */
+const workdaysOf = (ctx) => ctx.dates.filter((d) => (0, workCalendar_1.isWorkday)(d, ctx.sched.base, ctx.sched.holidays)).length;
 /**
  * ແຖວເງິນເດືອນຂອງພະນັກງານ: ສຳເນົາຂໍ້ມູນພະນັກງານ + ສະຖິຕິການເຂົ້າວຽກ + OT ແລະ ງວດເງິນເບີກຂອງເດືອນ + ຄ່າທີ່ປ້ອນເອງ (ຈາກແຖວເດີມ ຖ້າມີ)
  * → ຄິດໃໝ່ທັງແຖວ. ລາອອກແລ້ວ = ຫັກເງິນເບີກທີ່ຄ້າງທັງໝົດໃນເງິນເດືອນງວດນີ້ (ຫັກບໍ່ໝົດ HR ຮັບຄືນເງິນສົດ)
  */
 const buildLine = (emp, attendance, ctx, existing, ot = payrollRules_1.NO_OVERTIME, advance = payrollRules_1.NO_ADVANCE) => {
-    const { stats } = (0, workCalendar_1.monthStatsOf)(emp, attendance, ctx.dates, ctx.rules, ctx.holidays, ctx.today, ctx.settings.late_grace_minutes);
+    const { stats } = (0, workSchedule_1.monthStatsOf)(emp, attendance, ctx.dates, ctx.sched, ctx.today, ctx.settings.late_grace_minutes);
     const manual = existing
         ? Object.fromEntries(MANUAL_FIELDS.map((f) => [f, existing[f]]))
         : {
@@ -142,10 +142,13 @@ const buildLine = (emp, attendance, ctx, existing, ot = payrollRules_1.NO_OVERTI
         ot_hours: ot.hours,
         ot_weighted_hours: ot.weighted,
         ot_fixed_amount: ot.fixed,
+        shift_days: stats.shift_days,
+        shift_allowance: stats.shift_allowance,
+        minutes_per_day: stats.minutes_per_day,
         advance_due: advanceDueOf(emp, advance),
         advance_balance: advance.balance,
     };
-    return { ...snapshot, ...manual, ...(0, payrollRules_1.computeLine)({ ...snapshot, ...manual }, ctx.settings, ctx.rules.minutesPerDay) };
+    return { ...snapshot, ...manual, ...(0, payrollRules_1.computeLine)({ ...snapshot, ...manual }, ctx.settings, stats.minutes_per_day) };
 };
 /** ງວດເງິນເບີກທີ່ຕ້ອງຫັກເດືອນນີ້ — ລາອອກແລ້ວ = ຍອດຄ້າງທັງໝົດ */
 const advanceDueOf = (emp, advance) => (Number(emp.work_status) === workCalendar_1.RESIGNED ? advance.balance : advance.due);
@@ -158,7 +161,7 @@ const refreshTotals = async (payroll, t) => {
         employees: lines.length,
         total_base: sum((l) => n(l.base_pay)),
         total_attendance_deduction: sum((l) => n(l.absence_deduction) + n(l.late_deduction)),
-        total_additions: sum((l) => n(l.allowance) + n(l.overtime) + n(l.bonus)),
+        total_additions: sum((l) => n(l.allowance) + n(l.overtime) + n(l.shift_allowance) + n(l.bonus)),
         total_gross: sum((l) => n(l.gross)),
         total_sso_employee: sum((l) => n(l.sso_employee)),
         total_sso_employer: sum((l) => n(l.sso_employer)),
@@ -352,7 +355,7 @@ const getMyPayrollPreview = async (req, res) => {
         const [employee, payroll, ctx] = await Promise.all([
             employee_1.default.findByPk(employeeId, { include: employeeInclude }),
             payroll_1.default.findOne({ where: { period }, attributes: ["_uuid", "status", "pay_date"] }),
-            contextOf(period),
+            contextOf(period, undefined, [employeeId]),
         ]);
         const existing = payroll ? await payrollLine_1.default.findOne({ where: { payroll_id: payroll._uuid, employee_id: employeeId } }) : null;
         const [attendance, overtime, advances] = await Promise.all([
@@ -361,7 +364,7 @@ const getMyPayrollPreview = async (req, res) => {
             (0, payrollRules_1.advancesByEmployee)([employeeId], period),
         ]);
         const rows = attendance.get(employeeId) ?? new Map();
-        const { stats } = (0, workCalendar_1.monthStatsOf)(employee, rows, ctx.dates, ctx.rules, ctx.holidays, ctx.today, ctx.settings.late_grace_minutes);
+        const { stats } = (0, workSchedule_1.monthStatsOf)(employee, rows, ctx.dates, ctx.sched, ctx.today, ctx.settings.late_grace_minutes);
         const paid = !!payroll && Number(payroll.status) === PAID && !!existing;
         const line = paid ? existing : buildLine(employee, rows, ctx, existing ?? undefined, overtime.get(employeeId), advances.get(employeeId));
         const { settings } = ctx;
@@ -543,7 +546,9 @@ const recompute = async (line, manual, t) => {
     const ot = otFieldsOf(month ? (await (0, payrollRules_1.overtimeByEmployee)([employeeId], month.start, month.end, settings, t)).get(employeeId) : undefined);
     const advance = payroll ? (await (0, payrollRules_1.advancesByEmployee)([employeeId], payroll.period, t)).get(employeeId) ?? payrollRules_1.NO_ADVANCE : payrollRules_1.NO_ADVANCE;
     const advanceFields = { advance_due: advanceDueOf(employee ?? {}, advance), advance_balance: advance.balance };
-    return { ...ot, ...advanceFields, ...(0, payrollRules_1.computeLine)({ ...line.get({ plain: true }), ...manual, ...ot, ...advanceFields }, settings, (0, workCalendar_1.workRulesOf)(company).minutesPerDay) };
+    // ນາທີຕໍ່ມື້ຂອງແຖວ (ຕາມກະ/ສາຂາ ຕອນສ້າງ/ຄິດໄລ່ໃໝ່) — ແຖວເກົ່າທີ່ບໍ່ມີ = ເວລາຂອງບໍລິສັດ
+    const minutesPerDay = Number(line.minutes_per_day) || (0, workCalendar_1.workRulesOf)(company).minutesPerDay;
+    return { ...ot, ...advanceFields, ...(0, payrollRules_1.computeLine)({ ...line.get({ plain: true }), ...manual, ...ot, ...advanceFields }, settings, minutesPerDay) };
 };
 /**
  * ໃຫ້ໃບເງິນເດືອນຮ່າງຂອງເດືອນ ຕາມຂໍ້ມູນຕົ້ນທາງທັນທີ (ບໍ່ຕ້ອງກົດຄິດໄລ່ໃໝ່) — ເອີ້ນຫຼັງ ການເຂົ້າວຽກ / ລາພັກ / ວັນພັກ / OT /
@@ -567,7 +572,7 @@ const syncDraftPayroll = async (period, employeeIds = null) => {
             return;
         }
         const ids = lines.map((l) => Number(l.employee_id));
-        const ctx = await contextOf(period, t);
+        const ctx = await contextOf(period, t, ids);
         const [employees, attendance, overtime, advances] = await Promise.all([
             employee_1.default.findAll({ where: { _uuid: { [sequelize_1.Op.in]: ids } }, include: employeeInclude, transaction: t }),
             (0, workCalendar_1.attendanceByEmployee)(ids, ctx.start, ctx.end, t),

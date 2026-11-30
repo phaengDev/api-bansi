@@ -75,6 +75,8 @@ const historyController_1 = require("../controllers/hr/historyController");
 const teamController_1 = require("../controllers/hr/teamController");
 const orgController_1 = require("../controllers/hr/orgController");
 const positionController_1 = require("../controllers/hr/positionController");
+const branchController_1 = require("../controllers/hr/branchController");
+const shiftController_1 = require("../controllers/hr/shiftController");
 const hrOptionController_1 = require("../controllers/hr/hrOptionController");
 const skillController_1 = require("../controllers/hr/skillController");
 const resumeController_1 = require("../controllers/hr/resumeController");
@@ -414,6 +416,14 @@ router.get("/position/option", positionController_1.getPositionOption);
 router.post("/position/create", (0, permission_1.requirePermission)("creates"), positionController_1.createPosition);
 router.put("/position/:id", (0, permission_1.requirePermission)("updates"), positionController_1.updatePosition);
 router.delete("/position/:id", (0, permission_1.requirePermission)("deletes"), positionController_1.deletePosition);
+// ສາຂາ (ບໍລິສັດທີ່ເປີດ use_branches) — ຈຸດສະແກນ / QR / ເວລາຂອງແຕ່ລະສາຂາ; ລະຫັດລັບ QR ອ່ານສະເພາະ HR
+router.get("/branch/fetch", branchController_1.getBranches);
+router.get("/branch/option", branchController_1.getBranchOptions);
+router.post("/branch/create", (0, permission_1.requirePermission)("creates"), branchController_1.createBranch);
+router.get("/branch/scan-qr/:id", (0, permission_1.requirePermission)("updates"), branchController_1.getBranchScanQr);
+router.put("/branch/scan-qr/:id", (0, permission_1.requirePermission)("updates"), branchController_1.saveBranchScanQr);
+router.put("/branch/:id", (0, permission_1.requirePermission)("updates"), auditRoutes_1.AUDIT.branchUpdate, branchController_1.updateBranch);
+router.delete("/branch/:id", (0, permission_1.requirePermission)("deletes"), auditRoutes_1.AUDIT.branchDelete, branchController_1.deleteBranch);
 router.get("/org/chart", orgController_1.getOrgChart);
 router.get("/org/me", orgController_1.getMyOrg);
 router.put("/org/boss/:id", (0, permission_1.requirePermission)("updates"), orgController_1.setBoss);
@@ -519,6 +529,13 @@ router.post("/attendance/monthly", attendanceController_1.getMonthlyAttendance);
 router.post("/attendance/records", attendanceController_1.getEmployeeAttendance);
 router.post("/attendance/save", (0, permission_1.requirePermission)("updates"), attendanceController_1.saveAttendance);
 router.delete("/attendance/:id", (0, permission_1.requirePermission)("deletes"), attendanceController_1.deleteAttendance);
+// ກະເຮັດວຽກ + ຕາຕະລາງໝູນກະ (ບໍລິສັດທີ່ເປີດ use_shifts)
+router.get("/shift/fetch", shiftController_1.getShifts);
+router.post("/shift/create", (0, permission_1.requirePermission)("creates"), shiftController_1.createShift);
+router.post("/shift/roster", shiftController_1.getRoster);
+router.post("/shift/roster/save", (0, permission_1.requirePermission)("updates"), shiftController_1.saveRoster);
+router.put("/shift/:id", (0, permission_1.requirePermission)("updates"), auditRoutes_1.AUDIT.shiftUpdate, shiftController_1.updateShift);
+router.delete("/shift/:id", (0, permission_1.requirePermission)("deletes"), auditRoutes_1.AUDIT.shiftDelete, shiftController_1.deleteShift);
 // ວັນພັກລັດຖະການ (ນອກຈາກວັນພັກປະຈຳອາທິດ) — ບໍ່ນັບເປັນມື້ເຮັດວຽກ
 // ວັນພັກຂອງປີ + ຈຳນວນວັນພັກແຕ່ລະປີ ສຳລັບ app ມືຖື
 router.get("/holiday/me", attendanceController_1.getMyHolidays);

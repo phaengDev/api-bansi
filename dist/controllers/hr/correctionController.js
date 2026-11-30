@@ -19,6 +19,7 @@ const attendanceController_1 = require("./attendanceController");
 const notificationController_1 = require("./notificationController");
 const payrollController_1 = require("./payrollController");
 const workCalendar_1 = require("./workCalendar");
+const workSchedule_1 = require("./workSchedule");
 /**
  * ຄຳຮ້ອງແຈ້ງລືມສະແກນ / ຂໍແກ້ເວລາເຂົ້າ-ອອກວຽກ:
  * - ພະນັກງານ (app ມືຖື): GET/POST /correction/me, PUT /correction/me/cancel/:id
@@ -120,7 +121,9 @@ const createMyCorrection = async (req, res) => {
         const finalOut = checkOut ?? (0, workCalendar_1.clockOf)(recorded?.check_out);
         if (!finalIn)
             return fail("ມື້ນີ້ຍັງບໍ່ມີເວລາເຂົ້າວຽກ — ກະລຸນາປ້ອນເວລາເຂົ້າວຽກນຳ");
-        if (finalOut && finalOut <= finalIn)
+        // ກະຂ້າມທ່ຽງຄືນ: ເວລາອອກກ່ອນເວລາເຂົ້າ = ມື້ຖັດໄປ
+        const plan = (0, workSchedule_1.planOf)(await (0, workSchedule_1.loadSchedule)(date, date, [me._uuid]), me, date);
+        if (finalOut && finalOut <= finalIn && !(0, workCalendar_1.outIsNextDay)(plan.rules, finalIn, finalOut))
             return fail("ເວລາອອກວຽກຕ້ອງຫຼັງເວລາເຂົ້າວຽກ");
         const pending = await attendanceRequest_1.default.findOne({ where: { employee_id: me._uuid, work_date: date, status: PENDING } });
         if (pending)
@@ -234,10 +237,10 @@ const approveCorrection = async (req, res) => {
         const outText = row.check_out ?? (0, workCalendar_1.clockOf)(current?.check_out);
         if (!inText)
             return fail(400, "ມື້ນີ້ບໍ່ມີເວລາເຂົ້າວຽກ — ອະນຸມັດບໍ່ໄດ້ (ໃຫ້ພະນັກງານສົ່ງໃໝ່ພ້ອມເວລາເຂົ້າ)");
-        if (outText && outText <= inText)
+        const plan = (0, workSchedule_1.planOf)(await (0, workSchedule_1.loadSchedule)(date, date, [Number(row.employee_id)], t), employee, date);
+        const nextDay = !!outText && (0, workCalendar_1.outIsNextDay)(plan.rules, inText, outText);
+        if (outText && outText <= inText && !nextDay)
             return fail(400, "ເວລາອອກວຽກຕ້ອງຫຼັງເວລາເຂົ້າວຽກ");
-        const rules = (0, workCalendar_1.workRulesOf)(await (0, workCalendar_1.findCompany)(t));
-        const workday = (0, workCalendar_1.isWorkday)(date, rules, await (0, workCalendar_1.holidaysBetween)(date, date, t));
         // ເວລາທີ່ບໍ່ໄດ້ຂໍ = ຮັກສາເວລາສະແກນຈິງ ແລະ ພິກັດໄວ້
         const keep = (existing, wanted, prefix) => {
             if (!wanted)
@@ -245,17 +248,19 @@ const approveCorrection = async (req, res) => {
             if (existing && (0, workCalendar_1.clockOf)(existing) === wanted)
                 return { [`check_${prefix}`]: existing };
             return {
-                [`check_${prefix}`]: (0, workCalendar_1.atLao)(date, wanted),
+                [`check_${prefix}`]: (0, workCalendar_1.atWorkDay)(date, wanted, prefix === "out" && nextDay),
                 [`${prefix}_latitude`]: null, [`${prefix}_longitude`]: null, [`${prefix}_distance`]: null, [`${prefix}_accuracy`]: null,
+                [`${prefix}_branch_id`]: null,
             };
         };
         const times = { ...keep(current?.check_in, inText, "in"), ...keep(current?.check_out, outText, "out") };
         const actor = Number((0, bansiHelpers_1.actorOf)(req)) || null;
         const values = {
             ...times,
-            ...(0, workCalendar_1.lateEarlyOf)(rules, times.check_in, times.check_out, workday),
+            ...(0, workCalendar_1.lateEarlyOf)(plan.rules, date, times.check_in, times.check_out, plan.workday),
             status: workCalendar_1.PRESENT,
             source: workCalendar_1.BY_HR,
+            shift_id: plan.shift?._uuid ?? null,
             note: `ແຈ້ງລືມສະແກນ: ${row.reason}`.slice(0, 255),
             updatedbyid: actor,
         };

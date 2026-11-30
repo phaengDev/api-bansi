@@ -12,6 +12,7 @@ const hrHelpers_1 = require("./hrHelpers");
 const payrollRules_1 = require("./payrollRules");
 const attendanceController_1 = require("./attendanceController");
 const workCalendar_1 = require("./workCalendar");
+const workSchedule_1 = require("./workSchedule");
 /**
  * ປະຫວັດການເຮັດວຽກໃນບໍລິສັດຂອງຕົນເອງ (app ມືຖື) — ວັນເລີ່ມວຽກ, ອາຍຸງານ, ຕຳແໜ່ງ/ພະແນກປັດຈຸບັນ
  * ແລະ ສະຫຼຸບແຕ່ລະເດືອນຂອງປີ (ມາວຽກ, ມາຊ້າ, ຂາດ, ລາພັກ, ຊົ່ວໂມງ OT) ຄິດແບບດຽວກັບ GET /attendance/me
@@ -38,10 +39,9 @@ const getMyWorkHistory = async (req, res) => {
         const lastMonth = year === thisYear ? Number(today.slice(5, 7)) : 12;
         const yearStart = `${year}-01-01`;
         const yearEnd = `${year}-12-31`;
-        const [company, settings, holidays, rowsById, overtime] = await Promise.all([
-            (0, workCalendar_1.findCompany)(),
+        const [sched, settings, rowsById, overtime] = await Promise.all([
+            (0, workSchedule_1.loadSchedule)(yearStart, yearEnd, [me._uuid]),
             (0, payrollRules_1.loadPayrollSettings)(),
-            (0, workCalendar_1.holidaysBetween)(yearStart, yearEnd),
             (0, workCalendar_1.attendanceByEmployee)([me._uuid], yearStart, yearEnd),
             overtime_1.default.findAll({
                 where: { employee_id: me._uuid, work_date: { [sequelize_1.Op.between]: [yearStart, yearEnd] } },
@@ -49,14 +49,13 @@ const getMyWorkHistory = async (req, res) => {
                 raw: true,
             }),
         ]);
-        const rules = (0, workCalendar_1.workRulesOf)(company);
         const rows = rowsById.get(me._uuid) ?? new Map();
         const months = [];
         if (!startDate || startDate <= today) {
             for (let m = lastMonth; m >= firstMonth; m--) {
                 const period = `${year}-${String(m).padStart(2, "0")}`;
                 const { dates } = (0, workCalendar_1.monthOf)(period);
-                const { stats } = (0, workCalendar_1.monthStatsOf)(me, rows, dates, rules, holidays, today, settings.late_grace_minutes);
+                const { stats } = (0, workSchedule_1.monthStatsOf)(me, rows, dates, sched, today, settings.late_grace_minutes);
                 const otHours = overtime
                     .filter((o) => String(o.work_date).startsWith(period))
                     .reduce((n, o) => n + (Number(o.hours) || 0), 0);

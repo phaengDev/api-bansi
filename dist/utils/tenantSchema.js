@@ -25,6 +25,8 @@ const COMPANY_UNIQUES = [
     ["tbl_tax", "uq_tax_company_code", ["company_id", "tax_code"]],
     ["tbl_department", "uq_department_company_code", ["company_id", "depart_code"]],
     ["tbl_employee", "uq_employee_company_code", ["company_id", "emp_code"]],
+    ["tbl_branch", "uq_branch_company_code", ["company_id", "branch_code"]],
+    ["tbl_shift", "uq_shift_company_code", ["company_id", "code"]],
     ["tbl_holiday", "uq_holiday_company_date", ["company_id", "holiday_date"]],
     ["tbl_payroll", "uq_payroll_company_period", ["company_id", "period"]],
     ["tbl_gl_mapping", "uq_gl_mapping_company_source", ["company_id", "source_type", "source_key"]],

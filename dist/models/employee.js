@@ -58,6 +58,12 @@ Employee.init({
     },
     position_id: sequelize_1.DataTypes.INTEGER,
     reports_to_id: sequelize_1.DataTypes.INTEGER,
+    /** ສາຂາ (tbl_branch) — null = ສຳນັກງານໃຫຍ່; ໃຊ້ເມື່ອບໍລິສັດເປີດ use_branches */
+    branch_id: sequelize_1.DataTypes.INTEGER,
+    /** 1 = ສະແກນເຂົ້າ-ອອກວຽກໄດ້ທຸກສາຂາ (ຜູ້ຈັດການ, ກວດກາ) — 0 = ສະເພາະສາຂາຂອງຕົນ */
+    scan_any_branch: { type: sequelize_1.DataTypes.TINYINT, allowNull: false, defaultValue: 0 },
+    /** ກະປະຈຳ (tbl_shift) — null = ເວລາປົກກະຕິຂອງສາຂາ/ບໍລິສັດ; ໃຊ້ເມື່ອບໍລິສັດເປີດ use_shifts */
+    shift_id: sequelize_1.DataTypes.INTEGER,
     nationality: sequelize_1.DataTypes.STRING(60),
     ethnicity: sequelize_1.DataTypes.STRING(60),
     religion: sequelize_1.DataTypes.STRING(60),

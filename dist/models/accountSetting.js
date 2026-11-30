@@ -49,6 +49,10 @@ AccountSetting.init({
     use_credit: flag(0),
     /** ສິນເຊື່ອ: ຍົກເວັ້ນຄ່າປັບຕ້ອງມີຄົນທີສອງອະນຸມັດ (1) — 0 = ຜູ້ມີສິດແກ້ໄຂຍົກເວັ້ນໄດ້ເລີຍ */
     credit_waiver_approval: flag(0),
+    /** HR: ຫຼາຍສາຂາ (tbl_branch — ຈຸດສະແກນ/QR/ເວລາຂອງແຕ່ລະສາຂາ) — 0 = ບໍ່ມີສາຂາ, ທຸກຄົນໃຊ້ຂໍ້ມູນບໍລິສັດ */
+    use_branches: flag(0),
+    /** HR: ກະເຮັດວຽກ + ຕາຕະລາງໝູນກະ (tbl_shift, tbl_shift_roster) — 0 = ທຸກຄົນໃຊ້ເວລາປົກກະຕິ */
+    use_shifts: flag(0),
 }, { sequelize: database_1.default, modelName: "AccountSetting", tableName: "tbl_account_setting", timestamps: true });
 (0, tenant_1.companyScoped)(AccountSetting);
 (0, autoSync_1.autoSync)(AccountSetting);

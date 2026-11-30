@@ -27,6 +27,8 @@ const hrOptionController_1 = require("./hrOptionController");
 const skillController_1 = require("./skillController");
 const orgController_1 = require("./orgController");
 const district_1 = __importDefault(require("../../models/district"));
+const branch_1 = __importDefault(require("../../models/branch"));
+const shift_1 = __importDefault(require("../../models/shift"));
 const userModel_1 = __importDefault(require("../../models/userModel"));
 const bankModel_1 = __importDefault(require("../../models/bankModel"));
 const utils_1 = require("../../utils");
@@ -301,6 +303,31 @@ const parseInput = async (body, existing) => {
         if (error)
             return { error };
         input.reports_to_id = bossId;
+    }
+    // ສາຂາ (null = ສຳນັກງານໃຫຍ່) ແລະ ກະປະຈຳ (null = ເວລາປົກກະຕິ) — ອັນທີ່ປິດແລ້ວ ໃຊ້ໄດ້ສະເພາະຄົນທີ່ມີຢູ່ແລ້ວ
+    if (has("branch_id")) {
+        const branchId = Number(body.branch_id) || null;
+        if (branchId) {
+            const branch = await branch_1.default.findByPk(branchId, { attributes: ["_uuid", "status"] });
+            if (!branch)
+                return { error: "ບໍ່ພົບສາຂາ" };
+            if (Number(branch.status) !== 1 && branchId !== existing?.branch_id)
+                return { error: "ສາຂານີ້ຖືກປິດແລ້ວ" };
+        }
+        input.branch_id = branchId;
+    }
+    if (has("scan_any_branch"))
+        input.scan_any_branch = Number(body.scan_any_branch) === 1 ? 1 : 0;
+    if (has("shift_id")) {
+        const shiftId = Number(body.shift_id) || null;
+        if (shiftId) {
+            const shift = await shift_1.default.findByPk(shiftId, { attributes: ["_uuid", "status"] });
+            if (!shift)
+                return { error: "ບໍ່ພົບກະ" };
+            if (Number(shift.status) !== 1 && shiftId !== existing?.shift_id)
+                return { error: "ກະນີ້ຖືກປິດແລ້ວ" };
+        }
+        input.shift_id = shiftId;
     }
     // ---- ຂໍ້ມູນເພີ່ມເຕີມ (ບໍ່ບັງຄັບ) ----
     const texts = [

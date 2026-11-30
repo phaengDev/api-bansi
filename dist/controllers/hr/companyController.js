@@ -3,7 +3,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.resolveMapLink = exports.saveScanQr = exports.getScanQr = exports.qrPayload = exports.QR_PREFIX = exports.removeUniformPhoto = exports.saveUniformPhoto = exports.saveCompany = exports.getCompany = void 0;
+exports.resolveMapLink = exports.saveScanQr = exports.getScanQr = exports.newToken = exports.qrPayload = exports.QR_PREFIX = exports.removeUniformPhoto = exports.saveUniformPhoto = exports.saveCompany = exports.getCompany = void 0;
 const plans_1 = require("../../utils/plans");
 const crypto_1 = require("crypto");
 const company_1 = __importDefault(require("../../models/company"));
@@ -14,14 +14,12 @@ const accountSettingController_1 = require("../bansi/accountSettingController");
 const hrHelpers_1 = require("./hrHelpers");
 const payrollController_1 = require("./payrollController");
 const tenant_1 = require("../../utils/tenant");
+const workInput_1 = require("./workInput");
 /**
  * ຂໍ້ມູນບໍລິສັດ (ແຖວດຽວ) — ຊື່ ລາວ/ອັງກິດ, ໂລໂກ້, ເບີໂທ 1/2, ເລກອາກອນ, ທີ່ຢູ່, ພິກັດ + ໄລຍະສະແກນເຂົ້າ-ອອກວຽກ,
  * ເວລາເຂົ້າ-ອອກວຽກ, ວັນພັກປະຈຳອາທິດ ແລະ ເຄື່ອງແບບປະຈຳວັນ.
  * ເລກອາກອນ (tax_id) ເກັບຢູ່ tbl_account_setting ບ່ອນດຽວ (ໃບເກັບເງິນອາກອນ ແລະ ງົບການເງິນອ່ານຈາກນັ້ນ) — /company ອ່ານ-ຂຽນແທນ
  */
-const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
-const MIN_RADIUS = 10;
-const MAX_RADIUS = 1000;
 /** ເຄື່ອງແບບ: 0 ບໍ່ກຳນົດ, 1 ເສື້ອໂປໂລບໍລິສັດ, 2 ເສື້ອເຊີດ, 3 ເສື້ອທຳມະດາ */
 const UNIFORM_TYPES = 3;
 /** uniform_days → 7 ຄ່າ (ດັດຊະນີ = Date.getDay()); ຍັງບໍ່ໄດ້ຕັ້ງ = 0 ທັງໝົດ */
@@ -74,13 +72,6 @@ const getCompany = async (_req, res) => {
 };
 exports.getCompany = getCompany;
 const text = (value, max) => String(value ?? "").trim().slice(0, max) || null;
-/** ພິກັດ — ຫວ່າງ = null, ນອກຂອບເຂດ = NaN */
-const coordinate = (value, limit) => {
-    if (value === undefined || value === null || String(value).trim() === "")
-        return null;
-    const n = Number(value);
-    return Number.isFinite(n) && Math.abs(n) <= limit ? Math.round(n * 1e7) / 1e7 : NaN;
-};
 const parseInput = async (body) => {
     const name = text(body.name_la, 200);
     if (!name)
@@ -88,47 +79,24 @@ const parseInput = async (body) => {
     const districtId = Number(body.district_id) || null;
     if (districtId && !(await district_1.default.findByPk(districtId)))
         return { error: "ບໍ່ພົບເມືອງທີ່ເລືອກ" };
-    const latitude = coordinate(body.latitude, 90);
-    const longitude = coordinate(body.longitude, 180);
-    if (Number.isNaN(latitude) || Number.isNaN(longitude))
-        return { error: "ພິກັດບໍ່ຖືກຕ້ອງ" };
-    if ((latitude === null) !== (longitude === null))
-        return { error: "ກະລຸນາປ້ອນພິກັດໃຫ້ຄົບທັງ latitude ແລະ longitude" };
-    const radius = Math.round(Number(body.scan_radius));
-    if (!Number.isFinite(radius) || radius < MIN_RADIUS || radius > MAX_RADIUS) {
-        return { error: `ໄລຍະສະແກນຕ້ອງຢູ່ລະຫວ່າງ ${MIN_RADIUS}–${MAX_RADIUS} ແມັດ` };
-    }
-    const start = String(body.work_start ?? "").trim();
-    const end = String(body.work_end ?? "").trim();
-    if (!TIME.test(start) || !TIME.test(end))
-        return { error: "ເວລາເຂົ້າ-ອອກວຽກບໍ່ຖືກຕ້ອງ (HH:mm)" };
-    if (end <= start)
-        return { error: "ເວລາອອກວຽກຕ້ອງຫຼັງເວລາເຂົ້າວຽກ" };
+    const location = (0, workInput_1.parseLocation)(body);
+    if ((0, workInput_1.failed)(location))
+        return location;
+    const { latitude, longitude } = location;
+    const radius = (0, workInput_1.parseRadius)(body.scan_radius);
+    if ((0, workInput_1.failed)(radius))
+        return radius;
+    const hours = (0, workInput_1.parseHours)(body);
+    if ((0, workInput_1.failed)(hours))
+        return hours;
+    const { work_start: start, work_end: end } = hours;
     // ພັກທ່ຽງ (ບໍ່ບັງຄັບ): ວ່າງທັງສອງ = ບໍ່ມີເວລາພັກທ່ຽງ; ບໍ່ສົ່ງມາ (ໜ້າເວັບລຸ້ນເກົ່າ) = ບໍ່ແຕະຂອງເດີມ
-    let lunch = null;
-    if (body.break_start !== undefined || body.break_end !== undefined) {
-        const breakStart = String(body.break_start ?? "").trim();
-        const breakEnd = String(body.break_end ?? "").trim();
-        if (!breakStart && !breakEnd) {
-            lunch = { break_start: null, break_end: null };
-        }
-        else {
-            if (!TIME.test(breakStart) || !TIME.test(breakEnd))
-                return { error: "ເວລາພັກທ່ຽງບໍ່ຖືກຕ້ອງ (HH:mm) — ປ້ອນໃຫ້ຄົບທັງເວລາພັກ ແລະ ເວລາເຂົ້າວຽກຄືນ" };
-            if (breakEnd <= breakStart)
-                return { error: "ເວລາເຂົ້າວຽກຄືນຕ້ອງຫຼັງເວລາພັກທ່ຽງ" };
-            if (breakStart <= start || breakEnd >= end)
-                return { error: "ເວລາພັກທ່ຽງຕ້ອງຢູ່ລະຫວ່າງເວລາເຂົ້າ ແລະ ອອກວຽກ" };
-            lunch = { break_start: breakStart, break_end: breakEnd };
-        }
-    }
-    // ວັນພັກ "6,0" ຫຼື ["6","0"] — 0 ອາທິດ … 6 ເສົາ, ຕ້ອງເຫຼືອວັນເຮັດວຽກຢ່າງໜ້ອຍ 1 ວັນ
-    const raw = Array.isArray(body.days_off) ? body.days_off : String(body.days_off ?? "").split(",");
-    const days = [...new Set(raw.map((d) => String(d).trim()).filter((d) => d !== ""))].map(Number);
-    if (days.some((d) => !Number.isInteger(d) || d < 0 || d > 6))
-        return { error: "ວັນພັກບໍ່ຖືກຕ້ອງ" };
-    if (days.length >= 7)
-        return { error: "ຕ້ອງມີວັນເຮັດວຽກຢ່າງໜ້ອຍ 1 ວັນ" };
+    const lunch = (0, workInput_1.parseBreak)(body, start, end) ?? null;
+    if ((0, workInput_1.failed)(lunch))
+        return lunch;
+    const days = (0, workInput_1.parseDaysOff)(body.days_off);
+    if ((0, workInput_1.failed)(days))
+        return days;
     // ເຄື່ອງແບບປະຈຳວັນ "3,1,1,2,2,3,3" (7 ຄ່າ ອາທິດ → ເສົາ) — ບໍ່ສົ່ງມາ (ໜ້າເວັບລຸ້ນເກົ່າ) = ບໍ່ແຕະຂອງເດີມ
     let uniform = null;
     if (body.uniform_days !== undefined) {
@@ -259,6 +227,7 @@ exports.QR_PREFIX = "BANSI-ATT:";
 const qrPayload = (token) => `${exports.QR_PREFIX}${token}`;
 exports.qrPayload = qrPayload;
 const newToken = () => (0, crypto_1.randomBytes)(16).toString("hex");
+exports.newToken = newToken;
 const presentQr = (row) => ({
     payload: row.scan_token ? (0, exports.qrPayload)(row.scan_token) : null,
     require_qr: Number(row.scan_require_qr) === 1,
@@ -273,7 +242,7 @@ const getScanQr = async (_req, res) => {
             return;
         }
         if (!row.scan_token)
-            await row.update({ scan_token: newToken(), scan_token_at: new Date() });
+            await row.update({ scan_token: (0, exports.newToken)(), scan_token_at: new Date() });
         res.status(200).json({ data: presentQr(row) });
     }
     catch (error) {
@@ -295,7 +264,7 @@ const saveScanQr = async (req, res) => {
         const body = req.body || {};
         const patch = {};
         if (Number(body.regenerate) === 1 || !row.scan_token)
-            Object.assign(patch, { scan_token: newToken(), scan_token_at: new Date() });
+            Object.assign(patch, { scan_token: (0, exports.newToken)(), scan_token_at: new Date() });
         if (body.require_qr !== undefined)
             patch.scan_require_qr = Number(body.require_qr) === 1 || body.require_qr === true ? 1 : 0;
         await row.update({ ...patch, updatedbyid: Number((0, bansiHelpers_1.actorOf)(req)) || null });

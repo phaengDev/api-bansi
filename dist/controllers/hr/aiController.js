@@ -13,6 +13,7 @@ const aiTools_1 = require("./aiTools");
 const attendanceController_1 = require("./attendanceController");
 const voiceController_1 = require("./voiceController");
 const workCalendar_1 = require("./workCalendar");
+const workSchedule_1 = require("./workSchedule");
 /**
  * ຜູ້ຊ່ວຍ AI ຂອງແອັບພະນັກງານ (Claude) — ຖາມ-ຕອບທຸກຢ່າງທີ່ແອັບມີ ກ່ຽວກັບຕົນເອງ (ການເຂົ້າວຽກ, ວັນລາ, ເງິນເດືອນ,
  * ເບີກເງິນ, OT, ວັນພັກ, ບໍລິສັດ, ວຽກ / ແຜນວຽກ, ທີມ, ບັນຊີ, ໂນດ…) + ຊ່ວຍວາງແຜນວຽກ.
@@ -83,7 +84,7 @@ const historyOf = (raw) => {
     return turns;
 };
 /** ແຜນທີ່ AI ສະເໜີ — ຕັດອັນທີ່ວັນທີຜິດ / ກ່ອນມື້ນີ້ອອກ ແລະ ເລື່ອນໄປມື້ເຮັດວຽກ */
-const plansOf = (raw, today, rules, holidays) => {
+const plansOf = (raw, today, isWorkday) => {
     if (!Array.isArray(raw))
         return [];
     const valid = (d) => /^\d{4}-\d{2}-\d{2}$/.test(d) && (0, moment_1.default)(d, "YYYY-MM-DD", true).isValid();
@@ -98,7 +99,7 @@ const plansOf = (raw, today, rules, holidays) => {
         .map((p) => {
         // ມື້ເລີ່ມກົງວັນພັກ = ເລື່ອນໄປມື້ເຮັດວຽກຖັດໄປ (ບໍ່ເກີນມື້ສຸດທ້າຍ)
         let start = p.start_date;
-        for (let i = 0; i < 14 && start < p.end_date && !(0, workCalendar_1.isWorkday)(start, rules, holidays); i++)
+        for (let i = 0; i < 14 && start < p.end_date && !isWorkday(start); i++)
             start = (0, moment_1.default)(start).add(1, "day").format("YYYY-MM-DD");
         return { ...p, start_date: start };
     })
@@ -170,11 +171,12 @@ const aiChat = async (req, res) => {
             res.status(429).json({ message: `ມື້ນີ້ຖາມຄົບ ${DAILY_LIMIT} ເທື່ອແລ້ວ — ຖາມໃໝ່ໄດ້ມື້ອື່ນ` });
             return;
         }
-        const rules = (0, workCalendar_1.workRulesOf)(await (0, workCalendar_1.findCompany)());
-        const holidays = await (0, workCalendar_1.holidaysBetween)(today, (0, moment_1.default)(today).add(AHEAD_DAYS, "days").format("YYYY-MM-DD"));
+        // ມື້ເຮັດວຽກຂອງຄົນຖາມເອງ (ສາຂາ / ກະ / ຕາຕະລາງກະ)
+        const sched = await (0, workSchedule_1.loadSchedule)(today, (0, moment_1.default)(today).add(AHEAD_DAYS, "days").format("YYYY-MM-DD"), [self.employee._uuid]);
+        const isWorkday = (date) => (0, workSchedule_1.planOf)(sched, self.employee, date).workday;
         const proposed = [];
         const tools = (0, aiTools_1.aiTools)(req, self.employee._uuid, today, (raw) => {
-            const valid = plansOf(raw, today, rules, holidays).slice(0, MAX_PLANS - proposed.length);
+            const valid = plansOf(raw, today, isWorkday).slice(0, MAX_PLANS - proposed.length);
             proposed.push(...valid);
             return valid.length;
         });

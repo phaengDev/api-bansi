@@ -56,6 +56,8 @@ const salaryAdvance_1 = __importDefault(require("../models/salaryAdvance"));
 const userModel_1 = __importDefault(require("../models/userModel"));
 const mainMenuModel_1 = __importDefault(require("../models/mainMenuModel"));
 const companyDocument_1 = __importDefault(require("../models/companyDocument"));
+const branch_1 = __importDefault(require("../models/branch"));
+const shift_1 = __importDefault(require("../models/shift"));
 const expenseRecurring_1 = __importDefault(require("../models/expenseRecurring"));
 const loan_1 = __importStar(require("../models/loan"));
 const loanCredit_1 = require("../models/loanCredit");
@@ -69,11 +71,13 @@ const text = (...parts) => parts.filter((part) => part !== null && part !== unde
 const INCOME_FIELDS = ["income_date", "incom_title", "acount_id_fk", "receive_type", "partner_id", "balances", "tax", "balance_income", "description", "status"];
 const EXPENSE_FIELDS = ["expense_date", "expense_title", "acount_id_fk", "pay_type", "partner_id", "payee_name", "bill_no", "subtotal", "tax", "balance_expense", "description", "status"];
 const DOC_FIELDS = ["doc_date", "due_date", "partner_id", "exchange_rate", "subtotal", "tax", "total", "status"];
-const EMPLOYEE_FIELDS = ["basic_salary", "bank_id", "bank_account_no", "department_id", "position_id", "work_status", "start_date", "end_date"];
+const EMPLOYEE_FIELDS = ["basic_salary", "bank_id", "bank_account_no", "department_id", "position_id", "branch_id", "shift_id", "scan_any_branch", "work_status", "start_date", "end_date"];
+const BRANCH_FIELDS = ["branch_code", "name", "latitude", "longitude", "scan_radius", "work_start", "work_end", "break_start", "break_end", "days_off", "status"];
+const SHIFT_FIELDS = ["code", "name", "work_start", "work_end", "break_start", "break_end", "days_off", "allowance", "status"];
 const PAYROLL_LINE_FIELDS = ["allowance", "bonus", "overtime", "other_deduction", "advance_deduction", "tax", "sso_employee", "net", "note"];
 const USER_FIELDS = ["user_name", "status", "type_user", "employee_id", "creates", "updates", "deletes", "menu_access", "approve_leave", "approve_correction", "approve_advance"];
 const SETTING_FIELDS = ["accounting_mode", "number_format", "tax_id", "chief_accountant", "director", "use_vat", "use_fixed_assets", "use_withholding",
-    "use_fx_revaluation", "use_bank_reconciliation", "use_credit", "profit_tax_rate", "invoice_license", "invoice_account_id", "invoice_copies"];
+    "use_fx_revaluation", "use_bank_reconciliation", "use_credit", "use_branches", "use_shifts", "profit_tax_rate", "invoice_license", "invoice_account_id", "invoice_copies"];
 const income = { entity: "income", load: byPk(incomeModel_1.default), label: (r) => text(r.number, r.incom_title) };
 const expense = { entity: "expense", load: byPk(expenseModel_1.default), label: (r) => text(r.number, r.expense_title) };
 const doc = { entity: "invoice", load: byPk(partnerDoc_1.default), label: (r) => r.doc_number };
@@ -163,6 +167,10 @@ exports.AUDIT = {
     fiscalDelete: (0, audit_1.audit)({ ...fiscal, action: "delete", fields: ["start_date", "end_date"] }),
     employeeUpdate: (0, audit_1.audit)({ ...employee, action: "update", fields: EMPLOYEE_FIELDS }),
     employeeDelete: (0, audit_1.audit)({ ...employee, action: "delete", fields: ["basic_salary", "department_id", "start_date"] }),
+    branchUpdate: (0, audit_1.audit)({ entity: "branch", action: "update", load: byPk(branch_1.default), label: (r) => text(r.branch_code, r.name), fields: BRANCH_FIELDS }),
+    branchDelete: (0, audit_1.audit)({ entity: "branch", action: "delete", load: byPk(branch_1.default), label: (r) => text(r.branch_code, r.name), fields: ["name"] }),
+    shiftUpdate: (0, audit_1.audit)({ entity: "shift", action: "update", load: byPk(shift_1.default), label: (r) => text(r.code, r.name), fields: SHIFT_FIELDS }),
+    shiftDelete: (0, audit_1.audit)({ entity: "shift", action: "delete", load: byPk(shift_1.default), label: (r) => text(r.code, r.name), fields: ["name"] }),
     employeeAppPassword: (0, audit_1.audit)({ ...employee, action: "password" }),
     payrollPay: (0, audit_1.audit)({ ...payroll, action: "pay", fields: ["status"] }),
     payrollUnpay: (0, audit_1.audit)({ ...payroll, action: "unpay", fields: ["status"] }),
