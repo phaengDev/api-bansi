@@ -13,6 +13,7 @@ import { actorOf, sendError, toDateOnly } from "./bansiHelpers";
 import { CASH_CLASS_CODE } from "./journalHelpers";
 import { computeMonth } from "./fixedAssetController";
 import { companySql } from "../../utils/tenant";
+import Payroll, { PAYROLL_PAID, PAYROLL_SUBMITTED } from "../../models/payroll";
 
 /**
  * ປິດງວດບັນຊີ (ກົດໝາຍບັນຊີ ມາດຕາ 22–23): ສະຖານະແຕ່ລະເດືອນຂອງປີການເງິນ + ລາຍການກວດກ່ອນປິດ,
@@ -109,6 +110,16 @@ const checksOf = async (month: string, setting: any, banks: Treasury[], foreign:
     checks.push({ key: "bank", ok: !pending.length, detail: pending.join(", ") || undefined });
   }
   if (Number(setting.use_fx_revaluation) === 1 && foreign.length) checks.push({ key: "fx", ok: await posted("FX_REVAL") });
+  // ເງິນເດືອນຂອງເດືອນນີ້ຈ່າຍແລ້ວ (ລາຍຈ່າຍ + ໜີ້ ປກສ / ອາກອນ ຂຶ້ນໃນເດືອນນີ້) — ປິດກ່ອນຈ່າຍ = ລົງຄ້າງຈ່າຍໃນເດືອນນີ້ບໍ່ໄດ້ອີກ.
+  // ຖາມສະເພາະບໍລິສັດທີ່ໃຊ້ເງິນເດືອນ (ມີໃບເງິນເດືອນ); detail: missing / draft / submitted
+  const payroll: any = await Payroll.findOne({ where: { period: month }, attributes: ["status"] });
+  if (payroll || (await Payroll.count({ where: { period: { [Op.lt]: month } } }))) {
+    const status = Number(payroll?.status);
+    checks.push({
+      key: "payroll", ok: status === PAYROLL_PAID,
+      detail: status === PAYROLL_PAID ? undefined : !payroll ? "missing" : status === PAYROLL_SUBMITTED ? "submitted" : "draft",
+    });
+  }
   // ດອກເບ້ຍຄ້າງຂອງເງິນກູ້: ຖາມສະເພາະເມື່ອມີດອກເບ້ຍທີ່ເກີດແລ້ວແຕ່ຍັງບໍ່ຈ່າຍ (ຫຼື ລົງແລ້ວ)
   const accrued = await posted("LOAN_ACCRUAL");
   if (accrued || (await hasAccrualToPost(month))) checks.push({ key: "loan_accrual", ok: accrued });

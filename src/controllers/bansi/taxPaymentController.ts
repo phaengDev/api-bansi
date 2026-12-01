@@ -8,7 +8,7 @@ import TypeTreasury from "../../models/typeTreasury";
 import Currency from "../../models/currencyModel";
 import Banks from "../../models/bankModel";
 import { CREDIT, DEBIT, DraftLine, GlError, glReady, isBaseCurrency, postEntry, reverseSource, roleAccountId, round2 } from "./glCore";
-import { treasurySide } from "./glPosting";
+import { PAYROLL_BOOKED_SQL, treasurySide } from "./glPosting";
 import { MOVE_IN, MOVE_OUT, moveBalance } from "./accountMovement";
 import { featureOn, isSimpleMode } from "./accountSettingController";
 import { actorOf, sendError, toDateOnly } from "./bansiHelpers";
@@ -98,13 +98,13 @@ const recordDefaultOf = async (kind: number, t: Transaction) => {
 
 /**
  * ປກສ ທີ່ຈະນຳສົ່ງ `amount` ແຍກເປັນ ສ່ວນທີ່ຫັກຈາກພະນັກງານ / ສ່ວນບໍລິສັດ — ຕາມຍອດຄ້າງຂອງແຕ່ລະສ່ວນ:
- * ໃບເງິນເດືອນທີ່ຈ່າຍແລ້ວຮອດວັນທີ end (ລວມແຕ່ລະສ່ວນ) − ທີ່ນຳສົ່ງແລ້ວ (ການນຳສົ່ງກ່ອນມີການແຍກ ແບ່ງຕາມສັດສ່ວນລວມ).
+ * ໃບເງິນເດືອນທີ່ລົງບັນຊີແລ້ວຮອດວັນທີ end (ຈ່າຍຫຼັງສິ້ນເດືອນ = ນັບວັນສິ້ນເດືອນ, ຄືກັບສະໝຸດບັນຊີ; ລວມແຕ່ລະສ່ວນ) − ທີ່ນຳສົ່ງແລ້ວ (ການນຳສົ່ງກ່ອນມີການແຍກ ແບ່ງຕາມສັດສ່ວນລວມ).
  * ບໍ່ມີຂໍ້ມູນເງິນເດືອນ = ທັງໝົດເປັນສ່ວນບໍລິສັດ
  */
 const ssoSplitOf = async (end: string, amount: number, t: Transaction) => {
   const [accrued] = await sequelize.query<{ emp: string; empr: string }>(
     `SELECT COALESCE(SUM(total_sso_employee), 0) AS emp, COALESCE(SUM(total_sso_employer), 0) AS empr
-     FROM tbl_payroll WHERE status = 2 AND pay_date <= :end AND ${companySql()}`,
+     FROM tbl_payroll WHERE status = 2 AND ${PAYROLL_BOOKED_SQL} <= :end AND ${companySql()}`,
     { type: QueryTypes.SELECT, replacements: { end }, transaction: t },
   );
   const [remitted] = await sequelize.query<{ emp: string; empr: string; legacy: string }>(

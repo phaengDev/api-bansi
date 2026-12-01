@@ -904,6 +904,8 @@ export const unpayPayroll = async (req: Request<{ id: string }>, res: Response) 
       }, t);
     }
     await reverseSource("PAYROLL", payroll._uuid, t, actor);
+    // ຈ່າຍຫຼັງສິ້ນເດືອນ = ມີໃບລົງຄ້າງຈ່າຍ (ວັນສິ້ນເດືອນ) ນຳ
+    await reverseSource("PAYROLL_ACCRUAL", payroll._uuid, t, actor);
     await reversePayrollRepayments(payroll._uuid, t);
     await removeLinkedExpenses({ payroll_id: payroll._uuid }, t);
     await payroll.update({
