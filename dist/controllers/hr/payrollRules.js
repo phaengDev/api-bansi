@@ -37,6 +37,7 @@ exports.DEFAULT_SETTINGS = {
     advance_max_percent: 50,
     advance_max_installments: 3,
     budget_category_id: null,
+    cutoff_day: 0,
     updatedAt: null,
 };
 /** ປະເພດ OT (tbl_overtime.kind) → ຖັນອັດຕາໃນຕັ້ງຄ່າ */
@@ -138,6 +139,7 @@ const presentSettings = (row) => {
         advance_max_percent: Number(row.advance_max_percent) || 0,
         advance_max_installments: Number(row.advance_max_installments) || 1,
         budget_category_id: Number(row.budget_category_id) || null,
+        cutoff_day: Number(row.cutoff_day) || 0,
         updatedAt: row.updatedAt ?? null,
     };
 };

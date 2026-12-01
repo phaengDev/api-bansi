@@ -1,37 +1,4 @@
 "use strict";
-var __createBinding = (this && this.__createBinding) || (Object.create ? (function(o, m, k, k2) {
-    if (k2 === undefined) k2 = k;
-    var desc = Object.getOwnPropertyDescriptor(m, k);
-    if (!desc || ("get" in desc ? !m.__esModule : desc.writable || desc.configurable)) {
-      desc = { enumerable: true, get: function() { return m[k]; } };
-    }
-    Object.defineProperty(o, k2, desc);
-}) : (function(o, m, k, k2) {
-    if (k2 === undefined) k2 = k;
-    o[k2] = m[k];
-}));
-var __setModuleDefault = (this && this.__setModuleDefault) || (Object.create ? (function(o, v) {
-    Object.defineProperty(o, "default", { enumerable: true, value: v });
-}) : function(o, v) {
-    o["default"] = v;
-});
-var __importStar = (this && this.__importStar) || (function () {
-    var ownKeys = function(o) {
-        ownKeys = Object.getOwnPropertyNames || function (o) {
-            var ar = [];
-            for (var k in o) if (Object.prototype.hasOwnProperty.call(o, k)) ar[ar.length] = k;
-            return ar;
-        };
-        return ownKeys(o);
-    };
-    return function (mod) {
-        if (mod && mod.__esModule) return mod;
-        var result = {};
-        if (mod != null) for (var k = ownKeys(mod), i = 0; i < k.length; i++) if (k[i] !== "default") __createBinding(result, mod, k[i]);
-        __setModuleDefault(result, mod);
-        return result;
-    };
-})();
 var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
@@ -45,7 +12,7 @@ const employee_1 = __importDefault(require("../../models/employee"));
 const attendance_1 = __importDefault(require("../../models/attendance"));
 const department_1 = __importDefault(require("../../models/department"));
 const position_1 = __importDefault(require("../../models/position"));
-const payroll_1 = __importStar(require("../../models/payroll"));
+const payCycle_1 = require("./payCycle");
 const bansiHelpers_1 = require("../bansi/bansiHelpers");
 const hrHelpers_1 = require("./hrHelpers");
 const payrollController_1 = require("./payrollController");
@@ -219,13 +186,10 @@ const datesBetween = (start, end) => {
         dates.push(d.format("YYYY-MM-DD"));
     return dates;
 };
-/** ເດືອນທີ່ຈ່າຍເງິນເດືອນແລ້ວໃນລາຍການວັນທີ — ຕາຕະລາງຂອງເດືອນນັ້ນແກ້ບໍ່ໄດ້ */
+/** ວັນທີທີ່ຢູ່ໃນຮອບເງິນເດືອນທີ່ສົ່ງ/ຈ່າຍແລ້ວ (ວັນຕັດຮອບ — payCycle) — ຕາຕະລາງກະຂອງມື້ນັ້ນແກ້ບໍ່ໄດ້ */
 const paidPeriods = async (dates) => {
-    const periods = [...new Set(dates.map((d) => d.slice(0, 7)))];
-    if (!periods.length)
-        return new Set();
-    const rows = await payroll_1.default.findAll({ where: { period: { [sequelize_1.Op.in]: periods }, status: payroll_1.PAYROLL_LOCKED }, attributes: ["period"], raw: true });
-    return new Set(rows.map((r) => String(r.period)));
+    const lockedOn = await (0, payCycle_1.lockedDateChecker)();
+    return new Set(dates.filter((d) => !!lockedOn(d)));
 };
 /**
  * POST /shift/roster { start, end, branch_id?, department_id? } — ຕາຕະລາງກະຂອງພະນັກງານທີ່ເຮັດວຽກໃນຊ່ວງ:
@@ -271,7 +235,7 @@ const getRoster = async (req, res) => {
             end,
             use_shifts: sched.useShifts,
             shifts: shifts.map(workSchedule_1.shiftRefOf).map((s, i) => ({ ...s, status: shifts[i].status })),
-            days: dates.map((date) => ({ date, holiday: sched.holidays.get(date) ?? null, locked: paid.has(date.slice(0, 7)) })),
+            days: dates.map((date) => ({ date, holiday: sched.holidays.get(date) ?? null, locked: paid.has(date) })),
             data: staff.map((e) => {
                 const plans = dates.map((d) => (0, workSchedule_1.planOf)(sched, e, d));
                 return {
@@ -337,9 +301,9 @@ const saveRoster = async (req, res) => {
         const list = [...items.values()];
         const dates = [...new Set(list.map((x) => x.work_date))];
         const paid = await paidPeriods(dates);
-        const locked = dates.find((d) => paid.has(d.slice(0, 7)));
+        const locked = dates.find((d) => paid.has(d));
         if (locked)
-            return fail(`ເດືອນ ${(0, moment_1.default)(locked).format("MM/YYYY")} ຈ່າຍເງິນເດືອນແລ້ວ — ແກ້ຕາຕະລາງກະບໍ່ໄດ້`);
+            return fail(`ວັນທີ ${(0, moment_1.default)(locked).format("DD/MM/YYYY")} ຢູ່ໃນຮອບເງິນເດືອນທີ່ຈ່າຍແລ້ວ — ແກ້ຕາຕະລາງກະບໍ່ໄດ້`);
         const employeeIds = [...new Set(list.map((x) => x.employee_id))];
         const found = await employee_1.default.count({ where: { _uuid: { [sequelize_1.Op.in]: employeeIds } } });
         if (found !== employeeIds.length)

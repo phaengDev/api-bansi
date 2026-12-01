@@ -682,6 +682,8 @@ router.get("/task/:id", taskController_1.getTask);
 router.put("/task/:id", (0, permission_1.requirePermission)("updates"), taskController_1.updateTask);
 // ຄຳຮ້ອງທີ່ລໍຖ້າ HR (ໜ້າ desktop)
 router.get("/hr/pending", (0, permission_1.requirePermission)("updates"), hrSummaryController_1.getHrPending);
+// ເດືອນເງິນເດືອນປັດຈຸບັນ + ຮອບ (ວັນຕັດຮອບ) — ທຸກຄົນທີ່ເຂົ້າລະບົບ (ບໍ່ມີຕົວເລກເງິນ); ກ່ອນ /payroll/:id
+router.get("/payroll/cycle", payrollController_1.getPayrollCycle);
 router.get("/payroll/setting", salaryAccess_1.requireSalaryAccess, payrollController_1.getPayrollSetting);
 router.get("/payroll/expense-default", accountingAccess_1.requireSalaryOrAccounting, payrollController_1.getPayrollExpenseDefault);
 router.put("/payroll/setting", salaryAccess_1.requireSalaryAccess, (0, permission_1.requirePermission)("updates"), payrollController_1.savePayrollSetting);

@@ -122,7 +122,7 @@ const getAccountingPending = async (_req, res) => {
         const [payrolls, advances, repayments] = await Promise.all([
             payroll_1.default.findAll({
                 where: { status: payroll_1.PAYROLL_SUBMITTED },
-                attributes: ["_uuid", "period", "employees", "total_gross", "total_net", "total_tax", "total_sso_employee", "total_sso_employer", "total_other_deduction", "total_advance_deduction", "submittedbyid", "submittedAt"],
+                attributes: ["_uuid", "period", "start_date", "end_date", "employees", "total_gross", "total_net", "total_tax", "total_sso_employee", "total_sso_employer", "total_other_deduction", "total_advance_deduction", "submittedbyid", "submittedAt"],
                 order: [["period", "ASC"]],
                 raw: true,
             }),
@@ -142,7 +142,7 @@ const getAccountingPending = async (_req, res) => {
         const nameOf = (id) => users.find((u) => Number(u.user_uuid) === Number(id))?.user_name ?? null;
         const data = {
             payrolls: payrolls.map((p) => ({
-                _uuid: p._uuid, period: p.period, employees: Number(p.employees), total_net: n(p.total_net), total_gross: n(p.total_gross),
+                _uuid: p._uuid, period: p.period, start_date: p.start_date ?? null, end_date: p.end_date ?? null, employees: Number(p.employees), total_net: n(p.total_net), total_gross: n(p.total_gross),
                 total_tax: n(p.total_tax), total_sso_employee: n(p.total_sso_employee), total_sso_employer: n(p.total_sso_employer),
                 total_other_deduction: n(p.total_other_deduction), total_advance_deduction: n(p.total_advance_deduction),
                 submitted_by: nameOf(p.submittedbyid), submittedAt: p.submittedAt,

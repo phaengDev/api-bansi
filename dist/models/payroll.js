@@ -35,6 +35,8 @@ Payroll.init({
         type: sequelize_1.DataTypes.STRING(7),
         allowNull: false
     },
+    start_date: sequelize_1.DataTypes.DATEONLY,
+    end_date: sequelize_1.DataTypes.DATEONLY,
     workdays: {
         type: sequelize_1.DataTypes.INTEGER,
         allowNull: false,

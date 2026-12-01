@@ -58,6 +58,7 @@ const attendanceController_1 = require("./attendanceController");
 const hrHelpers_1 = require("./hrHelpers");
 const notificationController_1 = require("./notificationController");
 const payrollController_1 = require("./payrollController");
+const payCycle_1 = require("./payCycle");
 const payrollRules_1 = require("./payrollRules");
 const workCalendar_1 = require("./workCalendar");
 const accountingDesk_1 = require("./accountingDesk");
@@ -127,7 +128,8 @@ const reply = async (res, id, message) => {
 };
 /** ເດືອນທຳອິດ (ເລີ່ມຈາກ from, ບໍ່ກ່ອນເດືອນນີ້) ທີ່ຍັງບໍ່ໄດ້ຈ່າຍເງິນເດືອນ — ເດືອນທີ່ຈ່າຍແລ້ວຫັກຄືນບໍ່ໄດ້ອີກ */
 const openPeriodFrom = async (from, t) => {
-    const current = (0, workCalendar_1.currentPeriod)();
+    // ເດືອນເງິນເດືອນຂອງມື້ນີ້ (ວັນຕັດຮອບ — payCycle): ຫຼັງວັນຕັດຮອບ = ເດືອນຖັດໄປ
+    const current = await (0, payCycle_1.currentPayrollPeriod)(t);
     const start = from && from > current ? from : current;
     const paid = await payroll_1.default.findAll({ where: { status: payroll_1.PAYROLL_LOCKED, period: { [sequelize_1.Op.gte]: start } }, attributes: ["period"], raw: true, transaction: t });
     const closed = new Set(paid.map((p) => String(p.period)));

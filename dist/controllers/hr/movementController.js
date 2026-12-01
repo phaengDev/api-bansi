@@ -52,7 +52,6 @@ const department_1 = __importDefault(require("../../models/department"));
 const position_1 = __importDefault(require("../../models/position"));
 const branch_1 = __importDefault(require("../../models/branch"));
 const hrOption_1 = __importDefault(require("../../models/hrOption"));
-const payroll_1 = __importStar(require("../../models/payroll"));
 const userModel_1 = __importDefault(require("../../models/userModel"));
 const bansiHelpers_1 = require("../bansi/bansiHelpers");
 const salaryAccess_1 = require("../../middleware/salaryAccess");
@@ -60,6 +59,7 @@ const hrHelpers_1 = require("./hrHelpers");
 const notificationController_1 = require("./notificationController");
 const approvers_1 = require("./approvers");
 const payrollController_1 = require("./payrollController");
+const payCycle_1 = require("./payCycle");
 const movementTimeline_1 = require("./movementTimeline");
 const workCalendar_1 = require("./workCalendar");
 const tenantSchema_1 = require("../../utils/tenantSchema");
@@ -223,7 +223,8 @@ const getMovementCurrent = async (req, res) => {
         res.status(200).json({
             data: { ...e, basic_salary: show ? Number(e.basic_salary) || 0 : null },
             open: open && { ...open.get({ plain: true }), kind_name: KIND_NAMES[Number(open.kind)] ?? "" },
-            paid_period: paid,
+            paid_period: paid?.period ?? null,
+            paid_until: paid?.end ?? null,
         });
     }
     catch (error) {
@@ -231,10 +232,8 @@ const getMovementCurrent = async (req, res) => {
     }
 };
 exports.getMovementCurrent = getMovementCurrent;
-const lastPaidPeriod = async () => {
-    const row = await payroll_1.default.findOne({ where: { status: payroll_1.PAYROLL_LOCKED }, order: [["period", "DESC"]], attributes: ["period"], raw: true });
-    return row ? String(row.period) : null;
-};
+/** ເງິນເດືອນທີ່ສົ່ງ/ຈ່າຍແລ້ວຫຼ້າສຸດ (period + ວັນສິ້ນຮອບ — payCycle) — ວັນທີມີຜົນຂອງເງິນເດືອນ / ຕຳແໜ່ງ ຕ້ອງຫຼັງວັນສິ້ນຮອບ */
+const lastPaidPeriod = () => (0, payCycle_1.lastLockedCycle)();
 /** ກວດ body ຂອງການສະເໜີ — from_* = ຂໍ້ມູນປັດຈຸບັນຂອງພະນັກງານ, ສະເພາະຊ່ອງທີ່ປ່ຽນແທ້ */
 const parseInput = async (req, existing) => {
     const body = req.body || {};
@@ -315,8 +314,8 @@ const parseInput = async (req, existing) => {
         return { error: "ຕໍ່ສັນຍາ: ກະລຸນາເລືອກວັນທີສິ້ນສຸດສັນຍາໃໝ່" };
     if (fields.some((f) => MONEY_FIELDS.includes(f))) {
         const paid = await lastPaidPeriod();
-        if (paid && effective.slice(0, 7) <= paid)
-            return { error: `ເດືອນ ${(0, moment_1.default)(`${paid}-01`).format("MM/YYYY")} ຈ່າຍເງິນເດືອນແລ້ວ — ວັນທີມີຜົນຂອງເງິນເດືອນ / ຕຳແໜ່ງ ຕ້ອງຢູ່ຫຼັງເດືອນນັ້ນ` };
+        if (paid && effective <= paid.end)
+            return { error: `ເງິນເດືອນເດືອນ ${(0, moment_1.default)(`${paid.period}-01`).format("MM/YYYY")} (ຮອດ ${(0, moment_1.default)(paid.end).format("DD/MM/YYYY")}) ຈ່າຍແລ້ວ — ວັນທີມີຜົນຂອງເງິນເດືອນ / ຕຳແໜ່ງ ຕ້ອງຫຼັງວັນນັ້ນ` };
     }
     // ຊ່ອງທີ່ບໍ່ໄດ້ປ່ຽນ: ລ້າງຄ່າເກົ່າ (ແກ້ໄຂການສະເໜີ)
     for (const field of movementTimeline_1.MOVEMENT_FIELDS) {
@@ -462,8 +461,8 @@ const decide = async (req, res, approve) => {
         }
         if (approve && (0, movementTimeline_1.fieldsOf)(row).some((f) => MONEY_FIELDS.includes(f))) {
             const paid = await lastPaidPeriod();
-            if (paid && String(row.effective_date).slice(0, 7) <= paid) {
-                res.status(400).json({ message: `ເດືອນ ${(0, moment_1.default)(`${paid}-01`).format("MM/YYYY")} ຈ່າຍເງິນເດືອນແລ້ວ — ແກ້ວັນທີມີຜົນກ່ອນອະນຸມັດ` });
+            if (paid && String(row.effective_date) <= paid.end) {
+                res.status(400).json({ message: `ເງິນເດືອນເດືອນ ${(0, moment_1.default)(`${paid.period}-01`).format("MM/YYYY")} (ຮອດ ${(0, moment_1.default)(paid.end).format("DD/MM/YYYY")}) ຈ່າຍແລ້ວ — ແກ້ວັນທີມີຜົນກ່ອນອະນຸມັດ` });
                 return;
             }
         }

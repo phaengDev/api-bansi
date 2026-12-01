@@ -1,37 +1,4 @@
 "use strict";
-var __createBinding = (this && this.__createBinding) || (Object.create ? (function(o, m, k, k2) {
-    if (k2 === undefined) k2 = k;
-    var desc = Object.getOwnPropertyDescriptor(m, k);
-    if (!desc || ("get" in desc ? !m.__esModule : desc.writable || desc.configurable)) {
-      desc = { enumerable: true, get: function() { return m[k]; } };
-    }
-    Object.defineProperty(o, k2, desc);
-}) : (function(o, m, k, k2) {
-    if (k2 === undefined) k2 = k;
-    o[k2] = m[k];
-}));
-var __setModuleDefault = (this && this.__setModuleDefault) || (Object.create ? (function(o, v) {
-    Object.defineProperty(o, "default", { enumerable: true, value: v });
-}) : function(o, v) {
-    o["default"] = v;
-});
-var __importStar = (this && this.__importStar) || (function () {
-    var ownKeys = function(o) {
-        ownKeys = Object.getOwnPropertyNames || function (o) {
-            var ar = [];
-            for (var k in o) if (Object.prototype.hasOwnProperty.call(o, k)) ar[ar.length] = k;
-            return ar;
-        };
-        return ownKeys(o);
-    };
-    return function (mod) {
-        if (mod && mod.__esModule) return mod;
-        var result = {};
-        if (mod != null) for (var k = ownKeys(mod), i = 0; i < k.length; i++) if (k[i] !== "default") __createBinding(result, mod, k[i]);
-        __setModuleDefault(result, mod);
-        return result;
-    };
-})();
 var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
@@ -42,11 +9,11 @@ const sequelize_1 = require("sequelize");
 const overtime_1 = __importDefault(require("../../models/overtime"));
 const employee_1 = __importDefault(require("../../models/employee"));
 const department_1 = __importDefault(require("../../models/department"));
-const payroll_1 = __importStar(require("../../models/payroll"));
 const bansiHelpers_1 = require("../bansi/bansiHelpers");
 const hrHelpers_1 = require("./hrHelpers");
 const payrollRules_1 = require("./payrollRules");
 const payrollController_1 = require("./payrollController");
+const payCycle_1 = require("./payCycle");
 const notificationController_1 = require("./notificationController");
 const attendanceController_1 = require("./attendanceController");
 const workCalendar_1 = require("./workCalendar");
@@ -86,8 +53,9 @@ const spanOf = (start, end) => {
         to += 24 * 60;
     return { from, to };
 };
-const payrollPaidFor = async (date, t) => !!(await payroll_1.default.count({ where: { period: date.slice(0, 7), status: payroll_1.PAYROLL_LOCKED }, transaction: t }));
-const paidMessage = (date) => `ເດືອນ ${(0, moment_1.default)(date).format("MM/YYYY")} ຈ່າຍເງິນເດືອນ ຫຼື ສົ່ງເງິນເດືອນໃຫ້ບັນຊີແລ້ວ — ບັນທຶກ ຫຼື ແກ້ OT ຂອງເດືອນນີ້ບໍ່ໄດ້ (ດຶງໃບເງິນເດືອນຄືນ ຫຼື ຍົກເລີກການຈ່າຍກ່ອນ)`;
+/** ວັນທີຢູ່ໃນຮອບເງິນເດືອນທີ່ສົ່ງ/ຈ່າຍແລ້ວ (ວັນຕັດຮອບ — payCycle) */
+const payrollPaidFor = async (date, t) => !!(await (0, payCycle_1.lockedPeriodOn)(date, t));
+const paidMessage = (date) => `ວັນທີ ${(0, moment_1.default)(date).format("DD/MM/YYYY")} ຢູ່ໃນຮອບເງິນເດືອນທີ່ຈ່າຍ ຫຼື ສົ່ງໃຫ້ບັນຊີແລ້ວ — ບັນທຶກ ຫຼື ແກ້ OT ຂອງມື້ນີ້ບໍ່ໄດ້ (ດຶງໃບເງິນເດືອນຄືນ ຫຼື ຍົກເລີກການຈ່າຍກ່ອນ)`;
 /** ກວດຂໍ້ມູນຈາກຟອມ — ມີເວລາເລີ່ມ–ເລີກ = ຄິດຊົ່ວໂມງໃຫ້, ບໍ່ມີ = ໃຊ້ hours ທີ່ສົ່ງມາ */
 const parseInput = (body) => {
     const workDate = (0, bansiHelpers_1.toDateOnly)(body.work_date);
@@ -146,9 +114,10 @@ const clashOf = async (employeeId, input, exceptId, t) => {
 const getOvertimes = async (req, res) => {
     try {
         const raw = String(req.body?.period ?? "");
-        const period = workCalendar_1.PERIOD.test(raw) ? raw : (0, workCalendar_1.currentPeriod)();
+        // ເດືອນ = ຮອບເງິນເດືອນ (ວັນຕັດຮອບ — payCycle): OT ທີ່ເຫັນ = OT ທີ່ຈ່າຍໃນເງິນເດືອນເດືອນນັ້ນ
+        const period = workCalendar_1.PERIOD.test(raw) ? raw : await (0, payCycle_1.currentPayrollPeriod)();
         const employeeId = Number(req.body?.employee_id) || null;
-        const { start, end, dates } = (0, workCalendar_1.monthOf)(period);
+        const { start, end, dates } = await (0, payCycle_1.cycleOf)(period);
         const [rows, settings, sched, paid] = await Promise.all([
             overtime_1.default.findAll({
                 where: { work_date: { [sequelize_1.Op.between]: [start, end] }, ...(employeeId ? { employee_id: employeeId } : {}) },
@@ -203,6 +172,8 @@ const getOvertimes = async (req, res) => {
         };
         res.status(200).json({
             period,
+            start,
+            end,
             paid,
             data: rows.map((row) => ({ ...present(row), pay: payOf(row) })),
             summary,
@@ -238,7 +209,7 @@ const getMyOvertime = async (req, res) => {
             }),
             (0, payrollRules_1.loadPayrollSettings)(),
             (0, workSchedule_1.loadSchedule)(start, end, [me._uuid]),
-            payrollPaidFor(start),
+            (0, payCycle_1.lockedDateChecker)().then((lockedOn) => dates.every((d) => !!lockedOn(d))),
         ]);
         const workdays = (0, workSchedule_1.workdaysFor)(sched, me, dates).length;
         // ຄ່າແຮງຕໍ່ຊົ່ວໂມງ = ເງິນເດືອນ ÷ ມື້ເຮັດວຽກ ÷ ຊົ່ວໂມງຕໍ່ມື້ (ຄືກັບ POST /overtime/fetch)
@@ -307,7 +278,7 @@ const createOvertime = async (req, res) => {
         }
         const actor = Number((0, bansiHelpers_1.actorOf)(req)) || null;
         const data = await overtime_1.default.bulkCreate(ids.map((employee_id) => ({ ...input, employee_id, createdbyid: actor, updatedbyid: actor })));
-        await (0, payrollController_1.syncDraftPayroll)(input.work_date.slice(0, 7), ids);
+        await (0, payrollController_1.syncDraftPayrollForDates)([input.work_date], ids);
         await (0, notificationController_1.notify)(ids.map((employee_id) => ({
             employee_id,
             type: "overtime",
@@ -345,10 +316,9 @@ const updateOvertime = async (req, res) => {
         const clash = await clashOf(Number(row.employee_id), input, row._uuid);
         if (clash)
             return fail(`ມີ OT ${clash.start_time}–${clash.end_time} ໃນມື້ນີ້ແລ້ວ (ເວລາຊ້ອນກັນ)`);
-        const before = String(row.work_date).slice(0, 7);
+        const before = String(row.work_date);
         await row.update({ ...input, updatedbyid: Number((0, bansiHelpers_1.actorOf)(req)) || null, updatedAt: new Date() });
-        for (const period of new Set([before, input.work_date.slice(0, 7)]))
-            await (0, payrollController_1.syncDraftPayroll)(period, [Number(row.employee_id)]);
+        await (0, payrollController_1.syncDraftPayrollForDates)([before, input.work_date], [Number(row.employee_id)]);
         res.status(200).json({ message: "Successfully updated overtime", data: row });
     }
     catch (error) {
@@ -369,7 +339,7 @@ const deleteOvertime = async (req, res) => {
             return;
         }
         await row.destroy();
-        await (0, payrollController_1.syncDraftPayroll)(String(row.work_date).slice(0, 7), [Number(row.employee_id)]);
+        await (0, payrollController_1.syncDraftPayrollForDates)([String(row.work_date)], [Number(row.employee_id)]);
         res.status(200).json({ message: "Successfully deleted overtime" });
     }
     catch (error) {
