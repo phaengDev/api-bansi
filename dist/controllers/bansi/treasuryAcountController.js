@@ -16,6 +16,7 @@ const bansiHelpers_1 = require("./bansiHelpers");
 const accountMovement_1 = require("./accountMovement");
 const glCore_1 = require("./glCore");
 const glPosting_1 = require("./glPosting");
+const treasuryGl_1 = require("./treasuryGl");
 const journalHelpers_1 = require("./journalHelpers");
 // import HistoryTransfer from "../../models/historyTransfer";
 /** ລຳດັບທີ່ຜູ້ໃຊ້ຈັດ (ລາກຍ້າຍບັດ) ແລ້ວລຳດັບທີ່ສ້າງ */
@@ -63,6 +64,8 @@ const createTreasuryAcount = async (req, res) => {
         const sort = (Number(await treasuryAcount_1.default.max("sort", { transaction })) || 0) + 1;
         const result = await treasuryAcount_1.default.create({ ...req.body, sort, balance_treasury: 0, balance_unable: 0 }, { transaction });
         const actorId = Number((0, bansiHelpers_1.actorOf)(req));
+        // ບັນຊີຂອງມັນໃນຜັງບັນຊີ (ລະຫັດດຽວກັນ) + ຜູກ — ກ່ອນລົງຍອດເລີ່ມຕົ້ນ ໃຫ້ຍອດລົງບັນຊີໃໝ່ເລີຍ
+        await (0, treasuryGl_1.syncTreasuryGl)(transaction, actorId || null);
         const opening = [
             { kind: accountMovement_1.KIND_USABLE, value: usable },
             { kind: accountMovement_1.KIND_HELD, value: held },
@@ -107,9 +110,18 @@ const updateTreasuryAcount = async (req, res) => {
         const current = await treasuryAcount_1.default.findByPk(_uuid, { attributes: ["type_treasuryid"] });
         if (current && (await (0, journalHelpers_1.isCashAccount)(current.get({ plain: true }))))
             body.bankId = null;
-        const result = await treasuryAcount_1.default.update(body, {
-            where: { _uuid: _uuid },
-        });
+        const transaction = await treasuryAcount_1.default.sequelize.transaction();
+        let result;
+        try {
+            result = await treasuryAcount_1.default.update(body, { where: { _uuid: _uuid }, transaction });
+            // ຊື່ໃນຜັງບັນຊີຕາມ (ທະນາຄານ · ຊື່ · ເລກບັນຊີ)
+            await (0, treasuryGl_1.syncTreasuryGl)(transaction, Number((0, bansiHelpers_1.actorOf)(req)) || null);
+            await transaction.commit();
+        }
+        catch (error) {
+            await transaction.rollback();
+            throw error;
+        }
         res.status(200).json({ message: "Successfully updating TreasuryAcount", data: result });
     }
     catch (error) {

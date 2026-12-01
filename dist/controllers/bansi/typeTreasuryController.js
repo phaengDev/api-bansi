@@ -12,6 +12,7 @@ const treasuryAcount_1 = __importDefault(require("../../models/treasuryAcount"))
 const treasuryCategory_1 = __importDefault(require("../../models/treasuryCategory"));
 const bansiHelpers_1 = require("./bansiHelpers");
 const glCore_1 = require("./glCore");
+const treasuryGl_1 = require("./treasuryGl");
 const text = (value, max = 255) => String(value ?? "").trim().slice(0, max) || null;
 /**
  * POST /type-treasury/create { categoryId, currencyId, treasury_name?, description?, status? } — ເພີ່ມສະກຸນເງິນໃຫ້ປະເພດ:
@@ -29,17 +30,28 @@ const createTypeTreasury = async (req, res) => {
         const twin = await typeTreasury_1.default.findOne({ where: { categoryId: category._uuid, currencyId: currency._id } });
         if (twin)
             throw new glCore_1.GlError(`ປະເພດ ${category.category_code} ມີສະກຸນເງິນ ${currency.name} ແລ້ວ (${twin.treasury_code})`);
-        const typeTreasury = await typeTreasury_1.default.create({
-            _uuid: await (0, utils_1.maxid)(typeTreasury_1.default, "_uuid"),
-            typeId: category.typeId,
-            categoryId: category._uuid,
-            currencyId: currency._id,
-            treasury_code: await (0, utils_1.codeType)(typeTreasury_1.default, "treasury_code", category.category_code),
-            treasury_name: text(req.body?.treasury_name) ?? `${category.category_name} ${currency.laos || currency.name}`,
-            description: text(req.body?.description),
-            status: Number(req.body?.status ?? 1) === 0 ? 0 : 1,
-            createdAt: new Date(),
-        });
+        const t = await typeTreasury_1.default.sequelize.transaction();
+        let typeTreasury;
+        try {
+            typeTreasury = await typeTreasury_1.default.create({
+                _uuid: await (0, utils_1.maxid)(typeTreasury_1.default, "_uuid"),
+                typeId: category.typeId,
+                categoryId: category._uuid,
+                currencyId: currency._id,
+                treasury_code: await (0, utils_1.codeType)(typeTreasury_1.default, "treasury_code", category.category_code),
+                treasury_name: text(req.body?.treasury_name) ?? `${category.category_name} ${currency.laos || currency.name}`,
+                description: text(req.body?.description),
+                status: Number(req.body?.status ?? 1) === 0 ? 0 : 1,
+                createdAt: new Date(),
+            }, { transaction: t });
+            // ບັນຊີຫົວຂອງສະກຸນເງິນໃນຜັງບັນຊີ (ລະຫັດດຽວກັນ)
+            await (0, treasuryGl_1.syncTreasuryGl)(t, Number((0, bansiHelpers_1.actorOf)(req)) || null);
+            await t.commit();
+        }
+        catch (error) {
+            await t.rollback();
+            throw error;
+        }
         res.status(200).json({ message: "Successfully created typeTreasury", typeTreasury });
     }
     catch (error) {
@@ -78,7 +90,16 @@ const updateTypeTreasury = async (req, res) => {
             }
             patch.currencyId = currencyId;
         }
-        await row.update(patch);
+        const t = await typeTreasury_1.default.sequelize.transaction();
+        try {
+            await row.update(patch, { transaction: t });
+            await (0, treasuryGl_1.syncTreasuryGl)(t, Number((0, bansiHelpers_1.actorOf)(req)) || null);
+            await t.commit();
+        }
+        catch (error) {
+            await t.rollback();
+            throw error;
+        }
         res.status(200).json({ message: "Successfully updating typeTreasury", data: row });
     }
     catch (error) {
@@ -101,7 +122,17 @@ const deleteTypeTreasury = async (req, res) => {
             res.status(400).json({ message: `ລຶບບໍ່ໄດ້ — ມີບັນຊີເງິນຄັງ ${used} ບັນຊີ ໃຊ້ປະເພດນີ້ຢູ່ (ປິດໃຊ້ງານແທນໄດ້)` });
             return;
         }
-        await row.destroy();
+        const t = await typeTreasury_1.default.sequelize.transaction();
+        try {
+            await row.destroy({ transaction: t });
+            // ບັນຊີຫົວຂອງສະກຸນເງິນນີ້ໃນຜັງບັນຊີ
+            await (0, treasuryGl_1.dropTreasuryGl)([String(row.treasury_code)], t);
+            await t.commit();
+        }
+        catch (error) {
+            await t.rollback();
+            throw error;
+        }
         res.status(200).json({ message: "Successfully deleted typeTreasury" });
     }
     catch (error) {

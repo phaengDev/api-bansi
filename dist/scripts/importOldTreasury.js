@@ -10,11 +10,13 @@ const bankModel_1 = __importDefault(require("../models/bankModel"));
 const currencyModel_1 = __importDefault(require("../models/currencyModel"));
 const typeAcount_1 = __importDefault(require("../models/typeAcount"));
 const typeTreasury_1 = __importDefault(require("../models/typeTreasury"));
+const treasuryCategory_1 = __importDefault(require("../models/treasuryCategory"));
 const treasuryAcount_1 = __importDefault(require("../models/treasuryAcount"));
 const autoSync_1 = require("../utils/autoSync");
 const accountMovement_1 = require("../controllers/bansi/accountMovement");
 const glPosting_1 = require("../controllers/bansi/glPosting");
 const journalHelpers_1 = require("../controllers/bansi/journalHelpers");
+const treasuryGl_1 = require("../controllers/bansi/treasuryGl");
 /** ຄ່າໃນ VALUES (...) ຂອງ INSERT ທີ່ backup ຂຽນ (mysql2 escape): 'ຂໍ້ຄວາມ', ຕົວເລກ, NULL */
 const parseValues = (text) => {
     const values = [];
@@ -104,15 +106,25 @@ const main = async () => {
                 _uuid: Number(r.type_acount_id), type_code: r.type_code, type_name: r.type_name, status: 1, createdAt: now, updatedAt: now,
             }, { transaction: t });
         }
+        const leafCodes = new Map();
         for (const r of old.typeTreasury) {
+            const status = r.status_del === "1" ? 1 : 0;
+            const category = await treasuryCategory_1.default.create({
+                typeId: Number(r.typeId_fk), category_code: r.treasury_code, category_name: r.acount_name, status,
+            }, { transaction: t });
+            leafCodes.set(Number(r.type_treasury_id), `${r.treasury_code}1`);
             await typeTreasury_1.default.create({
-                _uuid: Number(r.type_treasury_id), typeId: Number(r.typeId_fk), currencyId: currencyOf(r.currency_id_fk),
-                treasury_code: r.treasury_code, treasury_name: r.acount_name, status: r.status_del === "1" ? 1 : 0, createdAt: now, updatedAt: now,
+                _uuid: Number(r.type_treasury_id), typeId: Number(r.typeId_fk), categoryId: category._uuid, currencyId: currencyOf(r.currency_id_fk),
+                treasury_code: `${r.treasury_code}1`, treasury_name: r.acount_name, status, createdAt: now, updatedAt: now,
             }, { transaction: t });
         }
+        const seq = new Map();
         for (const r of old.treasury) {
+            const leafId = Number(r.type_acount_id_fk);
+            seq.set(leafId, (seq.get(leafId) ?? 0) + 1);
             const account = await treasuryAcount_1.default.create({
-                _uuid: Number(r.treasury_id), type_treasuryid: Number(r.type_acount_id_fk), bankId: r.bank_id_fk ? Number(r.bank_id_fk) : null,
+                _uuid: Number(r.treasury_id), type_treasuryid: leafId, account_code: leafCodes.has(leafId) ? `${leafCodes.get(leafId)}${seq.get(leafId)}` : null,
+                bankId: r.bank_id_fk ? Number(r.bank_id_fk) : null,
                 acountName: r.acountName, acount_number: r.acount_number, balance_treasury: 0, balance_unable: 0,
                 status: r.status_use === "1" ? 1 : 0, createdAt: now, updatedAt: now,
             }, { transaction: t });
@@ -125,6 +137,8 @@ const main = async () => {
                 }, t);
             }
         }
+        // ບັນຊີໃນຜັງບັນຊີ (ລະຫັດດຽວກັບເງິນຄັງ) + ຜູກ — ຍອດເລີ່ມຕົ້ນຂ້າງລຸ່ມຈຶ່ງລົງບັນຊີລະອຽດເລີຍ
+        await (0, treasuryGl_1.syncTreasuryGl)(t, null);
         await t.commit();
     }
     catch (error) {

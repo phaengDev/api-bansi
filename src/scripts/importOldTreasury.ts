@@ -5,16 +5,20 @@ import Banks from "../models/bankModel";
 import Currency from "../models/currencyModel";
 import TypeAcount from "../models/typeAcount";
 import TypeTreasury from "../models/typeTreasury";
+import TreasuryCategory from "../models/treasuryCategory";
 import TreasuryAccount from "../models/treasuryAcount";
 import { runAutoSync } from "../utils/autoSync";
 import { KIND_HELD, KIND_USABLE, MOVE_IN, MOVE_OUT, moveBalance } from "../controllers/bansi/accountMovement";
 import { postAccountOpening } from "../controllers/bansi/glPosting";
 import { todayLao } from "../controllers/bansi/journalHelpers";
+import { syncTreasuryGl } from "../controllers/bansi/treasuryGl";
 
 /**
  * ນຳບັນຊີເງິນຄັງຈາກລະບົບເກົ່າ (backup/bansi_old_*.sql) ເຂົ້າຕາຕະລາງໃໝ່ — ແລ່ນເທື່ອດຽວ:
  *   tbl_banks (ເກົ່າ) → tbl_banks, tbl_type_acount → tbl_type_account, tbl_type_treasury → tbl_type_treasury,
  *   tbl_treasury_acount → tbl_treasury_account. ໃຊ້ id ເດີມ (ການອ້າງອີງລະຫວ່າງຕາຕະລາງຄືເກົ່າ), ສະກຸນເງິນຈັບຄູ່ດ້ວຍຊື່.
+ * ໂຄງສ້າງ 4 ຊັ້ນ: ປະເພດເກົ່າແຕ່ລະອັນ (1021) → ປະເພດ tbl_treasury_category ລະຫັດດຽວກັນ + ສະກຸນເງິນ 10211 ພາຍໃຕ້ມັນ;
+ * ບັນຊີ = ລະຫັດສະກຸນເງິນ + ເລກລຳດັບ (102111…). ຫຼັງນຳເຂົ້າ ສ້າງບັນຊີໃນຜັງບັນຊີ + ຜູກ (syncTreasuryGl) ກ່ອນລົງຍອດເລີ່ມຕົ້ນ
  * ຍອດເງິນ: ສ້າງບັນຊີດ້ວຍ 0 ແລ້ວໃສ່ຍອດຜ່ານ moveBalance (ປະຫວັດ OPENING) + postAccountOpening (ບັນຊີຄູ່)
  * ຄືກັບການເປີດບັນຊີໃໝ່. ສະກຸນທີ່ຍັງບໍ່ມີອັດຕາແລກປ່ຽນ → ຂ້າມການລົງບັນຊີຄູ່ (ຕັ້ງອັດຕາແລ້ວກົດ ລົງບັນຊີຍ້ອນຫຼັງ / POST /gl/rebuild)
  * ໃຊ້: npx ts-node src/scripts/importOldTreasury.ts [ໄຟລ໌ backup]
@@ -110,15 +114,25 @@ const main = async () => {
         _uuid: Number(r.type_acount_id), type_code: r.type_code, type_name: r.type_name, status: 1, createdAt: now, updatedAt: now,
       } as any, { transaction: t });
     }
+    const leafCodes = new Map<number, string>();
     for (const r of old.typeTreasury) {
+      const status = r.status_del === "1" ? 1 : 0;
+      const category = await TreasuryCategory.create({
+        typeId: Number(r.typeId_fk), category_code: r.treasury_code, category_name: r.acount_name, status,
+      } as any, { transaction: t });
+      leafCodes.set(Number(r.type_treasury_id), `${r.treasury_code}1`);
       await TypeTreasury.create({
-        _uuid: Number(r.type_treasury_id), typeId: Number(r.typeId_fk), currencyId: currencyOf(r.currency_id_fk),
-        treasury_code: r.treasury_code, treasury_name: r.acount_name, status: r.status_del === "1" ? 1 : 0, createdAt: now, updatedAt: now,
+        _uuid: Number(r.type_treasury_id), typeId: Number(r.typeId_fk), categoryId: category._uuid, currencyId: currencyOf(r.currency_id_fk),
+        treasury_code: `${r.treasury_code}1`, treasury_name: r.acount_name, status, createdAt: now, updatedAt: now,
       } as any, { transaction: t });
     }
+    const seq = new Map<number, number>();
     for (const r of old.treasury) {
+      const leafId = Number(r.type_acount_id_fk);
+      seq.set(leafId, (seq.get(leafId) ?? 0) + 1);
       const account = await TreasuryAccount.create({
-        _uuid: Number(r.treasury_id), type_treasuryid: Number(r.type_acount_id_fk), bankId: r.bank_id_fk ? Number(r.bank_id_fk) : null,
+        _uuid: Number(r.treasury_id), type_treasuryid: leafId, account_code: leafCodes.has(leafId) ? `${leafCodes.get(leafId)}${seq.get(leafId)}` : null,
+        bankId: r.bank_id_fk ? Number(r.bank_id_fk) : null,
         acountName: r.acountName, acount_number: r.acount_number, balance_treasury: 0, balance_unable: 0,
         status: r.status_use === "1" ? 1 : 0, createdAt: now, updatedAt: now,
       } as any, { transaction: t });
@@ -130,6 +144,8 @@ const main = async () => {
         }, t);
       }
     }
+    // ບັນຊີໃນຜັງບັນຊີ (ລະຫັດດຽວກັບເງິນຄັງ) + ຜູກ — ຍອດເລີ່ມຕົ້ນຂ້າງລຸ່ມຈຶ່ງລົງບັນຊີລະອຽດເລີຍ
+    await syncTreasuryGl(t, null);
     await t.commit();
   } catch (error) {
     await t.rollback();

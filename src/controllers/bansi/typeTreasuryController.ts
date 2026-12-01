@@ -5,8 +5,9 @@ import Currency from "../../models/currencyModel";
 import TypeAcount from "../../models/typeAcount";
 import TreasuryAccount from "../../models/treasuryAcount";
 import TreasuryCategory from "../../models/treasuryCategory";
-import { decodeId, sendError } from "./bansiHelpers";
+import { actorOf, decodeId, sendError } from "./bansiHelpers";
 import { GlError, replyGlError } from "./glCore";
+import { dropTreasuryGl, syncTreasuryGl } from "./treasuryGl";
 
 const text = (value: unknown, max = 255) => String(value ?? "").trim().slice(0, max) || null;
 interface QueryParams {
@@ -28,17 +29,27 @@ export const createTypeTreasury = async (req: Request, res: Response) => {
     if (!currency) throw new GlError("ກະລຸນາເລືອກສະກຸນເງິນ");
     const twin: any = await TypeTreasury.findOne({ where: { categoryId: category._uuid, currencyId: currency._id } });
     if (twin) throw new GlError(`ປະເພດ ${category.category_code} ມີສະກຸນເງິນ ${currency.name} ແລ້ວ (${twin.treasury_code})`);
-    const typeTreasury = await TypeTreasury.create({
-      _uuid: await maxid(TypeTreasury, "_uuid"),
-      typeId: category.typeId,
-      categoryId: category._uuid,
-      currencyId: currency._id,
-      treasury_code: await codeType(TypeTreasury, "treasury_code", category.category_code),
-      treasury_name: text(req.body?.treasury_name) ?? `${category.category_name} ${currency.laos || currency.name}`,
-      description: text(req.body?.description),
-      status: Number(req.body?.status ?? 1) === 0 ? 0 : 1,
-      createdAt: new Date(),
-    } as any);
+    const t = await TypeTreasury.sequelize!.transaction();
+    let typeTreasury;
+    try {
+      typeTreasury = await TypeTreasury.create({
+        _uuid: await maxid(TypeTreasury, "_uuid"),
+        typeId: category.typeId,
+        categoryId: category._uuid,
+        currencyId: currency._id,
+        treasury_code: await codeType(TypeTreasury, "treasury_code", category.category_code),
+        treasury_name: text(req.body?.treasury_name) ?? `${category.category_name} ${currency.laos || currency.name}`,
+        description: text(req.body?.description),
+        status: Number(req.body?.status ?? 1) === 0 ? 0 : 1,
+        createdAt: new Date(),
+      } as any, { transaction: t });
+      // ບັນຊີຫົວຂອງສະກຸນເງິນໃນຜັງບັນຊີ (ລະຫັດດຽວກັນ)
+      await syncTreasuryGl(t, Number(actorOf(req)) || null);
+      await t.commit();
+    } catch (error) {
+      await t.rollback();
+      throw error;
+    }
     res.status(200).json({ message: "Successfully created typeTreasury", typeTreasury });
   } catch (error) {
     if (!replyGlError(res, error)) sendError(res, error, "Error creating typeTreasury");
@@ -70,7 +81,15 @@ export const updateTypeTreasury = async (req: Request<{ id: string }>, res: Resp
       }
       patch.currencyId = currencyId;
     }
-    await row.update(patch);
+    const t = await TypeTreasury.sequelize!.transaction();
+    try {
+      await row.update(patch, { transaction: t });
+      await syncTreasuryGl(t, Number(actorOf(req)) || null);
+      await t.commit();
+    } catch (error) {
+      await t.rollback();
+      throw error;
+    }
     res.status(200).json({ message: "Successfully updating typeTreasury", data: row });
   } catch (error) {
     if (!replyGlError(res, error)) sendError(res, error, "Error updating typeTreasury");
@@ -90,7 +109,16 @@ export const deleteTypeTreasury = async (req: Request<{ id: string }>, res: Resp
       res.status(400).json({ message: `ລຶບບໍ່ໄດ້ — ມີບັນຊີເງິນຄັງ ${used} ບັນຊີ ໃຊ້ປະເພດນີ້ຢູ່ (ປິດໃຊ້ງານແທນໄດ້)` });
       return;
     }
-    await row.destroy();
+    const t = await TypeTreasury.sequelize!.transaction();
+    try {
+      await row.destroy({ transaction: t });
+      // ບັນຊີຫົວຂອງສະກຸນເງິນນີ້ໃນຜັງບັນຊີ
+      await dropTreasuryGl([String(row.treasury_code)], t);
+      await t.commit();
+    } catch (error) {
+      await t.rollback();
+      throw error;
+    }
     res.status(200).json({ message: "Successfully deleted typeTreasury" });
   } catch (error) {
     sendError(res, error, "Error deleting typeTreasury");

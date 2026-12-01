@@ -13,6 +13,7 @@ const treasuryAcount_1 = __importDefault(require("../../models/treasuryAcount"))
 const currencyModel_1 = __importDefault(require("../../models/currencyModel"));
 const bansiHelpers_1 = require("./bansiHelpers");
 const glCore_1 = require("./glCore");
+const treasuryGl_1 = require("./treasuryGl");
 /** ຂໍ້ຄວາມສັ້ນ (trim + ຕັດ) — ຫວ່າງ = null */
 const text = (value, max = 255) => String(value ?? "").trim().slice(0, max) || null;
 /**
@@ -47,14 +48,24 @@ const createTreasuryCategory = async (req, res) => {
         const name = text(req.body?.category_name);
         if (!name)
             throw new glCore_1.GlError("ກະລຸນາປ້ອນຊື່ປະເພດ");
-        const row = await treasuryCategory_1.default.create({
-            typeId: group._uuid,
-            category_code: await (0, utils_1.codeType)(treasuryCategory_1.default, "category_code", group.type_code),
-            category_name: name,
-            description: text(req.body?.description),
-            status: Number(req.body?.status ?? 1) === 0 ? 0 : 1,
-        });
-        res.status(200).json({ message: "Successfully created treasury category", data: row });
+        const t = await treasuryCategory_1.default.sequelize.transaction();
+        try {
+            const row = await treasuryCategory_1.default.create({
+                typeId: group._uuid,
+                category_code: await (0, utils_1.codeType)(treasuryCategory_1.default, "category_code", group.type_code),
+                category_name: name,
+                description: text(req.body?.description),
+                status: Number(req.body?.status ?? 1) === 0 ? 0 : 1,
+            }, { transaction: t });
+            // ບັນຊີຫົວໃນຜັງບັນຊີ (ລະຫັດດຽວກັນ)
+            await (0, treasuryGl_1.syncTreasuryGl)(t, Number((0, bansiHelpers_1.actorOf)(req)) || null);
+            await t.commit();
+            res.status(200).json({ message: "Successfully created treasury category", data: row });
+        }
+        catch (error) {
+            await t.rollback();
+            throw error;
+        }
     }
     catch (error) {
         if (!(0, glCore_1.replyGlError)(res, error))
@@ -71,12 +82,22 @@ const updateTreasuryCategory = async (req, res) => {
         const name = text(req.body?.category_name);
         if (!name)
             throw new glCore_1.GlError("ກະລຸນາປ້ອນຊື່ປະເພດ");
-        await row.update({
-            category_name: name,
-            description: text(req.body?.description),
-            status: Number(req.body?.status ?? row.status) === 0 ? 0 : 1,
-            updatedAt: new Date(),
-        });
+        const t = await treasuryCategory_1.default.sequelize.transaction();
+        try {
+            await row.update({
+                category_name: name,
+                description: text(req.body?.description),
+                status: Number(req.body?.status ?? row.status) === 0 ? 0 : 1,
+                updatedAt: new Date(),
+            }, { transaction: t });
+            // ຊື່ໃນຜັງບັນຊີຕາມ
+            await (0, treasuryGl_1.syncTreasuryGl)(t, Number((0, bansiHelpers_1.actorOf)(req)) || null);
+            await t.commit();
+        }
+        catch (error) {
+            await t.rollback();
+            throw error;
+        }
         res.status(200).json({ message: "Successfully updated treasury category", data: row });
     }
     catch (error) {
@@ -94,7 +115,19 @@ const deleteTreasuryCategory = async (req, res) => {
         const used = await typeTreasury_1.default.count({ where: { categoryId: row._uuid } });
         if (used)
             throw new glCore_1.GlError(`ລຶບບໍ່ໄດ້ — ຍັງມີ ${used} ສະກຸນເງິນ ຢູ່ໃນປະເພດນີ້ (ປິດໃຊ້ງານແທນໄດ້)`);
-        await row.destroy();
+        const group = await typeAcount_1.default.findByPk(row.typeId);
+        const siblings = await treasuryCategory_1.default.count({ where: { typeId: row.typeId } });
+        const t = await treasuryCategory_1.default.sequelize.transaction();
+        try {
+            await row.destroy({ transaction: t });
+            // ບັນຊີຫົວໃນຜັງບັນຊີ (ແລະ ຂອງໝວດ ຖ້າບໍ່ມີປະເພດເຫຼືອ)
+            await (0, treasuryGl_1.dropTreasuryGl)([row.category_code, ...(siblings === 1 && group ? [String(group.type_code)] : [])], t);
+            await t.commit();
+        }
+        catch (error) {
+            await t.rollback();
+            throw error;
+        }
         res.status(200).json({ message: "Successfully deleted treasury category" });
     }
     catch (error) {
