@@ -6,10 +6,17 @@ import TreasuryAccount from "./treasuryAcount";
 
 /**
  * ໃບເງິນເດືອນປະຈຳເດືອນ — 1 ໃບ ຕໍ່ ເດືອນ (UNIQUE period "YYYY-MM"), ລາຍຄົນຢູ່ tbl_payroll_line.
- * status: 1 ຮ່າງ (ແກ້ໄຂ/ຄິດໄລ່ໃໝ່ໄດ້), 2 ຈ່າຍແລ້ວ — ຈ່າຍ = ເງິນອອກຈາກ account_id (moveBalance "PAYROLL")
- * + ລົງບັນຊີຄູ່ (source "PAYROLL"); ຍົກເລີກການຈ່າຍ = ຄືນເງິນ + ກັບລາຍການ ແລ້ວກັບເປັນຮ່າງ.
+ * status: 1 ຮ່າງ (HR ແກ້ໄຂ/ຄິດໄລ່ໃໝ່ໄດ້) → 3 ສົ່ງໃຫ້ບັນຊີ (ລໍຖ້າບັນຊີຈ່າຍ, ລັອກ; HR ດຶງຄືນ / ບັນຊີສົ່ງຄືນ = ກັບເປັນຮ່າງ)
+ * → 2 ຈ່າຍແລ້ວ (ບັນຊີຢືນຢັນ: ເງິນອອກຈາກ account_id (moveBalance "PAYROLL") + ລົງບັນຊີຄູ່ (source "PAYROLL"));
+ * ຍົກເລີກການຈ່າຍ (ບັນຊີ) = ຄືນເງິນ + ກັບລາຍການ ແລ້ວກັບເປັນ "ລໍຖ້າບັນຊີຈ່າຍ".
  * total_* = ຜົນລວມຂອງທຸກແຖວ (ຄິດໃໝ່ທຸກຄັ້ງທີ່ແຖວປ່ຽນ)
  */
+export const PAYROLL_DRAFT = 1;
+export const PAYROLL_PAID = 2;
+export const PAYROLL_SUBMITTED = 3;
+/** ເດືອນທີ່ລັອກ: ສົ່ງໃຫ້ບັນຊີແລ້ວ ຫຼື ຈ່າຍແລ້ວ — ຂໍ້ມູນທີ່ກະທົບເງິນເດືອນ (ເຂົ້າວຽກ, OT, ລາພັກ …) ແກ້ບໍ່ໄດ້ ຈົນກວ່າຈະດຶງຄືນ */
+export const PAYROLL_LOCKED = [PAYROLL_PAID, PAYROLL_SUBMITTED];
+
 class Payroll extends Model {
   public _uuid!: number;
   public period!: string;
@@ -33,6 +40,13 @@ class Payroll extends Model {
   public createdbyid!: number | null;
   public paidbyid!: number | null;
   public paidAt!: Date | null;
+  /** ສົ່ງໃຫ້ບັນຊີ (HR) */
+  public submittedbyid!: number | null;
+  public submittedAt!: Date | null;
+  /** ບັນຊີສົ່ງຄືນ HR ພ້ອມເຫດຜົນ (ລ້າງເມື່ອສົ່ງໃໝ່) */
+  public return_note!: string | null;
+  public returnedbyid!: number | null;
+  public returnedAt!: Date | null;
   public createdAt!: Date;
   public updatedAt!: Date;
 }
@@ -83,6 +97,11 @@ Payroll.init(
     createdbyid: DataTypes.INTEGER,
     paidbyid: DataTypes.INTEGER,
     paidAt: DataTypes.DATE,
+    submittedbyid: DataTypes.INTEGER,
+    submittedAt: DataTypes.DATE,
+    return_note: DataTypes.STRING(255),
+    returnedbyid: DataTypes.INTEGER,
+    returnedAt: DataTypes.DATE,
     createdAt: {
       type: DataTypes.DATE,
       defaultValue: DataTypes.NOW

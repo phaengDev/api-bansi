@@ -145,6 +145,9 @@ export class TaxPayment extends Model {
   declare amount: string;
   declare vat_output: string;
   declare vat_input: string;
+  /** ປກສ (tax_kind 3): ສ່ວນທີ່ຫັກຈາກພະນັກງານ / ສ່ວນບໍລິສັດ ຂອງຍອດທີ່ນຳສົ່ງ — null = ບັນທຶກກ່ອນມີການແຍກ */
+  declare sso_employee: string | null;
+  declare sso_employer: string | null;
   declare reference: string | null;
   declare note: string | null;
   declare status: number;
@@ -164,6 +167,8 @@ TaxPayment.init(
     amount: money(),
     vat_output: money(),
     vat_input: money(),
+    sso_employee: { type: DataTypes.DECIMAL(18, 2), allowNull: true },
+    sso_employer: { type: DataTypes.DECIMAL(18, 2), allowNull: true },
     reference: DataTypes.STRING(100),
     note: DataTypes.STRING(255),
     status: { type: DataTypes.TINYINT, allowNull: false, defaultValue: 1 },

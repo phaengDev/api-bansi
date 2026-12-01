@@ -2,7 +2,7 @@ import { Request, Response } from "express";
 import { Op } from "sequelize";
 import moment from "moment";
 import { nowLao } from "../hr/workCalendar";
-import Expenses from "../../models/expenseModel";
+import Expenses, { isLinkedExpense } from "../../models/expenseModel";
 import ExpenseItems from "../../models/expenseItemModel";
 import ExpenseRecurring from "../../models/expenseRecurring";
 import FinanceSubCategory from "../../models/financeSubCategory";
@@ -70,8 +70,8 @@ export const createRecurringFromExpense = async (req: Request<{ id: string }>, r
       res.status(404).json({ message: "ບໍ່ພົບລາຍຈ່າຍ" });
       return;
     }
-    if (expense.payroll_id) {
-      res.status(400).json({ message: "ລາຍຈ່າຍເງິນເດືອນ ສ້າງຈາກໜ້າເງິນເດືອນ — ຕັ້ງເປັນລາຍຈ່າຍປະຈຳບໍ່ໄດ້" });
+    if (isLinkedExpense(expense)) {
+      res.status(400).json({ message: "ລາຍຈ່າຍນີ້ສ້າງຈາກເງິນເດືອນ / ການນຳສົ່ງອາກອນ — ຕັ້ງເປັນລາຍຈ່າຍປະຈຳບໍ່ໄດ້" });
       return;
     }
     const items = (expense.items ?? [])

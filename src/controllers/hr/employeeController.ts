@@ -10,7 +10,7 @@ import Attendance from "../../models/attendance";
 import AttendanceRequest from "../../models/attendanceRequest";
 import LeaveRequest from "../../models/leaveRequest";
 import Overtime from "../../models/overtime";
-import Payroll from "../../models/payroll";
+import Payroll, { PAYROLL_PAID } from "../../models/payroll";
 import PayrollLine from "../../models/payrollLine";
 import SalaryAdvance from "../../models/salaryAdvance";
 import Department from "../../models/department";
@@ -50,7 +50,6 @@ const RESIGNED = 2;
 /** status ຂອງ tbl_leave_request / tbl_attendance_request */
 const REQUEST_PENDING = 1;
 const REQUEST_CANCELLED = 4;
-const PAYROLL_PAID = 2;
 const CODE_PREFIX = "EMP-";
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 /** ເລກບັນຊີທະນາຄານ — ຕົວເລກ ແລະ ຂີດ ເຊັ່ນ 010-12-00-01234567-001 */

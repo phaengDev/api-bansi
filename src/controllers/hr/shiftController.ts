@@ -7,7 +7,7 @@ import Employee from "../../models/employee";
 import Attendance from "../../models/attendance";
 import Department from "../../models/department";
 import Position from "../../models/position";
-import Payroll from "../../models/payroll";
+import Payroll, { PAYROLL_LOCKED } from "../../models/payroll";
 import { actorOf, decodeId, sendError, toDateOnly } from "../bansi/bansiHelpers";
 import { profileUrl } from "./hrHelpers";
 import { syncDraftPayrollForDates, syncDraftPayrolls } from "./payrollController";
@@ -21,7 +21,6 @@ import { failed, parseBreak, parseColor, parseDaysOff, parseHours } from "./work
  * ເງິນອຸດໜູນຕໍ່ມື້ທີ່ມາວຽກ. ຕາຕະລາງ: ກະຂອງແຕ່ລະຄົນແຕ່ລະມື້ (ທັບກະປະຈຳ) ຫຼື ມື້ພັກ
  */
 
-const PAID = 2;
 const text = (value: unknown, max: number) => String(value ?? "").trim().slice(0, max) || null;
 /** ຕາຕະລາງກະ: ເບິ່ງ / ບັນທຶກໄດ້ເທື່ອລະບໍ່ເກີນ */
 const MAX_ROSTER_DAYS = 62;
@@ -183,7 +182,7 @@ const datesBetween = (start: string, end: string) => {
 const paidPeriods = async (dates: string[]) => {
   const periods = [...new Set(dates.map((d) => d.slice(0, 7)))];
   if (!periods.length) return new Set<string>();
-  const rows = await Payroll.findAll({ where: { period: { [Op.in]: periods }, status: PAID }, attributes: ["period"], raw: true });
+  const rows = await Payroll.findAll({ where: { period: { [Op.in]: periods }, status: PAYROLL_LOCKED }, attributes: ["period"], raw: true });
   return new Set(rows.map((r: any) => String(r.period)));
 };
 

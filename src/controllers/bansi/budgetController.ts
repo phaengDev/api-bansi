@@ -5,7 +5,7 @@ import Budget from "../../models/budget";
 import BudgetMonth from "../../models/budgetMonth";
 import FiscalYear from "../../models/fiscalYear";
 import FinanceCategories from "../../models/typeIncomeModel";
-import Expenses from "../../models/expenseModel";
+import Expenses, { NOT_LINKED } from "../../models/expenseModel";
 import FinanceSubCategory from "../../models/financeSubCategory";
 import TreasuryAccount from "../../models/treasuryAcount";
 import TypeTreasury from "../../models/typeTreasury";
@@ -119,7 +119,7 @@ const expensesIn = (fiscal: Fiscal, filter: { categoryId?: number; subId?: numbe
   Expenses.findAll({
     where: {
       status: ACTIVE,
-      payroll_id: null,
+      ...NOT_LINKED,
       expense_date: { [Op.between]: [fiscal.start_date, fiscal.end_date] },
       ...(filter.subId ? { sub_category_id: filter.subId } : {}),
       ...(filter.excludeId && filter.excludeId > 0 ? { _uuid: { [Op.ne]: filter.excludeId } } : {}),

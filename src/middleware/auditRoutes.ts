@@ -16,6 +16,7 @@ import Employee from "../models/employee";
 import Payroll from "../models/payroll";
 import PayrollLine from "../models/payrollLine";
 import SalaryAdvance from "../models/salaryAdvance";
+import SalaryAdvanceRepayment from "../models/salaryAdvanceRepayment";
 import Users from "../models/userModel";
 import MainMenu from "../models/mainMenuModel";
 import CompanyDocument from "../models/companyDocument";
@@ -144,6 +145,9 @@ export const AUDIT = {
   allowanceTypeUpdate: audit({ entity: "allowance_type", action: "update", load: byPk(AllowanceType), label: (r: any) => r.name, fields: ["name", "basis", "taxable", "in_sso", "status"] }),
   shiftDelete: audit({ entity: "shift", action: "delete", load: byPk(Shift), label: (r: any) => text(r.code, r.name), fields: ["name"] }),
   employeeAppPassword: audit({ ...employee, action: "password" }),
+  payrollSubmit: audit({ ...payroll, action: "submit", fields: ["status", "total_net"] }),
+  payrollRecall: audit({ ...payroll, action: "recall", fields: ["status"] }),
+  payrollReturn: audit({ ...payroll, action: "return", fields: ["status", "return_note"] }),
   payrollPay: audit({ ...payroll, action: "pay", fields: ["status"] }),
   payrollUnpay: audit({ ...payroll, action: "unpay", fields: ["status"] }),
   payrollDelete: audit({ ...payroll, action: "delete", fields: ["status", "employees"] }),
@@ -152,6 +156,14 @@ export const AUDIT = {
   advancePay: audit({ ...advance, action: "pay", fields: ["status", "amount"] }),
   advanceUnpay: audit({ ...advance, action: "unpay", fields: ["status", "amount"] }),
   advanceCancel: audit({ ...advance, action: "cancel", fields: ["status", "amount"] }),
+  // ບັນຊີຢືນຢັນຮັບເງິນຄືນ (id = ລາຍການຄືນເງິນ) → ເກັບເປັນປະຫວັດຂອງເງິນເບີກ (ຍອດຄືນ, ສະຖານະ)
+  advanceRepayConfirm: audit({
+    ...advance, action: "collect", fields: ["repaid", "status"],
+    load: async (id: number | null) => {
+      const repayment: any = id ? await SalaryAdvanceRepayment.findByPk(id, { raw: true }) : null;
+      return repayment ? byPk(SalaryAdvance)(Number(repayment.advance_id)) : null;
+    },
+  }),
   userUpdate: audit({ ...user, action: "update", fields: USER_FIELDS }),
   userDelete: audit({ ...user, action: "delete", fields: ["user_name", "status"] }),
   userPassword: audit({ ...user, action: "password" }),

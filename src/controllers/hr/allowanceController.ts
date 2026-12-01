@@ -4,7 +4,7 @@ import { Op } from "sequelize";
 import { ALLOWANCE_MONTHLY, ALLOWANCE_PER_DAY, AllowanceType, EmployeeAllowance, PositionAllowance } from "../../models/allowance";
 import Employee from "../../models/employee";
 import Position from "../../models/position";
-import Payroll from "../../models/payroll";
+import Payroll, { PAYROLL_LOCKED } from "../../models/payroll";
 import { actorOf, decodeId, sendError, toDateOnly } from "../bansi/bansiHelpers";
 import { syncDraftPayrolls } from "./payrollController";
 import { allowancesAt, loadAllowanceContext } from "./payTerms";
@@ -18,17 +18,16 @@ import { profileUrl } from "./hrHelpers";
  * ທຸກການປ່ຽນ = ໃບເງິນເດືອນຮ່າງຄິດໃໝ່; ເດືອນທີ່ຈ່າຍແລ້ວປ່ຽນບໍ່ໄດ້
  */
 
-const PAID = 2;
 const text = (value: unknown, max: number) => String(value ?? "").trim().slice(0, max) || null;
 const money = (value: unknown) => Math.round(Number(value) || 0);
 const dayText = (date: string) => moment(date).format("DD/MM/YYYY");
 
 /** ເດືອນທີ່ຈ່າຍເງິນເດືອນແລ້ວ (ຫຼ້າສຸດ) — ວັນທີ່ມີຜົນຕ້ອງຢູ່ຫຼັງເດືອນນີ້ */
 const lastPaidPeriod = async () => {
-  const row = await Payroll.findOne({ where: { status: PAID }, order: [["period", "DESC"]], attributes: ["period"], raw: true });
+  const row = await Payroll.findOne({ where: { status: PAYROLL_LOCKED }, order: [["period", "DESC"]], attributes: ["period"], raw: true });
   return row ? String((row as any).period) : null;
 };
-const paidMessage = (period: string) => `ເດືອນ ${moment(`${period}-01`).format("MM/YYYY")} ຈ່າຍເງິນເດືອນແລ້ວ — ວັນທີມີຜົນຕ້ອງຢູ່ຫຼັງເດືອນທີ່ຈ່າຍແລ້ວ`;
+const paidMessage = (period: string) => `ເດືອນ ${moment(`${period}-01`).format("MM/YYYY")} ຈ່າຍເງິນເດືອນ ຫຼື ສົ່ງເງິນເດືອນໃຫ້ບັນຊີແລ້ວ — ວັນທີມີຜົນຕ້ອງຢູ່ຫຼັງເດືອນນັ້ນ`;
 
 // ================= ປະເພດ
 

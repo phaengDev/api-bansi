@@ -11,7 +11,7 @@ import Department from "../../models/department";
 import Position from "../../models/position";
 import Branch from "../../models/branch";
 import HrOption from "../../models/hrOption";
-import Payroll from "../../models/payroll";
+import Payroll, { PAYROLL_LOCKED } from "../../models/payroll";
 import Users from "../../models/userModel";
 import { actorOf, decodeId, sendError, toDateOnly } from "../bansi/bansiHelpers";
 import { canSeeSalary } from "../../middleware/salaryAccess";
@@ -30,7 +30,6 @@ import { forEachCompany } from "../../utils/tenantSchema";
  * ແຕ່ລະຄົນມີການເຄື່ອນໄຫວທີ່ຍັງບໍ່ມີຜົນໄດ້ເທື່ອລະອັນ (ລໍຖ້າອະນຸມັດ / ລໍວັນມີຜົນ)
  */
 
-const PAID = 2;
 export const MOVEMENT_KINDS = [1, 2, 3, 4, 5, 6, 7];
 /** ປະເພດທີ່ບໍ່ຕ້ອງປ່ຽນຂໍ້ມູນກໍ່ໄດ້ (ບັນທຶກເປັນປະຫວັດ) */
 const RECORD_ONLY_KINDS = [5, 7];
@@ -194,7 +193,7 @@ export const getMovementCurrent = async (req: Request<{ id: string }>, res: Resp
 };
 
 const lastPaidPeriod = async () => {
-  const row: any = await Payroll.findOne({ where: { status: PAID }, order: [["period", "DESC"]], attributes: ["period"], raw: true });
+  const row: any = await Payroll.findOne({ where: { status: PAYROLL_LOCKED }, order: [["period", "DESC"]], attributes: ["period"], raw: true });
   return row ? String(row.period) : null;
 };
 

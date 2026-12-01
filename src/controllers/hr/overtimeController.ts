@@ -4,7 +4,7 @@ import { Op, Transaction } from "sequelize";
 import Overtime from "../../models/overtime";
 import Employee from "../../models/employee";
 import Department from "../../models/department";
-import Payroll from "../../models/payroll";
+import Payroll, { PAYROLL_LOCKED } from "../../models/payroll";
 import { actorOf, decodeId, sendError, toDateOnly } from "../bansi/bansiHelpers";
 import { profileUrl } from "./hrHelpers";
 import {
@@ -24,7 +24,6 @@ import { loadSchedule, workdaysFor } from "./workSchedule";
  * ເດືອນທີ່ຈ່າຍເງິນເດືອນແລ້ວ ບັນທຶກ/ແກ້/ລຶບ OT ບໍ່ໄດ້
  */
 
-const PAYROLL_PAID = 2;
 const KINDS = Object.keys(OT_KINDS).map(Number);
 const MAX_HOURS = 24;
 
@@ -60,10 +59,10 @@ const spanOf = (start: string, end: string) => {
 };
 
 const payrollPaidFor = async (date: string, t?: Transaction) =>
-  !!(await Payroll.count({ where: { period: date.slice(0, 7), status: PAYROLL_PAID }, transaction: t }));
+  !!(await Payroll.count({ where: { period: date.slice(0, 7), status: PAYROLL_LOCKED }, transaction: t }));
 
 const paidMessage = (date: string) =>
-  `ເດືອນ ${moment(date).format("MM/YYYY")} ຈ່າຍເງິນເດືອນແລ້ວ — ບັນທຶກ ຫຼື ແກ້ OT ຂອງເດືອນນີ້ບໍ່ໄດ້ (ຍົກເລີກການຈ່າຍກ່ອນ)`;
+  `ເດືອນ ${moment(date).format("MM/YYYY")} ຈ່າຍເງິນເດືອນ ຫຼື ສົ່ງເງິນເດືອນໃຫ້ບັນຊີແລ້ວ — ບັນທຶກ ຫຼື ແກ້ OT ຂອງເດືອນນີ້ບໍ່ໄດ້ (ດຶງໃບເງິນເດືອນຄືນ ຫຼື ຍົກເລີກການຈ່າຍກ່ອນ)`;
 
 type OvertimeInput = {
   work_date: string; start_time: string | null; end_time: string | null; hours: number; kind: number; pay_type: number; amount: number;

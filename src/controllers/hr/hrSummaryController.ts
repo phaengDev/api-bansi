@@ -3,7 +3,7 @@ import Employee from "../../models/employee";
 import LeaveRequest from "../../models/leaveRequest";
 import AttendanceRequest from "../../models/attendanceRequest";
 import PayrollLine from "../../models/payrollLine";
-import Payroll from "../../models/payroll";
+import Payroll, { PAYROLL_PAID } from "../../models/payroll";
 import AuditLog from "../../models/auditLog";
 import Users from "../../models/userModel";
 import { decodeId, sendError } from "../bansi/bansiHelpers";
@@ -17,7 +17,6 @@ import { pendingMovements } from "./movementController";
 /** ພາບລວມທີ່ດຶງຂໍ້ມູນຂ້າມໂມດູນ HR — ຄຳຮ້ອງທີ່ລໍຖ້າ HR ແລະ ສະຫຼຸບຂອງພະນັກງານ 1 ຄົນ */
 
 const PENDING = 1;
-const PAYROLL_PAID = 2;
 
 /**
  * ເອກະສານ / ສັນຍາ ໃກ້ໝົດອາຍຸ ຂອງພະນັກງານທີ່ເຮັດວຽກຢູ່ — ບ່ອນດຽວທີ່ຄິດ (desktop "ຕ້ອງຕິດຕາມ" ແລະ ໜ້າພະນັກງານໃຊ້ຮ່ວມກັນ):

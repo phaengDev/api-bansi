@@ -7,7 +7,7 @@ import Attendance from "../../models/attendance";
 import Employee from "../../models/employee";
 import Department from "../../models/department";
 import Position from "../../models/position";
-import Payroll from "../../models/payroll";
+import Payroll, { PAYROLL_LOCKED } from "../../models/payroll";
 import { actorOf, decodeId, sendError, toDateOnly } from "../bansi/bansiHelpers";
 import { profileUrl } from "./hrHelpers";
 import { selfEmployee } from "./attendanceController";
@@ -30,8 +30,6 @@ const APPROVED = 2;
 const REJECTED = 3;
 const CANCELLED = 4;
 const STATUSES = [PENDING, APPROVED, REJECTED, CANCELLED];
-/** status ຂອງ tbl_payroll — ຈ່າຍແລ້ວ */
-const PAYROLL_PAID = 2;
 
 const employeeInclude = {
   model: Employee,
@@ -58,8 +56,8 @@ const text = (value: unknown) => String(value ?? "").trim().slice(0, 255) || nul
 const yearOf = (value: unknown) => (/^\d{4}$/.test(String(value ?? "")) ? String(value) : nowLao().format("YYYY"));
 const inYear = (year: string) => ({ work_date: { [Op.between]: [`${year}-01-01`, `${year}-12-31`] } });
 
-const paidPeriod = async (date: string) => (await Payroll.count({ where: { period: date.slice(0, 7), status: PAYROLL_PAID } })) > 0;
-const lockedMessage = (date: string) => `ເດືອນ ${moment(date).format("MM/YYYY")} ຈ່າຍເງິນເດືອນແລ້ວ — ແກ້ການເຂົ້າວຽກບໍ່ໄດ້`;
+const paidPeriod = async (date: string) => (await Payroll.count({ where: { period: date.slice(0, 7), status: PAYROLL_LOCKED } })) > 0;
+const lockedMessage = (date: string) => `ເດືອນ ${moment(date).format("MM/YYYY")} ຈ່າຍເງິນເດືອນ ຫຼື ສົ່ງເງິນເດືອນໃຫ້ບັນຊີແລ້ວ — ແກ້ການເຂົ້າວຽກບໍ່ໄດ້`;
 
 /** "08:05 – 17:30" / "ເຂົ້າ 08:05" / "ອອກ 17:30" */
 const timesText = (checkIn: string | null, checkOut: string | null) =>

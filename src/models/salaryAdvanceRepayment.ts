@@ -7,8 +7,12 @@ import TreasuryAccount from "./treasuryAcount";
 
 /**
  * ການຄືນເງິນເບີກລ່ວງໜ້າ — kind 1 ຫັກຈາກເງິນເດືອນ (payroll_id + period: ສ້າງຕອນຈ່າຍເງິນເດືອນ, ລຶບຕອນຍົກເລີກການຈ່າຍ),
- * 2 ຮັບຄືນເປັນເງິນສົດ/ໂອນ (account_id: ເງິນເຂົ້າບັນຊີເງິນຄັງ + ລົງບັນຊີ "ADVANCE_REPAY")
+ * 2 ຮັບຄືນເປັນເງິນສົດ/ໂອນ (account_id: ເງິນເຂົ້າບັນຊີເງິນຄັງ + ລົງບັນຊີ "ADVANCE_REPAY").
+ * status: 1 ຢືນຢັນແລ້ວ (ນັບໃນຍອດຄືນ), 2 ລໍຖ້າບັນຊີຢືນຢັນ — HR ບັນທຶກຮັບເງິນສົດ ແລ້ວບັນຊີເລືອກບັນຊີທີ່ເງິນເຂົ້າ ຈຶ່ງເງິນເຂົ້າ + ລົງບັນຊີ
  */
+export const REPAY_CONFIRMED = 1;
+export const REPAY_PENDING = 2;
+
 class SalaryAdvanceRepayment extends Model {
   public _uuid!: number;
   public advance_id!: number;
@@ -20,6 +24,9 @@ class SalaryAdvanceRepayment extends Model {
   public payroll_id!: number | null;
   public account_id!: number | null;
   public note!: string | null;
+  public status!: number;
+  public confirmedbyid!: number | null;
+  public confirmedAt!: Date | null;
   public createdbyid!: number | null;
   public createdAt!: Date;
   public updatedAt!: Date;
@@ -58,6 +65,9 @@ SalaryAdvanceRepayment.init(
     payroll_id: DataTypes.INTEGER,
     account_id: DataTypes.INTEGER,
     note: DataTypes.STRING(255),
+    status: { type: DataTypes.TINYINT, allowNull: false, defaultValue: 1 },
+    confirmedbyid: DataTypes.INTEGER,
+    confirmedAt: DataTypes.DATE,
     createdbyid: DataTypes.INTEGER,
     createdAt: {
       type: DataTypes.DATE,

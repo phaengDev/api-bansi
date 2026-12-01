@@ -1,7 +1,7 @@
 import { Request, Response } from "express";
 import moment from "moment";
 import { Op, Transaction } from "sequelize";
-import Payroll from "../../models/payroll";
+import Payroll, { PAYROLL_DRAFT as DRAFT, PAYROLL_PAID as PAID, PAYROLL_SUBMITTED as SUBMITTED } from "../../models/payroll";
 import PayrollLine from "../../models/payrollLine";
 import PayrollSetting from "../../models/payrollSetting";
 import Employee from "../../models/employee";
@@ -13,7 +13,7 @@ import TypeTreasury from "../../models/typeTreasury";
 import Currency from "../../models/currencyModel";
 import { actorOf, decodeId, sendError } from "../bansi/bansiHelpers";
 import { accountInclude, entryDateOf, resolveSubCategory, subInclude } from "../bansi/journalHelpers";
-import { recordPayrollExpense, removePayrollExpense } from "../bansi/expenseController";
+import { recordLinkedExpense, removeLinkedExpenses } from "../bansi/expenseController";
 import Expenses from "../../models/expenseModel";
 import { MOVE_IN, MOVE_OUT, moveBalance } from "../bansi/accountMovement";
 import { isBaseCurrency, replyGlError, reverseSource } from "../bansi/glCore";
@@ -32,15 +32,15 @@ import { companyLogoUrl } from "./hrHelpers";
 import { notify } from "./notificationController";
 import { AdvanceMismatch, applyPayrollRepayments, notifyAdvancesSettled, reversePayrollRepayments } from "./advanceController";
 import { isSimpleMode } from "../bansi/accountSettingController";
+import { notifyAccounting, notifyUser } from "./accountingDesk";
 
 /**
- * ເງິນເດືອນປະຈຳເດືອນ: ສ້າງໃບ (ຄິດຈາກເງິນເດືອນພື້ນຖານ + ການເຂົ້າວຽກ) → ແກ້ລາຍຄົນ (ເງິນເພີ່ມ / ຫັກ / ປກສ / ອາກອນ)
- * → ຈ່າຍ (ເງິນອອກຈາກບັນຊີເງິນຄັງສະກຸນກີບ + ລົງບັນຊີຄູ່ + ຕັດຍອດເງິນເບີກລ່ວງໜ້າ). ແກ້ໄຂໄດ້ສະເພາະໃບຮ່າງ; ຍົກເລີກການຈ່າຍ = ກັບເປັນຮ່າງ.
+ * ເງິນເດືອນປະຈຳເດືອນ: HR ສ້າງໃບ (ຄິດຈາກເງິນເດືອນພື້ນຖານ + ການເຂົ້າວຽກ) → ແກ້ລາຍຄົນ (ເງິນເພີ່ມ / ຫັກ / ປກສ / ອາກອນ)
+ * → ສົ່ງໃຫ້ບັນຊີ (ລັອກ; HR ດຶງຄືນ / ບັນຊີສົ່ງຄືນ ພ້ອມເຫດຜົນ) → ບັນຊີຢືນຢັນຈ່າຍ (ເງິນອອກຈາກບັນຊີເງິນຄັງສະກຸນກີບ + ລົງບັນຊີຄູ່
+ * + ຕັດຍອດເງິນເບີກລ່ວງໜ້າ) → ແຈ້ງພະນັກງານທຸກຄົນ. HR ບໍ່ແຕະເງິນ. ແກ້ໄຂໄດ້ສະເພາະໃບຮ່າງ; ຍົກເລີກການຈ່າຍ (ບັນຊີ) = ກັບເປັນ "ລໍຖ້າບັນຊີຈ່າຍ".
  * ໃບຮ່າງຕາມຂໍ້ມູນຕົ້ນທາງທັນທີ (syncDraftPayroll): ການເຂົ້າວຽກ, ລາພັກ, ວັນພັກ, OT, ເງິນເບີກ, ຂໍ້ມູນພະນັກງານ ແລະ ຕັ້ງຄ່າ
  */
 
-const DRAFT = 1;
-const PAID = 2;
 
 const MONEY_FIELDS = ["allowance", "overtime", "bonus", "other_deduction", "advance_deduction", "absence_deduction", "late_deduction", "sso_employee", "sso_employer", "tax"] as const;
 /** ນະໂຍບາຍສະເພາະຄົນຂອງແຕ່ລະກຸ່ມການຫັກ (MODE_* ໃນ payrollRules) */
@@ -228,13 +228,25 @@ const reply = async (res: Response, id: number, message: string) => {
   res.status(200).json({ message, data: saved && { ...present(saved), expense: await expenseOf(id) } });
 };
 
-/** ໃບຮ່າງ (ລັອກແຖວ) — ບໍ່ພົບ / ຈ່າຍແລ້ວ = error */
+/** ໃບຮ່າງ (ລັອກແຖວ) — ບໍ່ພົບ / ສົ່ງໃຫ້ບັນຊີແລ້ວ / ຈ່າຍແລ້ວ = error */
 const draftOf = async (id: number | string, t: Transaction): Promise<Payroll | { code: number; message: string }> => {
   const payroll = await Payroll.findByPk(id, { transaction: t, lock: t.LOCK.UPDATE });
   if (!payroll) return { code: 404, message: "ບໍ່ພົບໃບເງິນເດືອນ" };
-  if (Number(payroll.status) !== DRAFT) return { code: 400, message: "ໃບເງິນເດືອນນີ້ຈ່າຍແລ້ວ — ຍົກເລີກການຈ່າຍກ່ອນຈຶ່ງແກ້ໄຂໄດ້" };
+  if (Number(payroll.status) === SUBMITTED) return { code: 400, message: "ໃບເງິນເດືອນນີ້ສົ່ງໃຫ້ບັນຊີແລ້ວ — ດຶງຄືນກ່ອນຈຶ່ງແກ້ໄຂໄດ້" };
+  if (Number(payroll.status) !== DRAFT) return { code: 400, message: "ໃບເງິນເດືອນນີ້ຈ່າຍແລ້ວ — ໃຫ້ບັນຊີຍົກເລີກການຈ່າຍກ່ອນຈຶ່ງແກ້ໄຂໄດ້" };
   return payroll;
 };
+
+/** ໃບທີ່ສົ່ງໃຫ້ບັນຊີ ລໍຖ້າຈ່າຍ (ລັອກແຖວ) */
+const submittedOf = async (id: number | string, t: Transaction): Promise<Payroll | { code: number; message: string }> => {
+  const payroll = await Payroll.findByPk(id, { transaction: t, lock: t.LOCK.UPDATE });
+  if (!payroll) return { code: 404, message: "ບໍ່ພົບໃບເງິນເດືອນ" };
+  if (Number(payroll.status) === DRAFT) return { code: 400, message: "ໃບເງິນເດືອນນີ້ HR ຍັງບໍ່ໄດ້ສົ່ງໃຫ້ບັນຊີ" };
+  if (Number(payroll.status) !== SUBMITTED) return { code: 400, message: "ໃບເງິນເດືອນນີ້ຈ່າຍແລ້ວ" };
+  return payroll;
+};
+
+const kip = (value: unknown) => `₭ ${Math.round(Number(value) || 0).toLocaleString("en-US")}`;
 
 // ================= ຕັ້ງຄ່າ
 
@@ -781,7 +793,7 @@ export const payPayroll = async (req: Request<{ id: string }>, res: Response) =>
     res.status(code).json({ message });
   };
   try {
-    const payroll = await draftOf(decodeId(req), t);
+    const payroll = await submittedOf(decodeId(req), t);
     if ("code" in payroll) return fail(payroll.code, payroll.message);
     const body = req.body || {};
     const lines: any[] = await PayrollLine.findAll({ where: { payroll_id: payroll._uuid }, transaction: t });
@@ -824,14 +836,16 @@ export const payPayroll = async (req: Request<{ id: string }>, res: Response) =>
     // ລົງບັນຊີຄູ່ — ບໍ່ສຳເລັດ (ເຊັ່ນ ຍັງບໍ່ຜູກບັນຊີ, ປີປິດແລ້ວ) = ບໍ່ຈ່າຍ
     await postPayroll(payroll, t, actor);
     if (recordAs) {
-      await recordPayrollExpense({
-        payroll: { _uuid: payroll._uuid, number, period: payroll.period },
+      await recordLinkedExpense({
+        link: { payroll_id: payroll._uuid },
+        billNo: number,
+        payee: `ພະນັກງານ ${lines.length} ຄົນ`,
+        itemName: `${description} (${lines.length} ຄົນ)`,
         sub: recordAs.sub,
         account,
         amount: total,
         date: payDate.date,
         description,
-        people: lines.length,
         actorId: actor,
       }, t);
     }
@@ -847,6 +861,12 @@ export const payPayroll = async (req: Request<{ id: string }>, res: Response) =>
       push: true,
     })));
     await notifyAdvancesSettled(settledAdvances, actor);
+    // ແຈ້ງ HR ທີ່ສົ່ງໃບນີ້ມາ
+    await notifyUser(payroll.submittedbyid, {
+      title: `ບັນຊີຈ່າຍເງິນເດືອນ ${periodText(payroll.period)} ແລ້ວ ✅`,
+      body: `${lines.length} ຄົນ · ສຸດທິ ${kip(total)} · ${account.acountName ?? ""}`.trim(),
+      ref: `hr-payroll:${payroll.period}`, actorId: actor,
+    });
     await reply(res, payroll._uuid, "Successfully paid payroll");
   } catch (error) {
     await t.rollback();
@@ -860,8 +880,8 @@ export const payPayroll = async (req: Request<{ id: string }>, res: Response) =>
 };
 
 /**
- * PUT /payroll/unpay/:id — ຍົກເລີກການຈ່າຍ: ຄືນເງິນເຂົ້າບັນຊີ + ກັບລາຍການບັນຊີຄູ່ + ຖອນການຫັກເງິນເບີກ + ລຶບລາຍຈ່າຍທີ່ບັນທຶກຄູ່ໄວ້
- * ແລ້ວກັບເປັນໃບຮ່າງ
+ * PUT /payroll/unpay/:id — ຍົກເລີກການຈ່າຍ (ບັນຊີ): ຄືນເງິນເຂົ້າບັນຊີ + ກັບລາຍການບັນຊີຄູ່ + ຖອນການຫັກເງິນເບີກ + ລຶບລາຍຈ່າຍທີ່ບັນທຶກຄູ່ໄວ້
+ * ແລ້ວກັບເປັນ "ລໍຖ້າບັນຊີຈ່າຍ" (ຈ່າຍໃໝ່ ຫຼື ສົ່ງຄືນ HR ໃຫ້ແກ້)
  */
 export const unpayPayroll = async (req: Request<{ id: string }>, res: Response) => {
   const t = await Payroll.sequelize!.transaction();
@@ -885,9 +905,9 @@ export const unpayPayroll = async (req: Request<{ id: string }>, res: Response) 
     }
     await reverseSource("PAYROLL", payroll._uuid, t, actor);
     await reversePayrollRepayments(payroll._uuid, t);
-    await removePayrollExpense(payroll._uuid, t);
+    await removeLinkedExpenses({ payroll_id: payroll._uuid }, t);
     await payroll.update({
-      status: DRAFT, number: null, pay_date: null, account_id: null, paidbyid: null, paidAt: null, updatedAt: new Date(),
+      status: SUBMITTED, number: null, pay_date: null, account_id: null, paidbyid: null, paidAt: null, updatedAt: new Date(),
     }, { transaction: t });
     await t.commit();
     await reply(res, payroll._uuid, "Successfully cancelled payroll payment");
@@ -895,6 +915,92 @@ export const unpayPayroll = async (req: Request<{ id: string }>, res: Response) 
     await t.rollback();
     if (replyGlError(res, error)) return;
     sendError(res, error, "Error cancelling payroll payment");
+  }
+};
+
+/**
+ * PUT /payroll/submit/:id — HR ສົ່ງໃບເງິນເດືອນໃຫ້ບັນຊີຈ່າຍ: ກວດຄືກັບຕອນຈ່າຍ (ມີພະນັກງານ, ບໍ່ມີສຸດທິຕິດລົບ, ຍອດ > 0) ແລ້ວລັອກ
+ * (ແກ້ບໍ່ໄດ້ ຂໍ້ມູນເຂົ້າວຽກ/OT/ລາພັກ ຂອງເດືອນນີ້ກໍ່ລັອກ) + ແຈ້ງຝ່າຍບັນຊີ
+ */
+export const submitPayroll = async (req: Request<{ id: string }>, res: Response) => {
+  const t = await Payroll.sequelize!.transaction();
+  const fail = async (code: number, message: string) => {
+    await t.rollback();
+    res.status(code).json({ message });
+  };
+  try {
+    const payroll = await draftOf(decodeId(req), t);
+    if ("code" in payroll) return fail(payroll.code, payroll.message);
+    const lines: any[] = await PayrollLine.findAll({ where: { payroll_id: payroll._uuid }, transaction: t });
+    if (!lines.length) return fail(400, "ໃບເງິນເດືອນນີ້ບໍ່ມີພະນັກງານ");
+    const negative = lines.find((l) => Number(l.net) < 0);
+    if (negative) return fail(400, `${negative.emp_code} ${negative.employee_name}: ເງິນເດືອນສຸດທິຕິດລົບ`);
+    if (!(Number(payroll.total_net) > 0)) return fail(400, "ຍອດເງິນເດືອນສຸດທິຕ້ອງຫຼາຍກວ່າ 0");
+    const actor = Number(actorOf(req)) || null;
+    await payroll.update({
+      status: SUBMITTED, submittedbyid: actor, submittedAt: new Date(), return_note: null, returnedbyid: null, returnedAt: null, updatedAt: new Date(),
+    }, { transaction: t });
+    await t.commit();
+    await notifyAccounting({
+      title: `ເງິນເດືອນ ${periodText(payroll.period)} ລໍຖ້າບັນຊີຈ່າຍ 💼`,
+      body: `${lines.length} ຄົນ · ສຸດທິ ${kip(payroll.total_net)} — HR ສົ່ງມາແລ້ວ, ກວດແລ້ວຢືນຢັນຈ່າຍ`,
+      ref: `acct:payroll:${payroll._uuid}`, actorId: actor,
+    });
+    await reply(res, payroll._uuid, "ສົ່ງໃຫ້ບັນຊີແລ້ວ — ລໍຖ້າບັນຊີຈ່າຍ");
+  } catch (error) {
+    await t.rollback();
+    sendError(res, error, "Error submitting payroll");
+  }
+};
+
+/** ກັບເປັນຮ່າງ (HR ດຶງຄືນ / ບັນຊີສົ່ງຄືນ) — ຫຼັງ commit ໃບຮ່າງຕາມຂໍ້ມູນທີ່ອາດປ່ຽນລະຫວ່າງລໍຖ້າ */
+const backToDraft = async (req: Request<{ id: string }>, res: Response, by: "hr" | "accounting") => {
+  const t = await Payroll.sequelize!.transaction();
+  const fail = async (code: number, message: string) => {
+    await t.rollback();
+    res.status(code).json({ message });
+  };
+  try {
+    const payroll = await submittedOf(decodeId(req), t);
+    if ("code" in payroll) return fail(payroll.code, payroll.message);
+    const actor = Number(actorOf(req)) || null;
+    const note = String(req.body?.note ?? "").trim().slice(0, 255) || null;
+    if (by === "accounting" && !note) return fail(400, "ກະລຸນາບອກເຫດຜົນທີ່ສົ່ງຄືນ HR");
+    await payroll.update(by === "accounting"
+      ? { status: DRAFT, return_note: note, returnedbyid: actor, returnedAt: new Date(), updatedAt: new Date() }
+      : { status: DRAFT, submittedbyid: null, submittedAt: null, updatedAt: new Date() }, { transaction: t });
+    await t.commit();
+    await syncDraftPayroll(payroll.period);
+    if (by === "accounting") {
+      await notifyUser(payroll.submittedbyid, {
+        title: `ບັນຊີສົ່ງເງິນເດືອນ ${periodText(payroll.period)} ຄືນ ↩️`,
+        body: `ເຫດຜົນ: ${note}`, ref: `hr-payroll:${payroll.period}`, actorId: actor,
+      });
+    }
+    await reply(res, payroll._uuid, by === "accounting" ? "ສົ່ງຄືນ HR ແລ້ວ" : "ດຶງຄືນແລ້ວ — ແກ້ໄຂໄດ້");
+  } catch (error) {
+    await t.rollback();
+    sendError(res, error, "Error returning payroll to draft");
+  }
+};
+
+/** PUT /payroll/recall/:id — HR ດຶງໃບທີ່ສົ່ງໃຫ້ບັນຊີຄືນມາແກ້ (ບັນຊີຍັງບໍ່ໄດ້ຈ່າຍ) */
+export const recallPayroll = (req: Request<{ id: string }>, res: Response) => backToDraft(req, res, "hr");
+
+/** PUT /payroll/return/:id { note } — ບັນຊີສົ່ງຄືນ HR ພ້ອມເຫດຜົນ (ເຊັ່ນ ຍອດບໍ່ຖືກ) */
+export const returnPayroll = (req: Request<{ id: string }>, res: Response) => backToDraft(req, res, "accounting");
+
+/** GET /accounting/payroll/:id — ບັນຊີເບິ່ງໃບທີ່ສົ່ງມາ / ຈ່າຍແລ້ວ (ລາຍຄົນ, ໄຟລ໌ໂອນເງິນ) — ໃບຮ່າງຂອງ HR ບໍ່ສະແດງ */
+export const getPayrollForAccounting = async (req: Request<{ id: string }>, res: Response) => {
+  try {
+    const row = await findFull(Number(decodeId(req)));
+    if (!row || Number(row.status) === DRAFT) {
+      res.status(404).json({ message: "ບໍ່ພົບໃບເງິນເດືອນທີ່ສົ່ງໃຫ້ບັນຊີ" });
+      return;
+    }
+    res.status(200).json({ data: { ...present(row), expense: await expenseOf(row._uuid) }, settings: await loadPayrollSettings() });
+  } catch (error) {
+    sendError(res, error, "Error getting payroll");
   }
 };
 

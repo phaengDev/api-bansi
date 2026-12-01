@@ -3,7 +3,7 @@ import moment from "moment";
 import path from "path";
 import fs from "fs";
 import { Op, Transaction } from "sequelize";
-import Expenses from "../../models/expenseModel";
+import Expenses, { isLinkedExpense } from "../../models/expenseModel";
 import ExpenseItems from "../../models/expenseItemModel";
 import TreasuryAcount from "../../models/treasuryAcount";
 import Banks from "../../models/bankModel";
@@ -132,21 +132,25 @@ const nextExpenseNumber = async (t: Transaction) => {
   return `${prefix}${String(count + 1).padStart(5, "0")}`;
 };
 
-/** ລາຍຈ່າຍທີ່ມາຈາກໃບເງິນເດືອນ ແກ້ / ຍົກເລີກຢູ່ໜ້ານີ້ບໍ່ໄດ້ (ເງິນ ແລະ ບັນຊີຄູ່ເປັນຂອງໃບເງິນເດືອນ) */
-const PAYROLL_LOCKED = "ລາຍຈ່າຍນີ້ມາຈາກການຈ່າຍເງິນເດືອນ — ຍົກເລີກຢູ່ໜ້າເງິນເດືອນ";
+/** ລາຍຈ່າຍທີ່ມາຈາກເອກະສານອື່ນ ແກ້ / ຍົກເລີກຢູ່ໜ້ານີ້ບໍ່ໄດ້ (ເງິນ ແລະ ບັນຊີຄູ່ເປັນຂອງເອກະສານນັ້ນ) */
+const lockedMessage = (row: { payroll_id?: unknown }) => (row.payroll_id
+  ? "ລາຍຈ່າຍນີ້ມາຈາກການຈ່າຍເງິນເດືອນ — ຍົກເລີກຢູ່ໜ້າເງິນເດືອນ"
+  : "ລາຍຈ່າຍນີ້ມາຈາກການນຳສົ່ງອາກອນ / ປກສ — ຍົກເລີກຢູ່ ປິດງວດບັນຊີ → ນຳສົ່ງອາກອນ");
 
 /**
- * ບັນທຶກການຈ່າຍເງິນເດືອນເປັນລາຍຈ່າຍ (ເອີ້ນຈາກ payPayroll ໃນ transaction ດຽວກັນ) — ຍອດ = ເງິນເດືອນສຸດທິທີ່ອອກຈາກບັນຊີ,
- * ບໍ່ຫັກເງິນ ແລະ ບໍ່ລົງບັນຊີຄູ່ຊ້ຳ (ໃບເງິນເດືອນເຮັດແລ້ວ)
+ * ບັນທຶກເປັນລາຍຈ່າຍ ຄູ່ກັບເອກະສານທີ່ຈ່າຍເງິນແລ້ວ (ໃນ transaction ດຽວກັນ) — ໃບເງິນເດືອນ (ຍອດສຸດທິ) ຫຼື ການນຳສົ່ງອາກອນເງິນເດືອນ / ປກສ:
+ * ບໍ່ຫັກເງິນ ແລະ ບໍ່ລົງບັນຊີຄູ່ຊ້ຳ (ເອກະສານນັ້ນເຮັດແລ້ວ). link = ເອກະສານຕົ້ນທາງ (ລຶບພ້ອມກັນຕອນຍົກເລີກ)
  */
-export const recordPayrollExpense = async (input: {
-  payroll: { _uuid: number; number: string | null; period: string };
+export const recordLinkedExpense = async (input: {
+  link: { payroll_id: number } | { tax_payment_id: number };
+  billNo: string | null;
+  payee: string;
+  itemName: string;
   sub: { _uuid: number; name: string };
   account: any;
   amount: number;
   date: string;
   description: string;
-  people: number;
   actorId: number | null;
 }, t: Transaction) => {
   const amount = Math.round(input.amount);
@@ -155,8 +159,8 @@ export const recordPayrollExpense = async (input: {
     expense_date: input.date,
     expense_title: input.sub.name,
     sub_category_id: input.sub._uuid,
-    payee_name: `ພະນັກງານ ${input.people} ຄົນ`,
-    bill_no: input.payroll.number,
+    payee_name: input.payee,
+    bill_no: input.billNo,
     type_acountid: input.account.type_treasuryid,
     acount_id_fk: input.account._uuid,
     pay_type: (await isCashAccount(input.account, t)) ? CASH : TRANSFER,
@@ -166,12 +170,12 @@ export const recordPayrollExpense = async (input: {
     description: input.description,
     status: ACTIVE,
     createdbyid: input.actorId,
-    payroll_id: input.payroll._uuid,
+    ...input.link,
   }, { transaction: t });
   await ExpenseItems.create({
     expense_id: row.get("_uuid") as number,
     line_no: 1,
-    item_name: `${input.description} (${input.people} ຄົນ)`.slice(0, 255),
+    item_name: input.itemName.slice(0, 255),
     quantity: 1,
     unit: null,
     unit_price: amount,
@@ -181,9 +185,9 @@ export const recordPayrollExpense = async (input: {
   return row;
 };
 
-/** ຍົກເລີກການຈ່າຍເງິນເດືອນ — ລຶບລາຍຈ່າຍທີ່ບັນທຶກຄູ່ໄວ້ (ບໍ່ມີເງິນ / ບັນຊີຄູ່ຂອງມັນເອງໃຫ້ຄືນ) */
-export const removePayrollExpense = async (payrollId: number, t: Transaction) => {
-  const rows = await Expenses.findAll({ where: { payroll_id: payrollId }, attributes: ["_uuid"], transaction: t });
+/** ຍົກເລີກເອກະສານຕົ້ນທາງ (ການຈ່າຍເງິນເດືອນ / ການນຳສົ່ງອາກອນ) — ລຶບລາຍຈ່າຍທີ່ບັນທຶກຄູ່ໄວ້ (ບໍ່ມີເງິນ / ບັນຊີຄູ່ຂອງມັນເອງໃຫ້ຄືນ) */
+export const removeLinkedExpenses = async (link: { payroll_id: number } | { tax_payment_id: number }, t: Transaction) => {
+  const rows = await Expenses.findAll({ where: link, attributes: ["_uuid"], transaction: t });
   if (!rows.length) return;
   const ids = rows.map((r) => r._uuid);
   await ExpenseItems.destroy({ where: { expense_id: { [Op.in]: ids } }, transaction: t });
@@ -347,7 +351,7 @@ export const updateExpense = async (req: Request<{ id: string }>, res: Response)
     const row: any = await Expenses.findByPk(decodeId(req));
     if (!row) return fail(404, "ບໍ່ພົບລາຍຈ່າຍ");
     if (Number(row.status) !== ACTIVE) return fail(400, "ລາຍຈ່າຍທີ່ຍົກເລີກແລ້ວ ແກ້ໄຂບໍ່ໄດ້");
-    const fromPayroll = !!row.payroll_id;
+    const linked = isLinkedExpense(row);
 
     const body = req.body || {};
     const patch: any = {};
@@ -365,8 +369,8 @@ export const updateExpense = async (req: Request<{ id: string }>, res: Response)
     if (body.expense_date !== undefined) {
       const expenseDate = expenseDateOf(body.expense_date);
       if ("error" in expenseDate) return fail(400, expenseDate.error);
-      // ວັນທີຂອງລາຍຈ່າຍຈາກເງິນເດືອນ = ວັນທີຈ່າຍເງິນເດືອນ
-      if (fromPayroll && expenseDate.date !== String(row.expense_date)) return fail(400, PAYROLL_LOCKED);
+      // ວັນທີຂອງລາຍຈ່າຍທີ່ບັນທຶກຄູ່ = ວັນທີທີ່ເງິນອອກແທ້ຂອງເອກະສານຕົ້ນທາງ
+      if (linked && expenseDate.date !== String(row.expense_date)) return fail(400, lockedMessage(row));
       patch.expense_date = expenseDate.date;
     }
     if (body.payee_name !== undefined) patch.payee_name = text(body.payee_name);
@@ -387,7 +391,7 @@ export const updateExpense = async (req: Request<{ id: string }>, res: Response)
     if (replacesFile) patch.file_doct = uploaded ?? null;
 
     // ປ່ຽນວັນທີ/ລາຍການຍ່ອຍ (ປະເພດ)/ຫົວຂໍ້ → ລົງບັນຊີໃໝ່ໃນ transaction ດຽວກັນ (ປີການເງິນປິດແລ້ວ = ແກ້ບໍ່ໄດ້)
-    const affectsGl = !fromPayroll && ["expense_date", "sub_category_id", "expense_title"].some(
+    const affectsGl = !linked && ["expense_date", "sub_category_id", "expense_title"].some(
       (key) => patch[key] !== undefined && String(patch[key]) !== String(row[key])
     );
     const t = await Expenses.sequelize!.transaction();
@@ -420,7 +424,7 @@ export const cancelExpense = async (req: Request<{ id: string }>, res: Response)
     const row: any = await Expenses.findByPk(decodeId(req), { transaction: t, lock: t.LOCK.UPDATE });
     if (!row) return fail(404, "ບໍ່ພົບລາຍຈ່າຍ");
     if (Number(row.status) !== ACTIVE) return fail(400, "ລາຍຈ່າຍນີ້ຖືກຍົກເລີກແລ້ວ");
-    if (row.payroll_id) return fail(400, PAYROLL_LOCKED);
+    if (isLinkedExpense(row)) return fail(400, lockedMessage(row));
 
     const account: any = await TreasuryAcount.findByPk(row.acount_id_fk, { transaction: t, lock: t.LOCK.UPDATE });
     if (account) {

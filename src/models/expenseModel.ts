@@ -47,6 +47,8 @@ class Expenses extends Model {
    * ແລະ ລົງບັນຊີຄູ່ແລ້ວໂດຍໃບເງິນເດືອນ ຈຶ່ງບໍ່ຫັກເງິນ / ບໍ່ລົງບັນຊີຊ້ຳ; ຍົກເລີກການຈ່າຍເງິນເດືອນ = ລຶບອັນນີ້
    */
   public payroll_id!: number | null;
+  /** ລາຍຈ່າຍທີ່ສ້າງຕອນນຳສົ່ງອາກອນເງິນເດືອນ / ປກສ (tbl_tax_payment) — ຄືກັບ payroll_id: ບໍ່ຫັກເງິນ / ບໍ່ລົງບັນຊີຊ້ຳ */
+  public tax_payment_id!: number | null;
   /** ບັນທຶກຈາກແມ່ແບບລາຍຈ່າຍປະຈຳ (tbl_expense_recurring) — null = ບັນທຶກເອງ */
   public recurring_id!: number | null;
   public createdAt!: Date;
@@ -106,6 +108,7 @@ Expenses.init(
     },
     createdbyid: DataTypes.INTEGER,
     payroll_id: DataTypes.INTEGER,
+    tax_payment_id: DataTypes.INTEGER,
     recurring_id: DataTypes.INTEGER,
     createdAt: {
       type: DataTypes.DATE,
@@ -132,4 +135,11 @@ Expenses.belongsTo(Partner, { foreignKey: "partner_id", as: "partner", constrain
 Expenses.hasMany(ExpenseItems, { foreignKey: "expense_id", as: "items" });
 companyScoped(Expenses);
 autoSync(Expenses);
+/**
+ * ລາຍຈ່າຍທີ່ເປັນບັນທຶກຄູ່ຂອງເອກະສານອື່ນ (ໃບເງິນເດືອນ, ການນຳສົ່ງອາກອນ) — ເງິນ ແລະ ບັນຊີຄູ່ເປັນຂອງເອກະສານນັ້ນ:
+ * ບໍ່ລົງບັນຊີ, ບໍ່ນັບງົບ (ເງິນເດືອນນັບຕາມຕັ້ງຄ່າແລ້ວ), ແກ້ / ຍົກເລີກຢູ່ໜ້າລາຍຈ່າຍບໍ່ໄດ້
+ */
+export const NOT_LINKED = { payroll_id: null, tax_payment_id: null };
+export const isLinkedExpense = (row: { payroll_id?: unknown; tax_payment_id?: unknown }) => !!(row.payroll_id || row.tax_payment_id);
+
 export default Expenses;

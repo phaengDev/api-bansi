@@ -14,7 +14,7 @@ import Attendance from "../../models/attendance";
 import Employee from "../../models/employee";
 import Department from "../../models/department";
 import Position from "../../models/position";
-import Payroll from "../../models/payroll";
+import Payroll, { PAYROLL_LOCKED } from "../../models/payroll";
 import Users from "../../models/userModel";
 import { adminJwtConfig } from "../../config/jwtConfig";
 import { actorOf, decodeId, sendError, toDateOnly } from "../bansi/bansiHelpers";
@@ -58,8 +58,6 @@ const LEAVE_TYPES = [PAID_LEAVE, UNPAID_LEAVE];
 const TYPE_ORDER: [string, string][] = [["sort", "ASC"], ["_uuid", "ASC"]];
 /** ຂໍໄດ້ສູງສຸດຕໍ່ຄັ້ງ (ວັນປະຕິທິນ) */
 const MAX_RANGE_DAYS = 60;
-/** status ຂອງ tbl_payroll — ຈ່າຍແລ້ວ */
-const PAYROLL_PAID = 2;
 
 const employeeInclude = {
   model: Employee,
@@ -154,7 +152,7 @@ const lockedPeriod = async (start: string, end: string, t?: Transaction) => {
     months.push(m.format("YYYY-MM"));
   }
   const row = await Payroll.findOne({
-    where: { period: { [Op.in]: months }, status: PAYROLL_PAID },
+    where: { period: { [Op.in]: months }, status: PAYROLL_LOCKED },
     attributes: ["period"],
     order: [["period", "ASC"]],
     transaction: t,
@@ -163,7 +161,7 @@ const lockedPeriod = async (start: string, end: string, t?: Transaction) => {
 };
 
 const lockedMessage = (period: string) =>
-  `ເດືອນ ${moment(`${period}-01`).format("MM/YYYY")} ຈ່າຍເງິນເດືອນແລ້ວ — ຂໍ ຫຼື ອະນຸມັດລາພັກໃນເດືອນນີ້ບໍ່ໄດ້`;
+  `ເດືອນ ${moment(`${period}-01`).format("MM/YYYY")} ຈ່າຍເງິນເດືອນ ຫຼື ສົ່ງເງິນເດືອນໃຫ້ບັນຊີແລ້ວ — ຂໍ ຫຼື ອະນຸມັດລາພັກໃນເດືອນນີ້ບໍ່ໄດ້`;
 
 /** ວັນທີເລີ່ມ / ສິ້ນສຸດ (ບໍ່ສົ່ງວັນສິ້ນສຸດ = ມື້ດຽວ) */
 const parseRange = (body: any): { start: string; end: string } | { error: string } => {

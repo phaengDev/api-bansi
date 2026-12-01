@@ -7,7 +7,7 @@ import Employee from "../../models/employee";
 import Department from "../../models/department";
 import Position from "../../models/position";
 import Holiday from "../../models/holiday";
-import Payroll from "../../models/payroll";
+import Payroll, { PAYROLL_LOCKED } from "../../models/payroll";
 import Users from "../../models/userModel";
 import { actorOf, decodeId, sendError, toDateOnly } from "../bansi/bansiHelpers";
 import { syncDraftPayroll, syncDraftPayrollForDates } from "./payrollController";
@@ -37,7 +37,6 @@ import Branch from "../../models/branch";
  * ເດືອນທີ່ຈ່າຍເງິນເດືອນແລ້ວ ແກ້ການເຂົ້າວຽກບໍ່ໄດ້ (ຍົກເລີກການຈ່າຍກ່ອນ)
  */
 
-const PAID = 2;
 /** ກົດສະແກນຊ້ຳພາຍໃນນີ້ (ວິນາທີ) ຫຼັງເຂົ້າວຽກ = ບໍ່ນັບເປັນອອກວຽກ (ກັນກົດສອງເທື່ອ) */
 const MIN_GAP_SECONDS = 60;
 
@@ -145,10 +144,10 @@ const lookupsOf = async (sched: Schedule) => {
 
 /** ເດືອນທີ່ຈ່າຍເງິນເດືອນແລ້ວ — ການເຂົ້າວຽກຂອງເດືອນນັ້ນລັອກ */
 const paidPeriod = async (date: string) =>
-  (await Payroll.count({ where: { period: date.slice(0, 7), status: PAID } })) > 0;
+  (await Payroll.count({ where: { period: date.slice(0, 7), status: PAYROLL_LOCKED } })) > 0;
 
 const lockedMessage = (date: string) =>
-  `ເດືອນ ${moment(date).format("MM/YYYY")} ຈ່າຍເງິນເດືອນແລ້ວ — ແກ້ການເຂົ້າວຽກບໍ່ໄດ້ (ຍົກເລີກການຈ່າຍເງິນເດືອນກ່ອນ)`;
+  `ເດືອນ ${moment(date).format("MM/YYYY")} ຈ່າຍເງິນເດືອນ ຫຼື ສົ່ງເງິນເດືອນໃຫ້ບັນຊີແລ້ວ — ແກ້ການເຂົ້າວຽກບໍ່ໄດ້ (ດຶງໃບເງິນເດືອນຄືນ ຫຼື ຍົກເລີກການຈ່າຍກ່ອນ)`;
 
 /**
  * ພະນັກງານເຈົ້າຂອງ token (route ຂໍ້ມູນຂອງຕົນເອງ /…/me ແລະ /attendance/scan): token ຂອງ app ພະນັກງານ (sub = ພະນັກງານ)

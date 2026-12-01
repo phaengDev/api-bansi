@@ -1,0 +1,130 @@
+import { Request, Response } from "express";
+import { Op } from "sequelize";
+import Users from "../../models/userModel";
+import Employee from "../../models/employee";
+import MainMenu from "../../models/mainMenuModel";
+import Payroll, { PAYROLL_SUBMITTED } from "../../models/payroll";
+import SalaryAdvance from "../../models/salaryAdvance";
+import SalaryAdvanceRepayment, { REPAY_PENDING } from "../../models/salaryAdvanceRepayment";
+import { menusBlockedForCompany, readMenuAccess } from "../menuController";
+import { ACCOUNTING_MENU_PATH } from "../../middleware/accountingAccess";
+import { notify } from "./notificationController";
+import { WORKING } from "./workCalendar";
+import { fullName } from "./approvers";
+import { sendError } from "../bansi/bansiHelpers";
+
+/**
+ * ໂຕະບັນຊີ — ວຽກເງິນທີ່ HR ສົ່ງມາໃຫ້ບັນຊີຈ່າຍ / ຮັບ (ຫຼັກ: HR ບໍ່ແຕະເງິນ):
+ * ໃບເງິນເດືອນທີ່ສົ່ງໃຫ້ບັນຊີ, ເງິນເບີກທີ່ອະນຸມັດແລ້ວລໍຖ້າຈ່າຍ, ເງິນທີ່ພະນັກງານສົ່ງຄືນລໍຖ້າຢືນຢັນເຂົ້າບັນຊີ.
+ * ແຍກໄຟລ໌ຈາກ payroll / advance controller (ທັງສອງ import ໄຟລ໌ນີ້) ເພື່ອບໍ່ໃຫ້ import ວົນກັນ
+ */
+
+/** ເງິນເບີກທີ່ອະນຸມັດແລ້ວ ລໍຖ້າບັນຊີຈ່າຍ (advanceController APPROVED) */
+const ADVANCE_APPROVED = 2;
+
+/** ພະນັກງານທີ່ເປັນ "ບັນຊີ": ບັນຊີຜູ້ໃຊ້ໃຊ້ງານ, ຜູກກັບພະນັກງານທີ່ຍັງເຮັດວຽກ, ມີສິດເມນູ ບັນທຶກບັນຊີປະຈຳວັນ */
+export const accountingEmployeeIds = async () => {
+  if ((await menusBlockedForCompany()).has(ACCOUNTING_MENU_PATH)) return [];
+  const menu = await MainMenu.findOne({ where: { types: 2, path: ACCOUNTING_MENU_PATH }, attributes: ["_uuid"], order: [["_uuid", "ASC"]] });
+  const users = await Users.findAll({
+    where: { status: 1, employee_id: { [Op.ne]: null } },
+    attributes: ["employee_id", "menu_access"],
+    include: [{ model: Employee, as: "employee", attributes: ["_uuid"], where: { work_status: WORKING }, required: true }],
+  });
+  return [...new Set(users
+    .filter((u) => {
+      const allowed = readMenuAccess(u.menu_access);
+      return !allowed || !menu || allowed.includes(Number(menu._uuid));
+    })
+    .map((u) => Number(u.employee_id)))];
+};
+
+type Alert = { title: string; body: string; ref: string; actorId: number | null };
+
+/** ພະນັກງານທີ່ຜູກກັບບັນຊີຜູ້ໃຊ້ — ບໍ່ຜູກ = null */
+const employeeOfUser = async (userId: number | null | undefined) =>
+  userId ? Number((await Users.findByPk(userId, { attributes: ["employee_id"] }))?.employee_id) || null : null;
+
+/**
+ * ແຈ້ງຝ່າຍບັນຊີ (ໃນລະບົບ + ມືຖື) ວ່າມີວຽກລໍຖ້າ — ບໍ່ລວມຜູ້ສົ່ງເອງ. ref "acct:<ປະເພດ>:<id>" → ເປີດໜ້າ ບັນທຶກບັນຊີປະຈຳວັນ.
+ * ແຈ້ງບໍ່ໄດ້ ບໍ່ໃຫ້ວຽກຫຼັກລົ້ມ; ຜູ້ໃຊ້ທີ່ບໍ່ຜູກພະນັກງານ ເຫັນຢູ່ກ່ອງ "ລໍຖ້າບັນຊີ" ໃນໜ້າ ບັນທຶກບັນຊີປະຈຳວັນ ແທນ
+ */
+export const notifyAccounting = async ({ title, body, ref, actorId }: Alert) => {
+  try {
+    const self = await employeeOfUser(actorId);
+    const ids = (await accountingEmployeeIds()).filter((id) => id !== self);
+    if (!ids.length) return;
+    await notify(ids.map((employee_id) => ({ employee_id, type: "accounting", title, body: body.slice(0, 500), ref, createdbyid: actorId, push: true })));
+  } catch (error) {
+    console.error("notifyAccounting", error);
+  }
+};
+
+/** ແຈ້ງຜູ້ໃຊ້ຄົນໜຶ່ງ (ເຊັ່ນ HR ທີ່ສົ່ງໃບເງິນເດືອນ / ບັນທຶກຮັບເງິນຄືນ) ຜ່ານພະນັກງານທີ່ຜູກ — ບໍ່ແຈ້ງຕົນເອງ */
+export const notifyUser = async (userId: number | null | undefined, { title, body, ref, actorId }: Alert, type = "accounting") => {
+  try {
+    if (!userId || userId === actorId) return;
+    const employeeId = await employeeOfUser(userId);
+    if (!employeeId) return;
+    await notify([{ employee_id: employeeId, type, title, body: body.slice(0, 500), ref, createdbyid: actorId, push: true }]);
+  } catch (error) {
+    console.error("notifyUser", error);
+  }
+};
+
+const n = (value: unknown) => Number(value) || 0;
+const employeeBrief = { model: Employee, as: "employee", attributes: ["_uuid", "emp_code", "first_name", "last_name"] };
+const who = (e: any) => (e ? `${e.emp_code} ${fullName(e)}`.trim() : "");
+
+/**
+ * GET /accounting/pending — ວຽກທີ່ລໍຖ້າບັນຊີ (ກ່ອງເຫຼືອງໃນໜ້າ ບັນທຶກບັນຊີປະຈຳວັນ, ຕົວເລກເທິງໄອຄອນ):
+ * payrolls = ໃບເງິນເດືອນທີ່ HR ສົ່ງມາ (ຍອດລວມ, ບໍ່ມີລາຍຄົນ), advances = ເງິນເບີກອະນຸມັດແລ້ວລໍຖ້າຈ່າຍ,
+ * repayments = ເງິນທີ່ພະນັກງານສົ່ງຄືນ HR ບັນທຶກແລ້ວ ລໍຖ້າຢືນຢັນເງິນເຂົ້າບັນຊີ
+ */
+export const getAccountingPending = async (_req: Request, res: Response) => {
+  try {
+    const [payrolls, advances, repayments] = await Promise.all([
+      Payroll.findAll({
+        where: { status: PAYROLL_SUBMITTED },
+        attributes: ["_uuid", "period", "employees", "total_gross", "total_net", "total_tax", "total_sso_employee", "total_sso_employer", "total_other_deduction", "total_advance_deduction", "submittedbyid", "submittedAt"],
+        order: [["period", "ASC"]],
+        raw: true,
+      }) as Promise<any[]>,
+      SalaryAdvance.findAll({ where: { status: ADVANCE_APPROVED }, include: [employeeBrief], order: [["reviewedAt", "ASC"], ["_uuid", "ASC"]] }),
+      SalaryAdvanceRepayment.findAll({
+        where: { status: REPAY_PENDING },
+        include: [{ model: SalaryAdvance, as: "advance", attributes: ["_uuid", "number", "amount", "repaid"], include: [employeeBrief] }],
+        order: [["repay_date", "ASC"], ["_uuid", "ASC"]],
+      }),
+    ]);
+    const userIds = [...new Set([
+      ...payrolls.map((p) => Number(p.submittedbyid)),
+      ...advances.map((a: any) => Number(a.reviewedbyid)),
+      ...repayments.map((r: any) => Number(r.createdbyid)),
+    ].filter(Boolean))];
+    const users = userIds.length ? await Users.findAll({ where: { user_uuid: userIds }, attributes: ["user_uuid", "user_name"], raw: true }) as any[] : [];
+    const nameOf = (id: unknown) => users.find((u) => Number(u.user_uuid) === Number(id))?.user_name ?? null;
+    const data = {
+      payrolls: payrolls.map((p) => ({
+        _uuid: p._uuid, period: p.period, employees: Number(p.employees), total_net: n(p.total_net), total_gross: n(p.total_gross),
+        total_tax: n(p.total_tax), total_sso_employee: n(p.total_sso_employee), total_sso_employer: n(p.total_sso_employer),
+        total_other_deduction: n(p.total_other_deduction), total_advance_deduction: n(p.total_advance_deduction),
+        submitted_by: nameOf(p.submittedbyid), submittedAt: p.submittedAt,
+      })),
+      advances: advances.map((a: any) => ({
+        _uuid: a._uuid, employee: who(a.employee), employee_id: a.employee_id, amount: n(a.amount), installments: Number(a.installments),
+        monthly_deduction: n(a.monthly_deduction), start_period: a.start_period, reason: a.reason, approved_by: nameOf(a.reviewedbyid), approvedAt: a.reviewedAt,
+      })),
+      repayments: repayments.map((r: any) => ({
+        _uuid: r._uuid, advance_id: r.advance_id, number: r.advance?.number ?? null, employee: who(r.advance?.employee), amount: n(r.amount),
+        repay_date: r.repay_date, note: r.note, left: Math.max(0, n(r.advance?.amount) - n(r.advance?.repaid)), recorded_by: nameOf(r.createdbyid),
+      })),
+    };
+    res.status(200).json({
+      ...data,
+      counts: { payrolls: data.payrolls.length, advances: data.advances.length, repayments: data.repayments.length, total: data.payrolls.length + data.advances.length + data.repayments.length },
+    });
+  } catch (error) {
+    sendError(res, error, "Error getting accounting pending work");
+  }
+};

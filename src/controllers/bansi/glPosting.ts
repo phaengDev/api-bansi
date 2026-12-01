@@ -1,7 +1,7 @@
 import { Transaction } from "sequelize";
 import moment from "moment";
 import Incomes from "../../models/incomeModel";
-import Expenses from "../../models/expenseModel";
+import Expenses, { NOT_LINKED, isLinkedExpense } from "../../models/expenseModel";
 import TransferMoney from "../../models/transferMoney";
 import Payroll from "../../models/payroll";
 import SalaryAdvance from "../../models/salaryAdvance";
@@ -73,8 +73,8 @@ export const postIncome = async (row: any, t: Transaction, actorId?: number | nu
 };
 
 export const postExpense = async (row: any, t: Transaction, actorId?: number | null) => {
-  // ລາຍຈ່າຍທີ່ບັນທຶກຄູ່ກັບໃບເງິນເດືອນ — ໃບເງິນເດືອນລົງບັນຊີແລ້ວ
-  if (row.payroll_id || !(await glReady(t))) return null;
+  // ລາຍຈ່າຍທີ່ບັນທຶກຄູ່ກັບໃບເງິນເດືອນ / ການນຳສົ່ງອາກອນ — ເອກະສານນັ້ນລົງບັນຊີແລ້ວ
+  if (isLinkedExpense(row) || !(await glReady(t))) return null;
   const date = row.expense_date || laoDateOf(row.createdAt);
   const cash = await treasurySide(Number(row.acount_id_fk), date, t);
   const total = round2(Number(row.balance_expense));
@@ -252,7 +252,7 @@ export const rebuildFromDocuments = async (actorId?: number | null) => {
   const incomes: any[] = await Incomes.findAll({ where: { status: ACTIVE }, order: [["_uuid", "ASC"]] });
   for (const row of incomes) await run("INCOME", row._uuid, row.number ?? `INCOME #${row._uuid}`, (t) => postIncome(row, t, actorId));
 
-  const expenses: any[] = await Expenses.findAll({ where: { status: ACTIVE, payroll_id: null }, order: [["_uuid", "ASC"]] });
+  const expenses: any[] = await Expenses.findAll({ where: { status: ACTIVE, ...NOT_LINKED }, order: [["_uuid", "ASC"]] });
   for (const row of expenses) await run("EXPENSE", row._uuid, row.number ?? `EXPENSE #${row._uuid}`, (t) => postExpense(row, t, actorId));
 
   const transfers: any[] = await TransferMoney.findAll({ where: { status: ACTIVE }, order: [["_uuid", "ASC"]] });

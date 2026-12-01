@@ -12,7 +12,9 @@ import { treasurySide } from "./glPosting";
 import { MOVE_IN, MOVE_OUT, moveBalance } from "./accountMovement";
 import { featureOn, isSimpleMode } from "./accountSettingController";
 import { actorOf, sendError, toDateOnly } from "./bansiHelpers";
-import { todayLao } from "./journalHelpers";
+import { resolveSubCategory, subInclude, todayLao } from "./journalHelpers";
+import Expenses from "../../models/expenseModel";
+import { recordLinkedExpense, removeLinkedExpenses } from "./expenseController";
 import { companySql } from "../../utils/tenant";
 
 /**
@@ -67,7 +69,63 @@ const creditBalance = async (accountId: number, end: string, t: Transaction) => 
   return round2(Number(row?.total) || 0);
 };
 
-type Outstanding = { kind: number; account_id: number | null; payable: number; vat_output?: number; vat_input?: number; ready: boolean };
+type Outstanding = {
+  kind: number; account_id: number | null; payable: number; vat_output?: number; vat_input?: number; ready: boolean;
+  /** ປກສ: ຍອດຄ້າງແຍກ ສ່ວນພະນັກງານ / ສ່ວນບໍລິສັດ */
+  split?: { employee: number; employer: number };
+  /** ອາກອນເງິນເດືອນ / ປກສ: ຄ່າຕັ້ງຕົ້ນຂອງ "ບັນທຶກເປັນລາຍຈ່າຍ" ຕາມການນຳສົ່ງເທື່ອກ່ອນ */
+  record?: { on: boolean; employee: any; employer: any };
+};
+
+/**
+ * ຄ່າຕັ້ງຕົ້ນຂອງ "ບັນທຶກເປັນລາຍຈ່າຍ" = ການນຳສົ່ງຫຼ້າສຸດຂອງປະເພດນັ້ນ: ບັນທຶກໄວ້ບໍ່ ແລະ ລາຍການຍ່ອຍທີ່ໃຊ້ (ຍັງໃຊ້ງານ).
+ * ປກສ ມີ 2 ລາຍຈ່າຍ (ສ້າງຕາມລຳດັບ ສ່ວນພະນັກງານ → ສ່ວນບໍລິສັດ; ສ່ວນທີ່ເປັນ 0 ບໍ່ມີແຖວ)
+ */
+const recordDefaultOf = async (kind: number, t: Transaction) => {
+  const last: any = await TaxPayment.findOne({ where: { tax_kind: kind, status: ACTIVE }, order: [["pay_date", "DESC"], ["_uuid", "DESC"]], transaction: t });
+  const rows: any[] = last
+    ? await Expenses.findAll({ where: { tax_payment_id: last._uuid }, attributes: ["_uuid"], include: [subInclude], order: [["_uuid", "ASC"]], transaction: t })
+    : [];
+  const usable = (r: any) => (r?.sub && Number(r.sub.status) === 1 && Number(r.sub.category?.status) === 1 ? r.sub : null);
+  if (!rows.length) return { on: false, employee: null, employer: null };
+  const hasEmployee = kind === PIT || Number(last.sso_employee) > 0;
+  return {
+    on: true,
+    employee: hasEmployee ? usable(rows[0]) : null,
+    employer: kind === SSO ? usable(rows[hasEmployee ? 1 : 0] ?? rows[0]) : null,
+  };
+};
+
+/**
+ * ປກສ ທີ່ຈະນຳສົ່ງ `amount` ແຍກເປັນ ສ່ວນທີ່ຫັກຈາກພະນັກງານ / ສ່ວນບໍລິສັດ — ຕາມຍອດຄ້າງຂອງແຕ່ລະສ່ວນ:
+ * ໃບເງິນເດືອນທີ່ຈ່າຍແລ້ວຮອດວັນທີ end (ລວມແຕ່ລະສ່ວນ) − ທີ່ນຳສົ່ງແລ້ວ (ການນຳສົ່ງກ່ອນມີການແຍກ ແບ່ງຕາມສັດສ່ວນລວມ).
+ * ບໍ່ມີຂໍ້ມູນເງິນເດືອນ = ທັງໝົດເປັນສ່ວນບໍລິສັດ
+ */
+const ssoSplitOf = async (end: string, amount: number, t: Transaction) => {
+  const [accrued] = await sequelize.query<{ emp: string; empr: string }>(
+    `SELECT COALESCE(SUM(total_sso_employee), 0) AS emp, COALESCE(SUM(total_sso_employer), 0) AS empr
+     FROM tbl_payroll WHERE status = 2 AND pay_date <= :end AND ${companySql()}`,
+    { type: QueryTypes.SELECT, replacements: { end }, transaction: t },
+  );
+  const [remitted] = await sequelize.query<{ emp: string; empr: string; legacy: string }>(
+    `SELECT COALESCE(SUM(sso_employee), 0) AS emp, COALESCE(SUM(sso_employer), 0) AS empr,
+            COALESCE(SUM(CASE WHEN sso_employee IS NULL THEN amount ELSE 0 END), 0) AS legacy
+     FROM tbl_tax_payment WHERE status = 1 AND tax_kind = ${SSO} AND ${companySql()}`,
+    { type: QueryTypes.SELECT, transaction: t },
+  );
+  const emp = Number(accrued?.emp) || 0;
+  const empr = Number(accrued?.empr) || 0;
+  const total = emp + empr;
+  if (!(total > 0)) return { employee: 0, employer: round2(amount) };
+  const legacy = Number(remitted?.legacy) || 0;
+  const leftEmp = emp - (Number(remitted?.emp) || 0) - legacy * (emp / total);
+  const leftEmpr = empr - (Number(remitted?.empr) || 0) - legacy * (empr / total);
+  const a = Math.max(0, leftEmp);
+  const b = Math.max(0, leftEmpr);
+  const share = a + b > 0 ? a / (a + b) : emp / total;
+  const employee = round2(Math.min(amount, Math.max(0, amount * share)));
+  return { employee, employer: round2(amount - employee) };
+};
 
 /**
  * ການນຳສົ່ງທີ່ຈ່າຍຫຼັງວັນທີ end ສຳລັບງວດທີ່ສິ້ນສຸດກ່ອນ/ໃນວັນທີ end — ຍອດຂອງສະໝຸດບັນຊີຮອດ end ຍັງບໍ່ລວມ (ລົງວັນທີຈ່າຍ)
@@ -134,7 +192,12 @@ export const getTaxOutstanding = async (req: Request, res: Response) => {
     const end = toDateOnly(req.body?.date) ?? todayLao();
     const kinds = await kindsInUse(t);
     const data = [];
-    for (const kind of kinds) data.push(await outstandingOf(kind, end, t));
+    for (const kind of kinds) {
+      const row = await outstandingOf(kind, end, t);
+      if (kind === SSO && row.ready && row.payable > 0) row.split = await ssoSplitOf(end, row.payable, t);
+      if (kind === PIT || kind === SSO) row.record = await recordDefaultOf(kind, t);
+      data.push(row);
+    }
     await t.commit();
     res.status(200).json({ date: end, data });
   } catch (error) {
@@ -193,12 +256,24 @@ export const createTaxPayment = async (req: Request, res: Response) => {
     if (!isBaseCurrency(type?.currency)) throw new GlError("ນຳສົ່ງອາກອນໄດ້ສະເພາະບັນຊີສະກຸນກີບ (LAK)");
     if ((Number(account.balance_treasury) || 0) < amount) throw new GlError("ຍອດເງິນທີ່ໃຊ້ໄດ້ຂອງບັນຊີບໍ່ພໍ");
 
+    // ບັນທຶກເປັນລາຍຈ່າຍນຳ (ອາກອນເງິນເດືອນ / ປກສ): ກວດລາຍການຍ່ອຍກ່ອນເງິນອອກ — ປກສ ແຍກສ່ວນພະນັກງານ / ບໍລິສັດ ໄດ້ຄົນລະລາຍການ
+    const recordable = kind === PIT || kind === SSO;
+    const subOf = async (raw: unknown) => {
+      if (!recordable || !raw) return null;
+      const picked = await resolveSubCategory(raw, 2, { t });
+      if ("error" in picked) throw new GlError(picked.error);
+      return picked.sub;
+    };
+    const recordSub = await subOf(body.expense_sub_id);
+    const employerSub = kind === SSO ? (await subOf(body.expense_sub_employer_id)) ?? recordSub : null;
+    const split = kind === SSO ? await ssoSplitOf(periodEnd, amount, t) : null;
+
     const actorId = Number(actorOf(req)) || null;
     const vatInput = kind === VAT ? round2(due.vat_input ?? 0) : 0;
     const vatOutput = kind === VAT ? round2(vatInput + amount) : 0;
     const row = await TaxPayment.create({
       tax_kind: kind, period_end: periodEnd, pay_date: payDate, treasury_account_id: account._uuid, amount,
-      vat_output: vatOutput, vat_input: vatInput,
+      vat_output: vatOutput, vat_input: vatInput, sso_employee: split?.employee ?? null, sso_employer: split?.employer ?? null,
       reference: String(body.reference ?? "").trim().slice(0, 100) || null,
       note: String(body.note ?? "").trim().slice(0, 255) || null,
       status: ACTIVE, created_by: actorId,
@@ -220,6 +295,15 @@ export const createTaxPayment = async (req: Request, res: Response) => {
     await moveBalance(account, {
       direction: MOVE_OUT, amount, source: "TAX_PAYMENT", sourceId: row._uuid, docNumber: number, date: payDate, description, actorId,
     }, t);
+    const common = { link: { tax_payment_id: row._uuid }, billNo: number, account, date: payDate, description, actorId };
+    if (kind === PIT && recordSub) {
+      await recordLinkedExpense({ ...common, payee: "ສ່ວຍສາອາກອນ", itemName: description, sub: recordSub, amount }, t);
+    } else if (split && (recordSub || employerSub)) {
+      // ສ່ວນທີ່ຫັກຈາກພະນັກງານ = ຕົ້ນທຶນເງິນເດືອນ; ສ່ວນບໍລິສັດ = ລາຍຈ່າຍ ປກສ ນາຍຈ້າງ (ເລືອກອັນດຽວ = ໃຊ້ອັນນັ້ນທັງສອງ)
+      const employeeSub = (recordSub ?? employerSub)!;
+      if (split.employee > 0) await recordLinkedExpense({ ...common, payee: "ອົງການປະກັນສັງຄົມ", itemName: `${description} — ສ່ວນພະນັກງານ`, sub: employeeSub, amount: split.employee }, t);
+      if (split.employer > 0) await recordLinkedExpense({ ...common, payee: "ອົງການປະກັນສັງຄົມ", itemName: `${description} — ສ່ວນບໍລິສັດ`, sub: employerSub ?? employeeSub, amount: split.employer }, t);
+    }
     await t.commit();
     res.status(200).json({ message: "Successfully recorded tax payment", data: row });
   } catch (error) {
@@ -237,6 +321,7 @@ export const cancelTaxPayment = async (req: Request<{ id: string }>, res: Respon
     if (!row || Number(row.status) !== ACTIVE) throw new GlError("ບໍ່ພົບລາຍການ ຫຼື ຍົກເລີກແລ້ວ");
     const actorId = Number(actorOf(req)) || null;
     await reverseSource("TAX_PAYMENT", row._uuid, t, actorId);
+    await removeLinkedExpenses({ tax_payment_id: row._uuid }, t);
     const account: any = await TreasuryAccount.findByPk(row.treasury_account_id, { transaction: t, lock: t.LOCK.UPDATE });
     if (account) {
       await moveBalance(account, {
