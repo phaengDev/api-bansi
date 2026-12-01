@@ -1,4 +1,37 @@
 "use strict";
+var __createBinding = (this && this.__createBinding) || (Object.create ? (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    var desc = Object.getOwnPropertyDescriptor(m, k);
+    if (!desc || ("get" in desc ? !m.__esModule : desc.writable || desc.configurable)) {
+      desc = { enumerable: true, get: function() { return m[k]; } };
+    }
+    Object.defineProperty(o, k2, desc);
+}) : (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    o[k2] = m[k];
+}));
+var __setModuleDefault = (this && this.__setModuleDefault) || (Object.create ? (function(o, v) {
+    Object.defineProperty(o, "default", { enumerable: true, value: v });
+}) : function(o, v) {
+    o["default"] = v;
+});
+var __importStar = (this && this.__importStar) || (function () {
+    var ownKeys = function(o) {
+        ownKeys = Object.getOwnPropertyNames || function (o) {
+            var ar = [];
+            for (var k in o) if (Object.prototype.hasOwnProperty.call(o, k)) ar[ar.length] = k;
+            return ar;
+        };
+        return ownKeys(o);
+    };
+    return function (mod) {
+        if (mod && mod.__esModule) return mod;
+        var result = {};
+        if (mod != null) for (var k = ownKeys(mod), i = 0; i < k.length; i++) if (k[i] !== "default") __createBinding(result, mod, k[i]);
+        __setModuleDefault(result, mod);
+        return result;
+    };
+})();
 var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
@@ -18,6 +51,7 @@ const bansiHelpers_1 = require("./bansiHelpers");
 const journalHelpers_1 = require("./journalHelpers");
 const fixedAssetController_1 = require("./fixedAssetController");
 const tenant_1 = require("../../utils/tenant");
+const payroll_1 = __importStar(require("../../models/payroll"));
 /**
  * ປິດງວດບັນຊີ (ກົດໝາຍບັນຊີ ມາດຕາ 22–23): ສະຖານະແຕ່ລະເດືອນຂອງປີການເງິນ + ລາຍການກວດກ່ອນປິດ,
  * ປິດ/ເປີດງວດຄືນ (tbl_account_setting.lock_date) ແລະ ກະທົບຍອດທະນາຄານ (tbl_bank_reconciliation)
@@ -88,6 +122,16 @@ const checksOf = async (month, setting, banks, foreign) => {
     }
     if (Number(setting.use_fx_revaluation) === 1 && foreign.length)
         checks.push({ key: "fx", ok: await posted("FX_REVAL") });
+    // ເງິນເດືອນຂອງເດືອນນີ້ຈ່າຍແລ້ວ (ລາຍຈ່າຍ + ໜີ້ ປກສ / ອາກອນ ຂຶ້ນໃນເດືອນນີ້) — ປິດກ່ອນຈ່າຍ = ລົງຄ້າງຈ່າຍໃນເດືອນນີ້ບໍ່ໄດ້ອີກ.
+    // ຖາມສະເພາະບໍລິສັດທີ່ໃຊ້ເງິນເດືອນ (ມີໃບເງິນເດືອນ); detail: missing / draft / submitted
+    const payroll = await payroll_1.default.findOne({ where: { period: month }, attributes: ["status"] });
+    if (payroll || (await payroll_1.default.count({ where: { period: { [sequelize_1.Op.lt]: month } } }))) {
+        const status = Number(payroll?.status);
+        checks.push({
+            key: "payroll", ok: status === payroll_1.PAYROLL_PAID,
+            detail: status === payroll_1.PAYROLL_PAID ? undefined : !payroll ? "missing" : status === payroll_1.PAYROLL_SUBMITTED ? "submitted" : "draft",
+        });
+    }
     // ດອກເບ້ຍຄ້າງຂອງເງິນກູ້: ຖາມສະເພາະເມື່ອມີດອກເບ້ຍທີ່ເກີດແລ້ວແຕ່ຍັງບໍ່ຈ່າຍ (ຫຼື ລົງແລ້ວ)
     const accrued = await posted("LOAN_ACCRUAL");
     if (accrued || (await (0, loanController_1.hasAccrualToPost)(month)))

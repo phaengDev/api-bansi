@@ -955,6 +955,8 @@ const unpayPayroll = async (req, res) => {
             }, t);
         }
         await (0, glCore_1.reverseSource)("PAYROLL", payroll._uuid, t, actor);
+        // ຈ່າຍຫຼັງສິ້ນເດືອນ = ມີໃບລົງຄ້າງຈ່າຍ (ວັນສິ້ນເດືອນ) ນຳ
+        await (0, glCore_1.reverseSource)("PAYROLL_ACCRUAL", payroll._uuid, t, actor);
         await (0, advanceController_1.reversePayrollRepayments)(payroll._uuid, t);
         await (0, expenseController_1.removeLinkedExpenses)({ payroll_id: payroll._uuid }, t);
         await payroll.update({

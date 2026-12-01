@@ -36,14 +36,14 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.rebuildFromDocuments = exports.postAccountOpening = exports.accountOpeningId = exports.postAdvanceRepayment = exports.postAdvance = exports.postPayroll = exports.postTransfer = exports.postExpense = exports.postIncome = exports.treasurySide = void 0;
+exports.rebuildFromDocuments = exports.postAccountOpening = exports.accountOpeningId = exports.postAdvanceRepayment = exports.postAdvance = exports.postPayroll = exports.PAYROLL_BOOKED_SQL = exports.payrollPeriodEnd = exports.postTransfer = exports.postExpense = exports.postIncome = exports.treasurySide = void 0;
 const moment_1 = __importDefault(require("moment"));
 const incomeModel_1 = __importDefault(require("../../models/incomeModel"));
 const expenseModel_1 = __importStar(require("../../models/expenseModel"));
 const transferMoney_1 = __importDefault(require("../../models/transferMoney"));
 const payroll_1 = __importDefault(require("../../models/payroll"));
 const salaryAdvance_1 = __importDefault(require("../../models/salaryAdvance"));
-const salaryAdvanceRepayment_1 = __importDefault(require("../../models/salaryAdvanceRepayment"));
+const salaryAdvanceRepayment_1 = __importStar(require("../../models/salaryAdvanceRepayment"));
 const treasuryAcount_1 = __importDefault(require("../../models/treasuryAcount"));
 const typeTreasury_1 = __importDefault(require("../../models/typeTreasury"));
 const journalEntry_1 = __importDefault(require("../../models/journalEntry"));
@@ -57,7 +57,9 @@ const glCore_1 = require("./glCore");
  * - TRANSFER: ໜີ້ ບັນຊີຮັບ                             / ມີ ບັນຊີໂອນອອກ
  * - OPENING:  ໜີ້ ເງິນສົດ/ທະນາຄານ (ຍອດເລີ່ມຕົ້ນຕອນເປີດບັນຊີເງິນຄັງ) / ມີ ທຶນຍອດຍົກມາ — source_id "TA-{id}"
  * - PAYROLL:  ໜີ້ ລາຍຈ່າຍເງິນເດືອນ (gross) + ໜີ້ ປກສ ສ່ວນບໍລິສັດ / ມີ ເງິນສົດ/ທະນາຄານ (ສຸດທິ) + ມີ ປກສ ຄ້າງຈ່າຍ
- *             (ພະນັກງານ + ບໍລິສັດ) + ມີ ອາກອນລາຍໄດ້ຄ້າງຈ່າຍ + ມີ ຍອດຫັກອື່ນ + ມີ ເງິນລ່ວງໜ້າພະນັກງານ (ຫັກເງິນເບີກ)
+ *             (ພະນັກງານ + ບໍລິສັດ) + ມີ ອາກອນລາຍໄດ້ຄ້າງຈ່າຍ + ມີ ຍອດຫັກອື່ນ + ມີ ເງິນລ່ວງໜ້າພະນັກງານ (ຫັກເງິນເບີກ).
+ *             ຈ່າຍຫຼັງສິ້ນເດືອນ: PAYROLL_ACCRUAL ວັນສິ້ນເດືອນ (ສຸດທິ → ມີ ເງິນເດືອນຄ້າງຈ່າຍ) + PAYROLL ວັນທີຈ່າຍ
+ *             (ໜີ້ ເງິນເດືອນຄ້າງຈ່າຍ / ມີ ເງິນສົດ/ທະນາຄານ) — ເບິ່ງ postPayroll
  * - ADVANCE:  ໜີ້ ເງິນລ່ວງໜ້າພະນັກງານ / ມີ ເງິນສົດ/ທະນາຄານ (ຈ່າຍເງິນເບີກ)
  * - ADVANCE_REPAY: ໜີ້ ເງິນສົດ/ທະນາຄານ / ມີ ເງິນລ່ວງໜ້າພະນັກງານ (ຮັບຄືນເງິນເບີກເປັນເງິນສົດ)
  * ຍອດຍົກມາຕົ້ນປີ (tbl_opening_balance) ເປັນພຽງພາບຖ່າຍຂອງຍອດທີ່ຍົກມາຈາກປີກ່ອນ ຈຶ່ງບໍ່ລົງບັນຊີ (ລົງແລ້ວຈະນັບຊ້ຳ).
@@ -144,31 +146,70 @@ const postTransfer = async (row, t, actorId) => {
     }, t);
 };
 exports.postTransfer = postTransfer;
-/** ເງິນເດືອນທີ່ຈ່າຍແລ້ວ (ບັນຊີສະກຸນກີບເທົ່ານັ້ນ) — ແຖວທີ່ເປັນ 0 ບໍ່ລົງ ແລະ ບໍ່ຕ້ອງຜູກບົດບາດຂອງມັນ */
+/** ວັນສຸດທ້າຍຂອງເດືອນເງິນເດືອນ (period "YYYY-MM") */
+const payrollPeriodEnd = (period) => (0, moment_1.default)(`${period}-01`).endOf("month").format("YYYY-MM-DD");
+exports.payrollPeriodEnd = payrollPeriodEnd;
+/**
+ * ວັນທີທີ່ລາຍຈ່າຍເງິນເດືອນ (ແລະ ໜີ້ ປກສ / ອາກອນ) ຂຶ້ນໃນສະໝຸດບັນຊີ: ຈ່າຍພາຍໃນເດືອນ = ວັນທີຈ່າຍ, ຈ່າຍຫຼັງສິ້ນເດືອນ = ວັນສິ້ນເດືອນ
+ * (ລົງຄ້າງຈ່າຍ). SQL ຂອງເງື່ອນໄຂດຽວກັນ — ໃຊ້ນັບຍອດຂອງງວດ (ເຊັ່ນ ແຍກ ປກສ ໃນ taxPaymentController)
+ */
+exports.PAYROLL_BOOKED_SQL = "LEAST(pay_date, LAST_DAY(CONCAT(period, '-01')))";
+/** ບົດບາດທີ່ອາດຍັງບໍ່ຜູກ — null ແທນ throw */
+const roleOrNull = async (role, t) => {
+    try {
+        return await (0, glCore_1.roleAccountId)(role, t);
+    }
+    catch {
+        return null;
+    }
+};
+/**
+ * ເງິນເດືອນທີ່ຈ່າຍແລ້ວ (ບັນຊີສະກຸນກີບເທົ່ານັ້ນ) — ແຖວທີ່ເປັນ 0 ບໍ່ລົງ ແລະ ບໍ່ຕ້ອງຜູກບົດບາດຂອງມັນ.
+ * ຫຼັກຄ້າງຮັບຄ້າງຈ່າຍ (ລາຍຈ່າຍຂຶ້ນໃນເດືອນທີ່ເຮັດວຽກ):
+ * - ຈ່າຍພາຍໃນເດືອນ = ໃບດຽວ "PAYROLL" ວັນທີຈ່າຍ: ໜີ້ ລາຍຈ່າຍເງິນເດືອນ + ປກສ ບໍລິສັດ / ມີ ເງິນ (ສຸດທິ), ປກສ, ອາກອນ, ຫັກອື່ນ, ເງິນເບີກ
+ * - ຈ່າຍຫຼັງສິ້ນເດືອນ = 2 ໃບ: "PAYROLL_ACCRUAL" ວັນສິ້ນເດືອນ (ຄືກັນ ແຕ່ສຸດທິ ມີ ເງິນເດືອນຄ້າງຈ່າຍ) ແລະ
+ *   "PAYROLL" ວັນທີຈ່າຍ: ໜີ້ ເງິນເດືອນຄ້າງຈ່າຍ / ມີ ເງິນ
+ * ສິ້ນເດືອນຢູ່ໃນງວດທີ່ປິດແລ້ວ, ຍັງບໍ່ຜູກ "ເງິນເດືອນຄ້າງຈ່າຍ" ຫຼື ສຸດທິເປັນ 0 → ໃບດຽວວັນທີຈ່າຍ (ບໍ່ກັ້ນການຈ່າຍເງິນເດືອນ)
+ */
 const postPayroll = async (row, t, actorId) => {
     if (!(await (0, glCore_1.glReady)(t)))
         return null;
-    const date = row.pay_date;
+    const date = String(row.pay_date);
     const cash = await (0, exports.treasurySide)(Number(row.account_id), date, t);
     const value = (field) => (0, glCore_1.round2)(Number(row[field]) || 0);
     const employer = value("total_sso_employer");
-    const lines = [];
-    const add = async (role, side, amount) => {
+    const net = value("total_net");
+    const debits = [];
+    const credits = [];
+    const add = async (list, role, side, amount) => {
         if (amount)
-            lines.push({ accountId: await (0, glCore_1.roleAccountId)(role, t), side, amount });
+            list.push({ accountId: await (0, glCore_1.roleAccountId)(role, t), side, amount });
     };
-    await add("SALARY_EXPENSE", glCore_1.DEBIT, value("total_gross"));
-    await add("SSO_EXPENSE", glCore_1.DEBIT, employer);
-    lines.push({
-        accountId: cash.accountId, side: glCore_1.CREDIT, amount: value("total_net"),
-        currencyId: cash.currencyId, rate: cash.rate, treasuryAccountId: Number(row.account_id),
-    });
-    await add("SSO_PAYABLE", glCore_1.CREDIT, (0, glCore_1.round2)(value("total_sso_employee") + employer));
-    await add("PIT_PAYABLE", glCore_1.CREDIT, value("total_tax"));
-    await add("PAYROLL_DEDUCTION", glCore_1.CREDIT, value("total_other_deduction"));
-    await add("EMPLOYEE_ADVANCE", glCore_1.CREDIT, value("total_advance_deduction"));
+    await add(debits, "SALARY_EXPENSE", glCore_1.DEBIT, value("total_gross"));
+    await add(debits, "SSO_EXPENSE", glCore_1.DEBIT, employer);
+    await add(credits, "SSO_PAYABLE", glCore_1.CREDIT, (0, glCore_1.round2)(value("total_sso_employee") + employer));
+    await add(credits, "PIT_PAYABLE", glCore_1.CREDIT, value("total_tax"));
+    await add(credits, "PAYROLL_DEDUCTION", glCore_1.CREDIT, value("total_other_deduction"));
+    await add(credits, "EMPLOYEE_ADVANCE", glCore_1.CREDIT, value("total_advance_deduction"));
+    const cashLine = {
+        accountId: cash.accountId, side: glCore_1.CREDIT, amount: net, currencyId: cash.currencyId, rate: cash.rate, treasuryAccountId: Number(row.account_id),
+    };
+    const periodEnd = (0, exports.payrollPeriodEnd)(String(row.period));
+    const payable = date > periodEnd && net > 0 && !(await (0, glCore_1.periodLockReason)(periodEnd, t)) ? await roleOrNull("SALARY_PAYABLE", t) : null;
+    if (!payable) {
+        return (0, glCore_1.postSource)({
+            date, sourceType: "PAYROLL", sourceId: row._uuid, reference: row.number, description: row.description,
+            lines: [...debits, cashLine, ...credits], actorId,
+        }, t);
+    }
+    await (0, glCore_1.postSource)({
+        date: periodEnd, sourceType: "PAYROLL_ACCRUAL", sourceId: row._uuid, reference: row.number,
+        description: `ເງິນເດືອນຄ້າງຈ່າຍ ${(0, moment_1.default)(periodEnd).format("MM/YYYY")}`,
+        lines: [...debits, { accountId: payable, side: glCore_1.CREDIT, amount: net }, ...credits], actorId,
+    }, t);
     return (0, glCore_1.postSource)({
-        date, sourceType: "PAYROLL", sourceId: row._uuid, reference: row.number, description: row.description, lines, actorId,
+        date, sourceType: "PAYROLL", sourceId: row._uuid, reference: row.number, description: row.description,
+        lines: [{ accountId: payable, side: glCore_1.DEBIT, amount: net }, cashLine], actorId,
     }, t);
 };
 exports.postPayroll = postPayroll;
@@ -308,7 +349,8 @@ const rebuildFromDocuments = async (actorId) => {
     const advances = await salaryAdvance_1.default.findAll({ where: { status: [3, 4] }, order: [["_uuid", "ASC"]] });
     for (const row of advances)
         await run("ADVANCE", row._uuid, row.number ?? `ADVANCE #${row._uuid}`, (t) => (0, exports.postAdvance)(row, t, actorId));
-    const repayments = await salaryAdvanceRepayment_1.default.findAll({ where: { kind: 2 }, order: [["_uuid", "ASC"]] });
+    // ສະເພາະທີ່ບັນຊີຢືນຢັນແລ້ວ — ລໍຖ້າຢືນຢັນ = ເງິນຍັງບໍ່ເຂົ້າ
+    const repayments = await salaryAdvanceRepayment_1.default.findAll({ where: { kind: 2, status: salaryAdvanceRepayment_1.REPAY_CONFIRMED }, order: [["_uuid", "ASC"]] });
     for (const row of repayments)
         await run("ADVANCE_REPAY", row._uuid, `ADVANCE_REPAY #${row._uuid}`, (t) => (0, exports.postAdvanceRepayment)(row, null, t, actorId));
     // ສຸດທ້າຍ: ຍອດເລີ່ມຕົ້ນຂອງແຕ່ລະບັນຊີເງິນຄັງ ໃຫ້ຍອດໃນສະໝຸດບັນຊີກົງກັບຍອດປັດຈຸບັນ (ຄິດໃໝ່ທຸກເທື່ອ)
