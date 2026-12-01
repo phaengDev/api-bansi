@@ -56,6 +56,8 @@ export type PayrollSettings = {
   advance_max_installments: number;
   /** ໝວດລາຍຈ່າຍທີ່ເງິນເດືອນນັບເຂົ້າງົບປະມານ (null = ບໍ່ນັບ) */
   budget_category_id: number | null;
+  /** ວັນຕັດຮອບເງິນເດືອນ 1–30, 0 = ທ້າຍເດືອນ (hr/payCycle) */
+  cutoff_day: number;
   updatedAt: Date | null;
 };
 
@@ -79,6 +81,7 @@ export const DEFAULT_SETTINGS: PayrollSettings = {
   advance_max_percent: 50,
   advance_max_installments: 3,
   budget_category_id: null,
+  cutoff_day: 0,
   updatedAt: null,
 };
 
@@ -179,6 +182,7 @@ export const presentSettings = (row: PayrollSetting | null): PayrollSettings => 
     advance_max_percent: Number(row.advance_max_percent) || 0,
     advance_max_installments: Number(row.advance_max_installments) || 1,
     budget_category_id: Number(row.budget_category_id) || null,
+    cutoff_day: Number(row.cutoff_day) || 0,
     updatedAt: row.updatedAt ?? null,
   };
 };

@@ -7,12 +7,12 @@ import Attendance from "../../models/attendance";
 import Employee from "../../models/employee";
 import Department from "../../models/department";
 import Position from "../../models/position";
-import Payroll, { PAYROLL_LOCKED } from "../../models/payroll";
 import { actorOf, decodeId, sendError, toDateOnly } from "../bansi/bansiHelpers";
 import { profileUrl } from "./hrHelpers";
 import { selfEmployee } from "./attendanceController";
 import { notify } from "./notificationController";
-import { syncDraftPayroll } from "./payrollController";
+import { syncDraftPayrollForDates } from "./payrollController";
+import { lockedPeriodOn } from "./payCycle";
 import {
   BY_HR, HHMM, PRESENT, atWorkDay, clockOf, employedOn, lateEarlyOf, nowLao, outIsNextDay, todayLao,
 } from "./workCalendar";
@@ -56,8 +56,9 @@ const text = (value: unknown) => String(value ?? "").trim().slice(0, 255) || nul
 const yearOf = (value: unknown) => (/^\d{4}$/.test(String(value ?? "")) ? String(value) : nowLao().format("YYYY"));
 const inYear = (year: string) => ({ work_date: { [Op.between]: [`${year}-01-01`, `${year}-12-31`] } });
 
-const paidPeriod = async (date: string) => (await Payroll.count({ where: { period: date.slice(0, 7), status: PAYROLL_LOCKED } })) > 0;
-const lockedMessage = (date: string) => `ເດືອນ ${moment(date).format("MM/YYYY")} ຈ່າຍເງິນເດືອນ ຫຼື ສົ່ງເງິນເດືອນໃຫ້ບັນຊີແລ້ວ — ແກ້ການເຂົ້າວຽກບໍ່ໄດ້`;
+/** ວັນທີຢູ່ໃນຮອບເງິນເດືອນທີ່ສົ່ງ/ຈ່າຍແລ້ວ (ວັນຕັດຮອບ — payCycle) */
+const paidPeriod = async (date: string) => !!(await lockedPeriodOn(date));
+const lockedMessage = (date: string) => `ວັນທີ ${moment(date).format("DD/MM/YYYY")} ຢູ່ໃນຮອບເງິນເດືອນທີ່ຈ່າຍ ຫຼື ສົ່ງໃຫ້ບັນຊີແລ້ວ — ແກ້ການເຂົ້າວຽກບໍ່ໄດ້`;
 
 /** "08:05 – 17:30" / "ເຂົ້າ 08:05" / "ອອກ 17:30" */
 const timesText = (checkIn: string | null, checkOut: string | null) =>
@@ -259,7 +260,7 @@ export const approveCorrection = async (req: Request<{ id: string }>, res: Respo
     await row.update({ status: APPROVED, review_note: note, reviewedbyid: actor, reviewedAt: new Date(), updatedAt: new Date() }, { transaction: t });
     await t.commit();
     done = true;
-    await syncDraftPayroll(date.slice(0, 7), [Number(row.employee_id)]);
+    await syncDraftPayrollForDates([date], [Number(row.employee_id)]);
     await notify([{
       employee_id: Number(row.employee_id),
       type: "attendance",

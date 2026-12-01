@@ -4,13 +4,13 @@ import { Op, Transaction } from "sequelize";
 import Overtime from "../../models/overtime";
 import Employee from "../../models/employee";
 import Department from "../../models/department";
-import Payroll, { PAYROLL_LOCKED } from "../../models/payroll";
 import { actorOf, decodeId, sendError, toDateOnly } from "../bansi/bansiHelpers";
 import { profileUrl } from "./hrHelpers";
 import {
   OT_KINDS, OT_PAY_RATE, OT_PAY_TYPES, loadPayrollSettings, otFixedOf, otRateOf, otTotals,
 } from "./payrollRules";
-import { syncDraftPayroll } from "./payrollController";
+import { syncDraftPayrollForDates } from "./payrollController";
+import { currentPayrollPeriod, cycleOf, lockedDateChecker, lockedPeriodOn } from "./payCycle";
 import { notify } from "./notificationController";
 import { selfEmployee } from "./attendanceController";
 import {
@@ -58,11 +58,11 @@ const spanOf = (start: string, end: string) => {
   return { from, to };
 };
 
-const payrollPaidFor = async (date: string, t?: Transaction) =>
-  !!(await Payroll.count({ where: { period: date.slice(0, 7), status: PAYROLL_LOCKED }, transaction: t }));
+/** ວັນທີຢູ່ໃນຮອບເງິນເດືອນທີ່ສົ່ງ/ຈ່າຍແລ້ວ (ວັນຕັດຮອບ — payCycle) */
+const payrollPaidFor = async (date: string, t?: Transaction) => !!(await lockedPeriodOn(date, t));
 
 const paidMessage = (date: string) =>
-  `ເດືອນ ${moment(date).format("MM/YYYY")} ຈ່າຍເງິນເດືອນ ຫຼື ສົ່ງເງິນເດືອນໃຫ້ບັນຊີແລ້ວ — ບັນທຶກ ຫຼື ແກ້ OT ຂອງເດືອນນີ້ບໍ່ໄດ້ (ດຶງໃບເງິນເດືອນຄືນ ຫຼື ຍົກເລີກການຈ່າຍກ່ອນ)`;
+  `ວັນທີ ${moment(date).format("DD/MM/YYYY")} ຢູ່ໃນຮອບເງິນເດືອນທີ່ຈ່າຍ ຫຼື ສົ່ງໃຫ້ບັນຊີແລ້ວ — ບັນທຶກ ຫຼື ແກ້ OT ຂອງມື້ນີ້ບໍ່ໄດ້ (ດຶງໃບເງິນເດືອນຄືນ ຫຼື ຍົກເລີກການຈ່າຍກ່ອນ)`;
 
 type OvertimeInput = {
   work_date: string; start_time: string | null; end_time: string | null; hours: number; kind: number; pay_type: number; amount: number;
@@ -118,9 +118,10 @@ const clashOf = async (employeeId: number, input: OvertimeInput, exceptId: numbe
 export const getOvertimes = async (req: Request, res: Response) => {
   try {
     const raw = String(req.body?.period ?? "");
-    const period = PERIOD.test(raw) ? raw : currentPeriod();
+    // ເດືອນ = ຮອບເງິນເດືອນ (ວັນຕັດຮອບ — payCycle): OT ທີ່ເຫັນ = OT ທີ່ຈ່າຍໃນເງິນເດືອນເດືອນນັ້ນ
+    const period = PERIOD.test(raw) ? raw : await currentPayrollPeriod();
     const employeeId = Number(req.body?.employee_id) || null;
-    const { start, end, dates } = monthOf(period);
+    const { start, end, dates } = await cycleOf(period);
     const [rows, settings, sched, paid] = await Promise.all([
       Overtime.findAll({
         where: { work_date: { [Op.between]: [start, end] }, ...(employeeId ? { employee_id: employeeId } : {}) },
@@ -175,6 +176,8 @@ export const getOvertimes = async (req: Request, res: Response) => {
     };
     res.status(200).json({
       period,
+      start,
+      end,
       paid,
       data: rows.map((row) => ({ ...present(row), pay: payOf(row) })),
       summary,
@@ -209,7 +212,7 @@ export const getMyOvertime = async (req: Request, res: Response) => {
       }),
       loadPayrollSettings(),
       loadSchedule(start, end, [me._uuid]),
-      payrollPaidFor(start),
+      lockedDateChecker().then((lockedOn) => dates.every((d) => !!lockedOn(d))),
     ]);
     const workdays = workdaysFor(sched, me, dates).length;
     // ຄ່າແຮງຕໍ່ຊົ່ວໂມງ = ເງິນເດືອນ ÷ ມື້ເຮັດວຽກ ÷ ຊົ່ວໂມງຕໍ່ມື້ (ຄືກັບ POST /overtime/fetch)
@@ -273,7 +276,7 @@ export const createOvertime = async (req: Request, res: Response) => {
 
     const actor = Number(actorOf(req)) || null;
     const data = await Overtime.bulkCreate(ids.map((employee_id) => ({ ...input, employee_id, createdbyid: actor, updatedbyid: actor })));
-    await syncDraftPayroll(input.work_date.slice(0, 7), ids);
+    await syncDraftPayrollForDates([input.work_date], ids);
     await notify(ids.map((employee_id) => ({
       employee_id,
       type: "overtime",
@@ -307,9 +310,9 @@ export const updateOvertime = async (req: Request<{ id: string }>, res: Response
     const clash = await clashOf(Number(row.employee_id), input, row._uuid);
     if (clash) return fail(`ມີ OT ${clash.start_time}–${clash.end_time} ໃນມື້ນີ້ແລ້ວ (ເວລາຊ້ອນກັນ)`);
 
-    const before = String(row.work_date).slice(0, 7);
+    const before = String(row.work_date);
     await row.update({ ...input, updatedbyid: Number(actorOf(req)) || null, updatedAt: new Date() });
-    for (const period of new Set([before, input.work_date.slice(0, 7)])) await syncDraftPayroll(period, [Number(row.employee_id)]);
+    await syncDraftPayrollForDates([before, input.work_date], [Number(row.employee_id)]);
     res.status(200).json({ message: "Successfully updated overtime", data: row });
   } catch (error) {
     sendError(res, error, "Error updating overtime");
@@ -329,7 +332,7 @@ export const deleteOvertime = async (req: Request<{ id: string }>, res: Response
       return;
     }
     await row.destroy();
-    await syncDraftPayroll(String(row.work_date).slice(0, 7), [Number(row.employee_id)]);
+    await syncDraftPayrollForDates([String(row.work_date)], [Number(row.employee_id)]);
     res.status(200).json({ message: "Successfully deleted overtime" });
   } catch (error) {
     sendError(res, error, "Error deleting overtime");

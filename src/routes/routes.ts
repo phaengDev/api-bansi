@@ -126,7 +126,7 @@ import {
 } from "../controllers/hr/attendanceController";
 import {
   getPayrollSetting, savePayrollSetting, getPayrolls, getPayroll, getMyPayslips, getMyPayrollPreview, createPayroll, recalcPayroll,
-  previewPayrollLine, updatePayrollLine, deletePayrollLine, deletePayroll, payPayroll, unpayPayroll, getPayrollExpenseDefault, getPayrollTaxReport,
+  previewPayrollLine, updatePayrollLine, deletePayrollLine, deletePayroll, payPayroll, unpayPayroll, getPayrollExpenseDefault, getPayrollTaxReport, getPayrollCycle,
   submitPayroll, recallPayroll, returnPayroll, getPayrollForAccounting } from "../controllers/hr/payrollController";
 import { getAccountingPending } from "../controllers/hr/accountingDesk";
 import { requireAccounting, requireSalaryOrAccounting } from "../middleware/accountingAccess";
@@ -774,6 +774,8 @@ router.put("/task/:id", requirePermission("updates"), updateTask);
 // ຄຳຮ້ອງທີ່ລໍຖ້າ HR (ໜ້າ desktop)
 router.get("/hr/pending", requirePermission("updates"), getHrPending);
 
+// ເດືອນເງິນເດືອນປັດຈຸບັນ + ຮອບ (ວັນຕັດຮອບ) — ທຸກຄົນທີ່ເຂົ້າລະບົບ (ບໍ່ມີຕົວເລກເງິນ); ກ່ອນ /payroll/:id
+router.get("/payroll/cycle", getPayrollCycle);
 router.get("/payroll/setting", requireSalaryAccess, getPayrollSetting);
 router.get("/payroll/expense-default", requireSalaryOrAccounting, getPayrollExpenseDefault);
 router.put("/payroll/setting", requireSalaryAccess, requirePermission("updates"), savePayrollSetting);

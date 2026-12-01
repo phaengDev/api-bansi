@@ -7,10 +7,10 @@ import Employee from "../../models/employee";
 import Department from "../../models/department";
 import Position from "../../models/position";
 import Holiday from "../../models/holiday";
-import Payroll, { PAYROLL_LOCKED } from "../../models/payroll";
 import Users from "../../models/userModel";
 import { actorOf, decodeId, sendError, toDateOnly } from "../bansi/bansiHelpers";
-import { syncDraftPayroll, syncDraftPayrollForDates } from "./payrollController";
+import { syncDraftPayrollForDates } from "./payrollController";
+import { currentPayrollPeriod, cycleOf, lockedDateChecker, lockedPeriodOn } from "./payCycle";
 import { profileUrl } from "./hrHelpers";
 import { EMPLOYEE_TOKEN } from "../../middleware/auth";
 import { QR_PREFIX } from "./companyController";
@@ -142,12 +142,11 @@ const lookupsOf = async (sched: Schedule) => {
   };
 };
 
-/** ເດືອນທີ່ຈ່າຍເງິນເດືອນແລ້ວ — ການເຂົ້າວຽກຂອງເດືອນນັ້ນລັອກ */
-const paidPeriod = async (date: string) =>
-  (await Payroll.count({ where: { period: date.slice(0, 7), status: PAYROLL_LOCKED } })) > 0;
+/** ວັນທີຢູ່ໃນຮອບເງິນເດືອນທີ່ສົ່ງ/ຈ່າຍແລ້ວ (ຕາມວັນຕັດຮອບ — payCycle) — ການເຂົ້າວຽກຂອງມື້ນັ້ນລັອກ */
+const paidPeriod = async (date: string) => !!(await lockedPeriodOn(date));
 
 const lockedMessage = (date: string) =>
-  `ເດືອນ ${moment(date).format("MM/YYYY")} ຈ່າຍເງິນເດືອນ ຫຼື ສົ່ງເງິນເດືອນໃຫ້ບັນຊີແລ້ວ — ແກ້ການເຂົ້າວຽກບໍ່ໄດ້ (ດຶງໃບເງິນເດືອນຄືນ ຫຼື ຍົກເລີກການຈ່າຍກ່ອນ)`;
+  `ວັນທີ ${moment(date).format("DD/MM/YYYY")} ຢູ່ໃນຮອບເງິນເດືອນທີ່ຈ່າຍ ຫຼື ສົ່ງໃຫ້ບັນຊີແລ້ວ — ແກ້ການເຂົ້າວຽກບໍ່ໄດ້ (ດຶງໃບເງິນເດືອນຄືນ ຫຼື ຍົກເລີກການຈ່າຍກ່ອນ)`;
 
 /**
  * ພະນັກງານເຈົ້າຂອງ token (route ຂໍ້ມູນຂອງຕົນເອງ /…/me ແລະ /attendance/scan): token ຂອງ app ພະນັກງານ (sub = ພະນັກງານ)
@@ -311,7 +310,7 @@ export const scanAttendance = async (req: Request, res: Response) => {
       }
       await t.commit();
       // ບໍ່ລໍຖ້າ — ການສະແກນຕ້ອງໄວ; ບໍ່ມີໃບຮ່າງຂອງເດືອນ = ບໍ່ເຮັດຫຍັງ
-      void syncDraftPayroll(date.slice(0, 7), [employee._uuid]);
+      void syncDraftPayrollForDates([date], [employee._uuid]);
 
       const record = presentAttendance(saved);
       res.status(200).json({
@@ -477,15 +476,18 @@ export const getDailyAttendance = async (req: Request, res: Response) => {
 export const getMonthlyAttendance = async (req: Request, res: Response) => {
   try {
     const month = String(req.body?.month ?? "");
-    const period = PERIOD.test(month) ? month : currentPeriod();
-    const { start, end, dates } = monthOf(period);
+    // ເດືອນ = ຮອບເງິນເດືອນ (ວັນຕັດຮອບ — payCycle): ສິ່ງທີ່ HR ເຫັນ = ສິ່ງທີ່ຖືກຫັກ/ຈ່າຍ
+    const period = PERIOD.test(month) ? month : await currentPayrollPeriod();
+    const { start, end, dates } = await cycleOf(period);
     const today = todayLao();
-    const [settings, employees, locked, sched] = await Promise.all([
+    const [settings, employees, lockedOn, sched] = await Promise.all([
       loadPayrollSettings(),
       Employee.findAll({ include: employeeInclude, order: [["emp_code", "ASC"]] }),
-      paidPeriod(start),
+      lockedDateChecker(),
       loadSchedule(start, end),
     ]);
+    const lockedDates = dates.filter((d) => !!lockedOn(d));
+    const locked = lockedDates.length === dates.length;
     const branch = branchFilterOf(req.body?.branch_id, sched);
     const staff = employees.filter((e) => dates.some((d) => employedOn(e as any, d)) && inBranch(branch, e));
     const rows = await attendanceByEmployee(staff.map((e) => e._uuid), start, end);
@@ -501,7 +503,10 @@ export const getMonthlyAttendance = async (req: Request, res: Response) => {
 
     res.status(200).json({
       period,
+      start,
+      end,
       today,
+      locked_dates: lockedDates,
       work_start: sched.base.start,
       work_end: sched.base.end,
       break_start: sched.base.breakStart,
@@ -524,26 +529,29 @@ export const getEmployeeAttendance = async (req: Request, res: Response) => {
   try {
     const employeeId = Number(req.body?.employee_id);
     const month = String(req.body?.month ?? "");
-    const period = PERIOD.test(month) ? month : currentPeriod();
+    const period = PERIOD.test(month) ? month : await currentPayrollPeriod();
     const employee = Number.isInteger(employeeId) ? await Employee.findByPk(employeeId, { include: employeeInclude }) : null;
     if (!employee) {
       res.status(404).json({ message: "ບໍ່ພົບພະນັກງານ" });
       return;
     }
-    const { start, end, dates } = monthOf(period);
+    const { start, end, dates } = await cycleOf(period);
     const today = todayLao();
-    const [settings, rowsById, locked, sched] = await Promise.all([
+    const [settings, rowsById, lockedOn, sched] = await Promise.all([
       loadPayrollSettings(),
       attendanceByEmployee([employeeId], start, end),
-      paidPeriod(start),
+      lockedDateChecker(),
       loadSchedule(start, end, [employeeId]),
     ]);
+    const locked = dates.every((d) => !!lockedOn(d));
     const rows = rowsById.get(employeeId) ?? new Map();
     const { stats, states, plans } = monthStatsOf(employee as any, rows, dates, sched, today, settings.late_grace_minutes);
     const base = baseRulesOf(sched, employee as any);
 
     res.status(200).json({
       period,
+      start,
+      end,
       locked,
       employee: employeeRef(employee),
       work_start: base.start,
@@ -559,6 +567,7 @@ export const getEmployeeAttendance = async (req: Request, res: Response) => {
         plan: planRef(plans[i]),
         state: states[i],
         record: presentAttendance(rows.get(date)),
+        locked: !!lockedOn(date),
       })),
       summary: stats,
     });
@@ -622,7 +631,7 @@ export const saveAttendance = async (req: Request, res: Response) => {
     const saved = row
       ? await row.update({ ...values, updatedAt: new Date() })
       : await Attendance.create({ employee_id: employeeId, work_date: date, ...values });
-    await syncDraftPayroll(date.slice(0, 7), [employeeId]);
+    await syncDraftPayrollForDates([date], [employeeId]);
     res.status(200).json({ message: "Successfully saved attendance", data: presentAttendance(saved) });
   } catch (error) {
     sendError(res, error, "Error saving attendance");
@@ -642,7 +651,7 @@ export const deleteAttendance = async (req: Request<{ id: string }>, res: Respon
       return;
     }
     await row.destroy();
-    await syncDraftPayroll(String(row.work_date).slice(0, 7), [Number(row.employee_id)]);
+    await syncDraftPayrollForDates([String(row.work_date)], [Number(row.employee_id)]);
     res.status(200).json({ message: "Successfully deleted attendance" });
   } catch (error) {
     sendError(res, error, "Error deleting attendance");
@@ -765,12 +774,12 @@ export const createHoliday = async (req: Request, res: Response) => {
       }
       items.push({ holiday_date: date, name, kind });
     }
-    // ວັນພັກປ່ຽນມື້ເຮັດວຽກຂອງເດືອນ — ເດືອນທີ່ຈ່າຍເງິນເດືອນແລ້ວ ປ່ຽນບໍ່ໄດ້ (ຄືກັບການແກ້ການເຂົ້າວຽກ)
-    for (const date of new Set(items.map((x) => x.holiday_date.slice(0, 7)))) {
-      if (await paidPeriod(`${date}-01`)) {
-        res.status(400).json({ message: lockedMessage(`${date}-01`) });
-        return;
-      }
+    // ວັນພັກປ່ຽນມື້ເຮັດວຽກ — ມື້ທີ່ຢູ່ໃນຮອບເງິນເດືອນທີ່ຈ່າຍແລ້ວ ປ່ຽນບໍ່ໄດ້ (ຄືກັບການແກ້ການເຂົ້າວຽກ)
+    const lockedOn = await lockedDateChecker();
+    const lockedDate = items.map((x) => x.holiday_date).find((d) => lockedOn(d));
+    if (lockedDate) {
+      res.status(400).json({ message: lockedMessage(lockedDate) });
+      return;
     }
     const taken = await Holiday.findOne({ where: { holiday_date: items.map((x) => x.holiday_date) } });
     if (taken) {

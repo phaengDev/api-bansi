@@ -11,7 +11,6 @@ import Department from "../../models/department";
 import Position from "../../models/position";
 import Branch from "../../models/branch";
 import HrOption from "../../models/hrOption";
-import Payroll, { PAYROLL_LOCKED } from "../../models/payroll";
 import Users from "../../models/userModel";
 import { actorOf, decodeId, sendError, toDateOnly } from "../bansi/bansiHelpers";
 import { canSeeSalary } from "../../middleware/salaryAccess";
@@ -19,6 +18,7 @@ import { DOCUMENT_DIR, originalNameOf, profileUrl, removeQuietly } from "./hrHel
 import { notify } from "./notificationController";
 import { fullName, notifyApprovers } from "./approvers";
 import { syncDraftPayrolls } from "./payrollController";
+import { lastLockedCycle } from "./payCycle";
 import { MOVEMENT_COLUMNS, MOVEMENT_FIELDS, fieldsOf, type MovementField } from "./movementTimeline";
 import { todayLao } from "./workCalendar";
 import { forEachCompany } from "../../utils/tenantSchema";
@@ -185,17 +185,16 @@ export const getMovementCurrent = async (req: Request<{ id: string }>, res: Resp
     res.status(200).json({
       data: { ...e, basic_salary: show ? Number(e.basic_salary) || 0 : null },
       open: open && { ...(open.get({ plain: true }) as any), kind_name: KIND_NAMES[Number(open.kind)] ?? "" },
-      paid_period: paid,
+      paid_period: paid?.period ?? null,
+      paid_until: paid?.end ?? null,
     });
   } catch (error) {
     sendError(res, error, "Error getting current employee terms");
   }
 };
 
-const lastPaidPeriod = async () => {
-  const row: any = await Payroll.findOne({ where: { status: PAYROLL_LOCKED }, order: [["period", "DESC"]], attributes: ["period"], raw: true });
-  return row ? String(row.period) : null;
-};
+/** ເງິນເດືອນທີ່ສົ່ງ/ຈ່າຍແລ້ວຫຼ້າສຸດ (period + ວັນສິ້ນຮອບ — payCycle) — ວັນທີມີຜົນຂອງເງິນເດືອນ / ຕຳແໜ່ງ ຕ້ອງຫຼັງວັນສິ້ນຮອບ */
+const lastPaidPeriod = () => lastLockedCycle();
 
 type Parsed = { values: Record<string, unknown>; employee: Employee } | { error: string; code?: number };
 
@@ -262,7 +261,7 @@ const parseInput = async (req: Request, existing: EmployeeMovement | null): Prom
   if (kind === 6 && !fields.includes("contract_end")) return { error: "ຕໍ່ສັນຍາ: ກະລຸນາເລືອກວັນທີສິ້ນສຸດສັນຍາໃໝ່" };
   if (fields.some((f) => MONEY_FIELDS.includes(f))) {
     const paid = await lastPaidPeriod();
-    if (paid && effective.slice(0, 7) <= paid) return { error: `ເດືອນ ${moment(`${paid}-01`).format("MM/YYYY")} ຈ່າຍເງິນເດືອນແລ້ວ — ວັນທີມີຜົນຂອງເງິນເດືອນ / ຕຳແໜ່ງ ຕ້ອງຢູ່ຫຼັງເດືອນນັ້ນ` };
+    if (paid && effective <= paid.end) return { error: `ເງິນເດືອນເດືອນ ${moment(`${paid.period}-01`).format("MM/YYYY")} (ຮອດ ${moment(paid.end).format("DD/MM/YYYY")}) ຈ່າຍແລ້ວ — ວັນທີມີຜົນຂອງເງິນເດືອນ / ຕຳແໜ່ງ ຕ້ອງຫຼັງວັນນັ້ນ` };
   }
   // ຊ່ອງທີ່ບໍ່ໄດ້ປ່ຽນ: ລ້າງຄ່າເກົ່າ (ແກ້ໄຂການສະເໜີ)
   for (const field of MOVEMENT_FIELDS) {
@@ -402,8 +401,8 @@ const decide = async (req: Request<{ id: string }>, res: Response, approve: bool
     }
     if (approve && fieldsOf(row).some((f) => MONEY_FIELDS.includes(f))) {
       const paid = await lastPaidPeriod();
-      if (paid && String(row.effective_date).slice(0, 7) <= paid) {
-        res.status(400).json({ message: `ເດືອນ ${moment(`${paid}-01`).format("MM/YYYY")} ຈ່າຍເງິນເດືອນແລ້ວ — ແກ້ວັນທີມີຜົນກ່ອນອະນຸມັດ` });
+      if (paid && String(row.effective_date) <= paid.end) {
+        res.status(400).json({ message: `ເງິນເດືອນເດືອນ ${moment(`${paid.period}-01`).format("MM/YYYY")} (ຮອດ ${moment(paid.end).format("DD/MM/YYYY")}) ຈ່າຍແລ້ວ — ແກ້ວັນທີມີຜົນກ່ອນອະນຸມັດ` });
         return;
       }
     }

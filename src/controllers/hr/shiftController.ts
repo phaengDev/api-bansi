@@ -7,7 +7,7 @@ import Employee from "../../models/employee";
 import Attendance from "../../models/attendance";
 import Department from "../../models/department";
 import Position from "../../models/position";
-import Payroll, { PAYROLL_LOCKED } from "../../models/payroll";
+import { lockedDateChecker } from "./payCycle";
 import { actorOf, decodeId, sendError, toDateOnly } from "../bansi/bansiHelpers";
 import { profileUrl } from "./hrHelpers";
 import { syncDraftPayrollForDates, syncDraftPayrolls } from "./payrollController";
@@ -178,12 +178,10 @@ const datesBetween = (start: string, end: string) => {
   return dates;
 };
 
-/** ເດືອນທີ່ຈ່າຍເງິນເດືອນແລ້ວໃນລາຍການວັນທີ — ຕາຕະລາງຂອງເດືອນນັ້ນແກ້ບໍ່ໄດ້ */
+/** ວັນທີທີ່ຢູ່ໃນຮອບເງິນເດືອນທີ່ສົ່ງ/ຈ່າຍແລ້ວ (ວັນຕັດຮອບ — payCycle) — ຕາຕະລາງກະຂອງມື້ນັ້ນແກ້ບໍ່ໄດ້ */
 const paidPeriods = async (dates: string[]) => {
-  const periods = [...new Set(dates.map((d) => d.slice(0, 7)))];
-  if (!periods.length) return new Set<string>();
-  const rows = await Payroll.findAll({ where: { period: { [Op.in]: periods }, status: PAYROLL_LOCKED }, attributes: ["period"], raw: true });
-  return new Set(rows.map((r: any) => String(r.period)));
+  const lockedOn = await lockedDateChecker();
+  return new Set(dates.filter((d) => !!lockedOn(d)));
 };
 
 /**
@@ -230,7 +228,7 @@ export const getRoster = async (req: Request, res: Response) => {
       end,
       use_shifts: sched.useShifts,
       shifts: shifts.map(shiftRefOf).map((s, i) => ({ ...s, status: shifts[i].status })),
-      days: dates.map((date) => ({ date, holiday: sched.holidays.get(date) ?? null, locked: paid.has(date.slice(0, 7)) })),
+      days: dates.map((date) => ({ date, holiday: sched.holidays.get(date) ?? null, locked: paid.has(date) })),
       data: staff.map((e) => {
         const plans = dates.map((d) => planOf(sched, e as any, d));
         return {
@@ -289,8 +287,8 @@ export const saveRoster = async (req: Request, res: Response) => {
     const list = [...items.values()];
     const dates = [...new Set(list.map((x) => x.work_date))];
     const paid = await paidPeriods(dates);
-    const locked = dates.find((d) => paid.has(d.slice(0, 7)));
-    if (locked) return fail(`ເດືອນ ${moment(locked).format("MM/YYYY")} ຈ່າຍເງິນເດືອນແລ້ວ — ແກ້ຕາຕະລາງກະບໍ່ໄດ້`);
+    const locked = dates.find((d) => paid.has(d));
+    if (locked) return fail(`ວັນທີ ${moment(locked).format("DD/MM/YYYY")} ຢູ່ໃນຮອບເງິນເດືອນທີ່ຈ່າຍແລ້ວ — ແກ້ຕາຕະລາງກະບໍ່ໄດ້`);
     const employeeIds = [...new Set(list.map((x) => x.employee_id))];
     const found = await Employee.count({ where: { _uuid: { [Op.in]: employeeIds } } });
     if (found !== employeeIds.length) return fail("ບໍ່ພົບພະນັກງານບາງຄົນ");

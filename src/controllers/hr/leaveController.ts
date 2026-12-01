@@ -14,7 +14,7 @@ import Attendance from "../../models/attendance";
 import Employee from "../../models/employee";
 import Department from "../../models/department";
 import Position from "../../models/position";
-import Payroll, { PAYROLL_LOCKED } from "../../models/payroll";
+import { lockedDateChecker } from "./payCycle";
 import Users from "../../models/userModel";
 import { adminJwtConfig } from "../../config/jwtConfig";
 import { actorOf, decodeId, sendError, toDateOnly } from "../bansi/bansiHelpers";
@@ -145,23 +145,15 @@ const workdaysIn = async (employee: any, start: string, end: string, t?: Transac
   return workdaysFor(sched, emp, datesBetween(start, end));
 };
 
-/** ເດືອນທຳອິດໃນຊ່ວງທີ່ຈ່າຍເງິນເດືອນແລ້ວ — ບໍ່ມີ = null */
+/** ເງິນເດືອນເດືອນທຳອິດທີ່ສົ່ງ/ຈ່າຍແລ້ວ ທີ່ຮອບຂອງມັນ (ວັນຕັດຮອບ — payCycle) ທັບຊ່ວງນີ້ — ບໍ່ມີ = null */
 const lockedPeriod = async (start: string, end: string, t?: Transaction) => {
-  const months: string[] = [];
-  for (const m = moment(start, "YYYY-MM-DD").startOf("month"); m.format("YYYY-MM") <= end.slice(0, 7); m.add(1, "month")) {
-    months.push(m.format("YYYY-MM"));
-  }
-  const row = await Payroll.findOne({
-    where: { period: { [Op.in]: months }, status: PAYROLL_LOCKED },
-    attributes: ["period"],
-    order: [["period", "ASC"]],
-    transaction: t,
-  });
-  return row ? String(row.period) : null;
+  const lockedOn = await lockedDateChecker(t);
+  const periods = datesBetween(start, end).map(lockedOn).filter((p): p is string => !!p);
+  return periods.length ? periods.sort()[0] : null;
 };
 
 const lockedMessage = (period: string) =>
-  `ເດືອນ ${moment(`${period}-01`).format("MM/YYYY")} ຈ່າຍເງິນເດືອນ ຫຼື ສົ່ງເງິນເດືອນໃຫ້ບັນຊີແລ້ວ — ຂໍ ຫຼື ອະນຸມັດລາພັກໃນເດືອນນີ້ບໍ່ໄດ້`;
+  `ເງິນເດືອນເດືອນ ${moment(`${period}-01`).format("MM/YYYY")} ຈ່າຍ ຫຼື ສົ່ງໃຫ້ບັນຊີແລ້ວ — ຂໍ ຫຼື ອະນຸມັດລາພັກໃນຮອບນັ້ນບໍ່ໄດ້`;
 
 /** ວັນທີເລີ່ມ / ສິ້ນສຸດ (ບໍ່ສົ່ງວັນສິ້ນສຸດ = ມື້ດຽວ) */
 const parseRange = (body: any): { start: string; end: string } | { error: string } => {

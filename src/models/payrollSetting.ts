@@ -11,6 +11,7 @@ import { companyScoped } from "../utils/tenant";
  * (ຄິດຄ່າແຮງຕໍ່ຊົ່ວໂມງ) ແລະ % ຂອງຄ່າແຮງຕໍ່ຊົ່ວໂມງ ຕາມປະເພດ OT (tbl_overtime.kind). ຍັງບໍ່ມີແຖວ = ໃຊ້ຄ່າເລີ່ມຕົ້ນ (hr/payrollRules.ts)
  * ເບີກລ່ວງໜ້າ: advance_enabled (ພະນັກງານຂໍຜ່ານ app ໄດ້ບໍ່), advance_max_percent (% ຂອງເງິນເດືອນພື້ນຖານ, 0 = ບໍ່ຈຳກັດ), advance_max_installments.
  * budget_category_id = ໝວດລາຍຈ່າຍທີ່ເງິນເດືອນນັບເຂົ້າງົບປະມານ (null = ບໍ່ນັບ)
+ * cutoff_day = ວັນຕັດຮອບເງິນເດືອນ 1–30 (0 = ທ້າຍເດືອນ) — ຮອບ = ມື້ຖັດຈາກວັນຕັດຂອງເດືອນກ່ອນ ຫາ ວັນຕັດຂອງເດືອນນີ້ (hr/payCycle)
  */
 class PayrollSetting extends Model {
   public _uuid!: number;
@@ -33,6 +34,7 @@ class PayrollSetting extends Model {
   public advance_max_percent!: string;
   public advance_max_installments!: number;
   public budget_category_id!: number | null;
+  public cutoff_day!: number;
   public updatedbyid!: number | null;
   public createdAt!: Date;
   public updatedAt!: Date;
@@ -135,6 +137,11 @@ PayrollSetting.init(
       defaultValue: 3
     },
     budget_category_id: DataTypes.INTEGER,
+    cutoff_day: {
+      type: DataTypes.TINYINT,
+      allowNull: false,
+      defaultValue: 0
+    },
     updatedbyid: DataTypes.INTEGER,
     createdAt: {
       type: DataTypes.DATE,

@@ -111,14 +111,16 @@ export const postTransfer = async (row: any, t: Transaction, actorId?: number | 
   }, t);
 };
 
-/** ວັນສຸດທ້າຍຂອງເດືອນເງິນເດືອນ (period "YYYY-MM") */
-export const payrollPeriodEnd = (period: string) => moment(`${period}-01`).endOf("month").format("YYYY-MM-DD");
+/** ວັນສິ້ນຮອບຂອງໃບເງິນເດືອນ (end_date — ວັນຕັດຮອບ: hr/payCycle; ໃບເກົ່າທີ່ບໍ່ມີ = ທ້າຍເດືອນ) */
+export const payrollCycleEnd = (row: { period: string; end_date?: string | null }) =>
+  row.end_date ? String(row.end_date) : moment(`${row.period}-01`).endOf("month").format("YYYY-MM-DD");
 
 /**
- * ວັນທີທີ່ລາຍຈ່າຍເງິນເດືອນ (ແລະ ໜີ້ ປກສ / ອາກອນ) ຂຶ້ນໃນສະໝຸດບັນຊີ: ຈ່າຍພາຍໃນເດືອນ = ວັນທີຈ່າຍ, ຈ່າຍຫຼັງສິ້ນເດືອນ = ວັນສິ້ນເດືອນ
- * (ລົງຄ້າງຈ່າຍ). SQL ຂອງເງື່ອນໄຂດຽວກັນ — ໃຊ້ນັບຍອດຂອງງວດ (ເຊັ່ນ ແຍກ ປກສ ໃນ taxPaymentController)
+ * ວັນທີທີ່ລາຍຈ່າຍເງິນເດືອນ (ແລະ ໜີ້ ປກສ / ອາກອນ) ຂຶ້ນໃນສະໝຸດບັນຊີ: ຈ່າຍໃນເດືອນດຽວກັບວັນສິ້ນຮອບ (ຫຼື ກ່ອນ) = ວັນທີຈ່າຍ,
+ * ຈ່າຍໃນເດືອນຫຼັງ = ວັນສິ້ນຮອບ (ລົງຄ້າງຈ່າຍ). SQL ຂອງເງື່ອນໄຂດຽວກັນ — ໃຊ້ນັບຍອດຂອງງວດ (ເຊັ່ນ ແຍກ ປກສ ໃນ taxPaymentController)
  */
-export const PAYROLL_BOOKED_SQL = "LEAST(pay_date, LAST_DAY(CONCAT(period, '-01')))";
+const CYCLE_END_SQL = "COALESCE(end_date, LAST_DAY(CONCAT(period, '-01')))";
+export const PAYROLL_BOOKED_SQL = `(CASE WHEN DATE_FORMAT(pay_date, '%Y-%m') > DATE_FORMAT(${CYCLE_END_SQL}, '%Y-%m') THEN ${CYCLE_END_SQL} ELSE pay_date END)`;
 
 /** ບົດບາດທີ່ອາດຍັງບໍ່ຜູກ — null ແທນ throw */
 const roleOrNull = async (role: string, t: Transaction) => {
@@ -131,11 +133,12 @@ const roleOrNull = async (role: string, t: Transaction) => {
 
 /**
  * ເງິນເດືອນທີ່ຈ່າຍແລ້ວ (ບັນຊີສະກຸນກີບເທົ່ານັ້ນ) — ແຖວທີ່ເປັນ 0 ບໍ່ລົງ ແລະ ບໍ່ຕ້ອງຜູກບົດບາດຂອງມັນ.
- * ຫຼັກຄ້າງຮັບຄ້າງຈ່າຍ (ລາຍຈ່າຍຂຶ້ນໃນເດືອນທີ່ເຮັດວຽກ):
- * - ຈ່າຍພາຍໃນເດືອນ = ໃບດຽວ "PAYROLL" ວັນທີຈ່າຍ: ໜີ້ ລາຍຈ່າຍເງິນເດືອນ + ປກສ ບໍລິສັດ / ມີ ເງິນ (ສຸດທິ), ປກສ, ອາກອນ, ຫັກອື່ນ, ເງິນເບີກ
- * - ຈ່າຍຫຼັງສິ້ນເດືອນ = 2 ໃບ: "PAYROLL_ACCRUAL" ວັນສິ້ນເດືອນ (ຄືກັນ ແຕ່ສຸດທິ ມີ ເງິນເດືອນຄ້າງຈ່າຍ) ແລະ
+ * ຫຼັກຄ້າງຮັບຄ້າງຈ່າຍ (ລາຍຈ່າຍຂຶ້ນໃນເດືອນທີ່ຮອບເງິນເດືອນສິ້ນສຸດ — ຜູ້ໃຊ້ເລືອກ: ມື້ຫຼັງວັນຕັດຮອບບໍ່ລົງຄ້າງຈ່າຍແຍກ):
+ * - ຈ່າຍໃນເດືອນດຽວກັບວັນສິ້ນຮອບ = ໃບດຽວ "PAYROLL" ວັນທີຈ່າຍ: ໜີ້ ລາຍຈ່າຍເງິນເດືອນ + ປກສ ບໍລິສັດ / ມີ ເງິນ (ສຸດທິ), ປກສ,
+ *   ອາກອນ, ຫັກອື່ນ, ເງິນເບີກ
+ * - ຈ່າຍໃນເດືອນຫຼັງ = 2 ໃບ: "PAYROLL_ACCRUAL" ວັນສິ້ນຮອບ (ຄືກັນ ແຕ່ສຸດທິ ມີ ເງິນເດືອນຄ້າງຈ່າຍ) ແລະ
  *   "PAYROLL" ວັນທີຈ່າຍ: ໜີ້ ເງິນເດືອນຄ້າງຈ່າຍ / ມີ ເງິນ
- * ສິ້ນເດືອນຢູ່ໃນງວດທີ່ປິດແລ້ວ, ຍັງບໍ່ຜູກ "ເງິນເດືອນຄ້າງຈ່າຍ" ຫຼື ສຸດທິເປັນ 0 → ໃບດຽວວັນທີຈ່າຍ (ບໍ່ກັ້ນການຈ່າຍເງິນເດືອນ)
+ * ວັນສິ້ນຮອບຢູ່ໃນງວດທີ່ປິດແລ້ວ, ຍັງບໍ່ຜູກ "ເງິນເດືອນຄ້າງຈ່າຍ" ຫຼື ສຸດທິເປັນ 0 → ໃບດຽວວັນທີຈ່າຍ (ບໍ່ກັ້ນການຈ່າຍເງິນເດືອນ)
  */
 export const postPayroll = async (row: any, t: Transaction, actorId?: number | null) => {
   if (!(await glReady(t))) return null;
@@ -159,8 +162,9 @@ export const postPayroll = async (row: any, t: Transaction, actorId?: number | n
     accountId: cash.accountId, side: CREDIT, amount: net, currencyId: cash.currencyId, rate: cash.rate, treasuryAccountId: Number(row.account_id),
   };
 
-  const periodEnd = payrollPeriodEnd(String(row.period));
-  const payable = date > periodEnd && net > 0 && !(await periodLockReason(periodEnd, t)) ? await roleOrNull("SALARY_PAYABLE", t) : null;
+  const periodEnd = payrollCycleEnd(row);
+  const laterMonth = date.slice(0, 7) > periodEnd.slice(0, 7);
+  const payable = laterMonth && net > 0 && !(await periodLockReason(periodEnd, t)) ? await roleOrNull("SALARY_PAYABLE", t) : null;
   if (!payable) {
     return postSource({
       date, sourceType: "PAYROLL", sourceId: row._uuid, reference: row.number, description: row.description,

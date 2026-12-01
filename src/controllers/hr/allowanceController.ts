@@ -4,9 +4,9 @@ import { Op } from "sequelize";
 import { ALLOWANCE_MONTHLY, ALLOWANCE_PER_DAY, AllowanceType, EmployeeAllowance, PositionAllowance } from "../../models/allowance";
 import Employee from "../../models/employee";
 import Position from "../../models/position";
-import Payroll, { PAYROLL_LOCKED } from "../../models/payroll";
 import { actorOf, decodeId, sendError, toDateOnly } from "../bansi/bansiHelpers";
 import { syncDraftPayrolls } from "./payrollController";
+import { lastLockedCycle } from "./payCycle";
 import { allowancesAt, loadAllowanceContext } from "./payTerms";
 import { todayLao } from "./workCalendar";
 import { profileUrl } from "./hrHelpers";
@@ -22,12 +22,10 @@ const text = (value: unknown, max: number) => String(value ?? "").trim().slice(0
 const money = (value: unknown) => Math.round(Number(value) || 0);
 const dayText = (date: string) => moment(date).format("DD/MM/YYYY");
 
-/** ເດືອນທີ່ຈ່າຍເງິນເດືອນແລ້ວ (ຫຼ້າສຸດ) — ວັນທີ່ມີຜົນຕ້ອງຢູ່ຫຼັງເດືອນນີ້ */
-const lastPaidPeriod = async () => {
-  const row = await Payroll.findOne({ where: { status: PAYROLL_LOCKED }, order: [["period", "DESC"]], attributes: ["period"], raw: true });
-  return row ? String((row as any).period) : null;
-};
-const paidMessage = (period: string) => `ເດືອນ ${moment(`${period}-01`).format("MM/YYYY")} ຈ່າຍເງິນເດືອນ ຫຼື ສົ່ງເງິນເດືອນໃຫ້ບັນຊີແລ້ວ — ວັນທີມີຜົນຕ້ອງຢູ່ຫຼັງເດືອນນັ້ນ`;
+/** ເງິນເດືອນທີ່ສົ່ງ/ຈ່າຍແລ້ວຫຼ້າສຸດ ພ້ອມຮອບ (ວັນຕັດຮອບ — payCycle) — ວັນທີມີຜົນຕ້ອງຢູ່ຫຼັງວັນສິ້ນຮອບ */
+const lastPaidPeriod = () => lastLockedCycle();
+const paidMessage = (paid: { period: string; end: string }) =>
+  `ເງິນເດືອນເດືອນ ${moment(`${paid.period}-01`).format("MM/YYYY")} (ຮອດ ${dayText(paid.end)}) ຈ່າຍ ຫຼື ສົ່ງໃຫ້ບັນຊີແລ້ວ — ວັນທີມີຜົນຕ້ອງຢູ່ຫຼັງວັນນັ້ນ`;
 
 // ================= ປະເພດ
 
@@ -247,7 +245,7 @@ export const saveEmployeeAllowance = async (req: Request<{ id: string }>, res: R
     const start = toDateOnly(body.start_date);
     if (!start) return fail("ກະລຸນາເລືອກວັນທີເລີ່ມມີຜົນ");
     const paid = await lastPaidPeriod();
-    if (paid && start.slice(0, 7) <= paid) return fail(paidMessage(paid));
+    if (paid && start <= paid.end) return fail(paidMessage(paid));
 
     const rows = await EmployeeAllowance.findAll({ where: { employee_id: employee._uuid, type_id: type._uuid }, order: [["start_date", "ASC"]] });
     if (rows.some((r) => String(r.start_date) > start)) return fail("ມີຈຳນວນທີ່ເລີ່ມຫຼັງວັນທີນີ້ແລ້ວ — ລຶບອັນນັ້ນກ່ອນ");
@@ -293,7 +291,7 @@ export const endEmployeeAllowance = async (req: Request<{ id: string }>, res: Re
       return;
     }
     const paid = await lastPaidPeriod();
-    if (paid && end.slice(0, 7) < paid) {
+    if (paid && end < paid.start) {
       res.status(400).json({ message: paidMessage(paid) });
       return;
     }
@@ -314,7 +312,7 @@ export const deleteEmployeeAllowance = async (req: Request<{ id: string }>, res:
       return;
     }
     const paid = await lastPaidPeriod();
-    if (paid && String(row.start_date).slice(0, 7) <= paid) {
+    if (paid && String(row.start_date) <= paid.end) {
       res.status(400).json({ message: "ເງິນອຸດໜູນນີ້ເຂົ້າເງິນເດືອນທີ່ຈ່າຍແລ້ວ — ລຶບບໍ່ໄດ້ (ໃຫ້ຕັ້ງວັນສິ້ນສຸດແທນ)" });
       return;
     }

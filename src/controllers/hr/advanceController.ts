@@ -20,8 +20,9 @@ import { selfEmployee } from "./attendanceController";
 import { profileUrl } from "./hrHelpers";
 import { notify } from "./notificationController";
 import { syncDraftPayrolls } from "./payrollController";
+import { currentPayrollPeriod } from "./payCycle";
 import { ADVANCE_ACTIVE, loadPayrollSettings } from "./payrollRules";
-import { PERIOD, WORKING, currentPeriod } from "./workCalendar";
+import { PERIOD, WORKING } from "./workCalendar";
 import { notifyAccounting, notifyUser } from "./accountingDesk";
 import { isAccounting } from "../../middleware/accountingAccess";
 
@@ -100,7 +101,8 @@ const reply = async (res: Response, id: number, message: string) => {
 
 /** ເດືອນທຳອິດ (ເລີ່ມຈາກ from, ບໍ່ກ່ອນເດືອນນີ້) ທີ່ຍັງບໍ່ໄດ້ຈ່າຍເງິນເດືອນ — ເດືອນທີ່ຈ່າຍແລ້ວຫັກຄືນບໍ່ໄດ້ອີກ */
 const openPeriodFrom = async (from?: string | null, t?: Transaction) => {
-  const current = currentPeriod();
+  // ເດືອນເງິນເດືອນຂອງມື້ນີ້ (ວັນຕັດຮອບ — payCycle): ຫຼັງວັນຕັດຮອບ = ເດືອນຖັດໄປ
+  const current = await currentPayrollPeriod(t);
   const start = from && from > current ? from : current;
   const paid = await Payroll.findAll({ where: { status: PAYROLL_LOCKED, period: { [Op.gte]: start } }, attributes: ["period"], raw: true, transaction: t });
   const closed = new Set(paid.map((p: any) => String(p.period)));

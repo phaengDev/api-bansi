@@ -20,6 +20,9 @@ export const PAYROLL_LOCKED = [PAYROLL_PAID, PAYROLL_SUBMITTED];
 class Payroll extends Model {
   public _uuid!: number;
   public period!: string;
+  /** ຮອບຂອງໃບ (ວັນຕັດຮອບ — controllers/hr/payCycle); null = ໃບເກົ່າ = ເດືອນປະຕິທິນ */
+  public start_date!: string | null;
+  public end_date!: string | null;
   public workdays!: number;
   public status!: number;
   public employees!: number;
@@ -65,6 +68,8 @@ Payroll.init(
       type: DataTypes.STRING(7),
       allowNull: false
     },
+    start_date: DataTypes.DATEONLY,
+    end_date: DataTypes.DATEONLY,
     workdays: {
       type: DataTypes.INTEGER,
       allowNull: false,
