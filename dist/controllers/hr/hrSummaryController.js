@@ -1,4 +1,37 @@
 "use strict";
+var __createBinding = (this && this.__createBinding) || (Object.create ? (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    var desc = Object.getOwnPropertyDescriptor(m, k);
+    if (!desc || ("get" in desc ? !m.__esModule : desc.writable || desc.configurable)) {
+      desc = { enumerable: true, get: function() { return m[k]; } };
+    }
+    Object.defineProperty(o, k2, desc);
+}) : (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    o[k2] = m[k];
+}));
+var __setModuleDefault = (this && this.__setModuleDefault) || (Object.create ? (function(o, v) {
+    Object.defineProperty(o, "default", { enumerable: true, value: v });
+}) : function(o, v) {
+    o["default"] = v;
+});
+var __importStar = (this && this.__importStar) || (function () {
+    var ownKeys = function(o) {
+        ownKeys = Object.getOwnPropertyNames || function (o) {
+            var ar = [];
+            for (var k in o) if (Object.prototype.hasOwnProperty.call(o, k)) ar[ar.length] = k;
+            return ar;
+        };
+        return ownKeys(o);
+    };
+    return function (mod) {
+        if (mod && mod.__esModule) return mod;
+        var result = {};
+        if (mod != null) for (var k = ownKeys(mod), i = 0; i < k.length; i++) if (k[i] !== "default") __createBinding(result, mod, k[i]);
+        __setModuleDefault(result, mod);
+        return result;
+    };
+})();
 var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
@@ -8,7 +41,7 @@ const employee_1 = __importDefault(require("../../models/employee"));
 const leaveRequest_1 = __importDefault(require("../../models/leaveRequest"));
 const attendanceRequest_1 = __importDefault(require("../../models/attendanceRequest"));
 const payrollLine_1 = __importDefault(require("../../models/payrollLine"));
-const payroll_1 = __importDefault(require("../../models/payroll"));
+const payroll_1 = __importStar(require("../../models/payroll"));
 const auditLog_1 = __importDefault(require("../../models/auditLog"));
 const userModel_1 = __importDefault(require("../../models/userModel"));
 const bansiHelpers_1 = require("../bansi/bansiHelpers");
@@ -20,7 +53,6 @@ const companyDocumentController_1 = require("./companyDocumentController");
 const movementController_1 = require("./movementController");
 /** ພາບລວມທີ່ດຶງຂໍ້ມູນຂ້າມໂມດູນ HR — ຄຳຮ້ອງທີ່ລໍຖ້າ HR ແລະ ສະຫຼຸບຂອງພະນັກງານ 1 ຄົນ */
 const PENDING = 1;
-const PAYROLL_PAID = 2;
 /**
  * ເອກະສານ / ສັນຍາ ໃກ້ໝົດອາຍຸ ຂອງພະນັກງານທີ່ເຮັດວຽກຢູ່ — ບ່ອນດຽວທີ່ຄິດ (desktop "ຕ້ອງຕິດຕາມ" ແລະ ໜ້າພະນັກງານໃຊ້ຮ່ວມກັນ):
  * ສັນຍາມີກຳນົດ / ບັດປະຈຳຕົວ / passport: ໝົດແລ້ວ ຫຼື ໝົດພາຍໃນ 30 ມື້; ທົດລອງວຽກ: ຄົບພາຍໃນ 14 ມື້ (ຜ່ານແລ້ວບໍ່ນັບ — ບໍ່ຕ້ອງເຮັດຫຍັງ).
@@ -125,7 +157,7 @@ const getEmployeeSummary = async (req, res) => {
             payrollLine_1.default.findOne({
                 where: { employee_id: id },
                 attributes: ["net"],
-                include: [{ model: payroll_1.default, as: "payroll", required: true, where: { status: PAYROLL_PAID }, attributes: ["period", "pay_date"] }],
+                include: [{ model: payroll_1.default, as: "payroll", required: true, where: { status: payroll_1.PAYROLL_PAID }, attributes: ["period", "pay_date"] }],
                 order: [[{ model: payroll_1.default, as: "payroll" }, "period", "DESC"]],
             }),
         ]);
@@ -163,7 +195,7 @@ const getSalaryHistory = async (req, res) => {
             payrollLine_1.default.findAll({
                 where: { employee_id: id },
                 attributes: ["basic_salary", "net"],
-                include: [{ model: payroll_1.default, as: "payroll", required: true, where: { status: PAYROLL_PAID }, attributes: ["period"] }],
+                include: [{ model: payroll_1.default, as: "payroll", required: true, where: { status: payroll_1.PAYROLL_PAID }, attributes: ["period"] }],
                 order: [[{ model: payroll_1.default, as: "payroll" }, "period", "ASC"]],
             }),
             auditLog_1.default.findAll({ where: { entity: "employee", entity_id: id, action: "update" }, order: [["at", "DESC"]], limit: 100, raw: true }),

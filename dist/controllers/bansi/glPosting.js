@@ -1,4 +1,37 @@
 "use strict";
+var __createBinding = (this && this.__createBinding) || (Object.create ? (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    var desc = Object.getOwnPropertyDescriptor(m, k);
+    if (!desc || ("get" in desc ? !m.__esModule : desc.writable || desc.configurable)) {
+      desc = { enumerable: true, get: function() { return m[k]; } };
+    }
+    Object.defineProperty(o, k2, desc);
+}) : (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    o[k2] = m[k];
+}));
+var __setModuleDefault = (this && this.__setModuleDefault) || (Object.create ? (function(o, v) {
+    Object.defineProperty(o, "default", { enumerable: true, value: v });
+}) : function(o, v) {
+    o["default"] = v;
+});
+var __importStar = (this && this.__importStar) || (function () {
+    var ownKeys = function(o) {
+        ownKeys = Object.getOwnPropertyNames || function (o) {
+            var ar = [];
+            for (var k in o) if (Object.prototype.hasOwnProperty.call(o, k)) ar[ar.length] = k;
+            return ar;
+        };
+        return ownKeys(o);
+    };
+    return function (mod) {
+        if (mod && mod.__esModule) return mod;
+        var result = {};
+        if (mod != null) for (var k = ownKeys(mod), i = 0; i < k.length; i++) if (k[i] !== "default") __createBinding(result, mod, k[i]);
+        __setModuleDefault(result, mod);
+        return result;
+    };
+})();
 var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
@@ -6,7 +39,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.rebuildFromDocuments = exports.postAccountOpening = exports.accountOpeningId = exports.postAdvanceRepayment = exports.postAdvance = exports.postPayroll = exports.postTransfer = exports.postExpense = exports.postIncome = exports.treasurySide = void 0;
 const moment_1 = __importDefault(require("moment"));
 const incomeModel_1 = __importDefault(require("../../models/incomeModel"));
-const expenseModel_1 = __importDefault(require("../../models/expenseModel"));
+const expenseModel_1 = __importStar(require("../../models/expenseModel"));
 const transferMoney_1 = __importDefault(require("../../models/transferMoney"));
 const payroll_1 = __importDefault(require("../../models/payroll"));
 const salaryAdvance_1 = __importDefault(require("../../models/salaryAdvance"));
@@ -72,8 +105,8 @@ const postIncome = async (row, t, actorId) => {
 };
 exports.postIncome = postIncome;
 const postExpense = async (row, t, actorId) => {
-    // ລາຍຈ່າຍທີ່ບັນທຶກຄູ່ກັບໃບເງິນເດືອນ — ໃບເງິນເດືອນລົງບັນຊີແລ້ວ
-    if (row.payroll_id || !(await (0, glCore_1.glReady)(t)))
+    // ລາຍຈ່າຍທີ່ບັນທຶກຄູ່ກັບໃບເງິນເດືອນ / ການນຳສົ່ງອາກອນ — ເອກະສານນັ້ນລົງບັນຊີແລ້ວ
+    if ((0, expenseModel_1.isLinkedExpense)(row) || !(await (0, glCore_1.glReady)(t)))
         return null;
     const date = row.expense_date || laoDateOf(row.createdAt);
     const cash = await (0, exports.treasurySide)(Number(row.acount_id_fk), date, t);
@@ -262,7 +295,7 @@ const rebuildFromDocuments = async (actorId) => {
     const incomes = await incomeModel_1.default.findAll({ where: { status: ACTIVE }, order: [["_uuid", "ASC"]] });
     for (const row of incomes)
         await run("INCOME", row._uuid, row.number ?? `INCOME #${row._uuid}`, (t) => (0, exports.postIncome)(row, t, actorId));
-    const expenses = await expenseModel_1.default.findAll({ where: { status: ACTIVE, payroll_id: null }, order: [["_uuid", "ASC"]] });
+    const expenses = await expenseModel_1.default.findAll({ where: { status: ACTIVE, ...expenseModel_1.NOT_LINKED }, order: [["_uuid", "ASC"]] });
     for (const row of expenses)
         await run("EXPENSE", row._uuid, row.number ?? `EXPENSE #${row._uuid}`, (t) => (0, exports.postExpense)(row, t, actorId));
     const transfers = await transferMoney_1.default.findAll({ where: { status: ACTIVE }, order: [["_uuid", "ASC"]] });

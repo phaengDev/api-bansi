@@ -3,6 +3,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
+exports.PAYROLL_LOCKED = exports.PAYROLL_SUBMITTED = exports.PAYROLL_PAID = exports.PAYROLL_DRAFT = void 0;
 const sequelize_1 = require("sequelize");
 const database_1 = __importDefault(require("../config/database"));
 const autoSync_1 = require("../utils/autoSync");
@@ -10,10 +11,16 @@ const tenant_1 = require("../utils/tenant");
 const treasuryAcount_1 = __importDefault(require("./treasuryAcount"));
 /**
  * ໃບເງິນເດືອນປະຈຳເດືອນ — 1 ໃບ ຕໍ່ ເດືອນ (UNIQUE period "YYYY-MM"), ລາຍຄົນຢູ່ tbl_payroll_line.
- * status: 1 ຮ່າງ (ແກ້ໄຂ/ຄິດໄລ່ໃໝ່ໄດ້), 2 ຈ່າຍແລ້ວ — ຈ່າຍ = ເງິນອອກຈາກ account_id (moveBalance "PAYROLL")
- * + ລົງບັນຊີຄູ່ (source "PAYROLL"); ຍົກເລີກການຈ່າຍ = ຄືນເງິນ + ກັບລາຍການ ແລ້ວກັບເປັນຮ່າງ.
+ * status: 1 ຮ່າງ (HR ແກ້ໄຂ/ຄິດໄລ່ໃໝ່ໄດ້) → 3 ສົ່ງໃຫ້ບັນຊີ (ລໍຖ້າບັນຊີຈ່າຍ, ລັອກ; HR ດຶງຄືນ / ບັນຊີສົ່ງຄືນ = ກັບເປັນຮ່າງ)
+ * → 2 ຈ່າຍແລ້ວ (ບັນຊີຢືນຢັນ: ເງິນອອກຈາກ account_id (moveBalance "PAYROLL") + ລົງບັນຊີຄູ່ (source "PAYROLL"));
+ * ຍົກເລີກການຈ່າຍ (ບັນຊີ) = ຄືນເງິນ + ກັບລາຍການ ແລ້ວກັບເປັນ "ລໍຖ້າບັນຊີຈ່າຍ".
  * total_* = ຜົນລວມຂອງທຸກແຖວ (ຄິດໃໝ່ທຸກຄັ້ງທີ່ແຖວປ່ຽນ)
  */
+exports.PAYROLL_DRAFT = 1;
+exports.PAYROLL_PAID = 2;
+exports.PAYROLL_SUBMITTED = 3;
+/** ເດືອນທີ່ລັອກ: ສົ່ງໃຫ້ບັນຊີແລ້ວ ຫຼື ຈ່າຍແລ້ວ — ຂໍ້ມູນທີ່ກະທົບເງິນເດືອນ (ເຂົ້າວຽກ, OT, ລາພັກ …) ແກ້ບໍ່ໄດ້ ຈົນກວ່າຈະດຶງຄືນ */
+exports.PAYROLL_LOCKED = [exports.PAYROLL_PAID, exports.PAYROLL_SUBMITTED];
 class Payroll extends sequelize_1.Model {
 }
 /** ສ້າງໃໝ່ທຸກຖັນ — Sequelize ແກ້ object ຂອງ attribute (field), ໃຊ້ object ດຽວກັນຫຼາຍຖັນ = ທຸກຖັນຊີ້ໄປຖັນທຳອິດ */
@@ -60,6 +67,11 @@ Payroll.init({
     createdbyid: sequelize_1.DataTypes.INTEGER,
     paidbyid: sequelize_1.DataTypes.INTEGER,
     paidAt: sequelize_1.DataTypes.DATE,
+    submittedbyid: sequelize_1.DataTypes.INTEGER,
+    submittedAt: sequelize_1.DataTypes.DATE,
+    return_note: sequelize_1.DataTypes.STRING(255),
+    returnedbyid: sequelize_1.DataTypes.INTEGER,
+    returnedAt: sequelize_1.DataTypes.DATE,
     createdAt: {
         type: sequelize_1.DataTypes.DATE,
         defaultValue: sequelize_1.DataTypes.NOW

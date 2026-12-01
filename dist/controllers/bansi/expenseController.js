@@ -1,14 +1,47 @@
 "use strict";
+var __createBinding = (this && this.__createBinding) || (Object.create ? (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    var desc = Object.getOwnPropertyDescriptor(m, k);
+    if (!desc || ("get" in desc ? !m.__esModule : desc.writable || desc.configurable)) {
+      desc = { enumerable: true, get: function() { return m[k]; } };
+    }
+    Object.defineProperty(o, k2, desc);
+}) : (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    o[k2] = m[k];
+}));
+var __setModuleDefault = (this && this.__setModuleDefault) || (Object.create ? (function(o, v) {
+    Object.defineProperty(o, "default", { enumerable: true, value: v });
+}) : function(o, v) {
+    o["default"] = v;
+});
+var __importStar = (this && this.__importStar) || (function () {
+    var ownKeys = function(o) {
+        ownKeys = Object.getOwnPropertyNames || function (o) {
+            var ar = [];
+            for (var k in o) if (Object.prototype.hasOwnProperty.call(o, k)) ar[ar.length] = k;
+            return ar;
+        };
+        return ownKeys(o);
+    };
+    return function (mod) {
+        if (mod && mod.__esModule) return mod;
+        var result = {};
+        if (mod != null) for (var k = ownKeys(mod), i = 0; i < k.length; i++) if (k[i] !== "default") __createBinding(result, mod, k[i]);
+        __setModuleDefault(result, mod);
+        return result;
+    };
+})();
 var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.downloadExpenseFile = exports.cancelExpense = exports.updateExpense = exports.createExpense = exports.getExpenses = exports.removePayrollExpense = exports.recordPayrollExpense = void 0;
+exports.downloadExpenseFile = exports.cancelExpense = exports.updateExpense = exports.createExpense = exports.getExpenses = exports.removeLinkedExpenses = exports.recordLinkedExpense = void 0;
 const moment_1 = __importDefault(require("moment"));
 const path_1 = __importDefault(require("path"));
 const fs_1 = __importDefault(require("fs"));
 const sequelize_1 = require("sequelize");
-const expenseModel_1 = __importDefault(require("../../models/expenseModel"));
+const expenseModel_1 = __importStar(require("../../models/expenseModel"));
 const expenseItemModel_1 = __importDefault(require("../../models/expenseItemModel"));
 const treasuryAcount_1 = __importDefault(require("../../models/treasuryAcount"));
 const bankModel_1 = __importDefault(require("../../models/bankModel"));
@@ -131,21 +164,23 @@ const nextExpenseNumber = async (t) => {
     const count = await expenseModel_1.default.count({ where: { number: { [sequelize_1.Op.like]: `${prefix}%` } }, transaction: t });
     return `${prefix}${String(count + 1).padStart(5, "0")}`;
 };
-/** ລາຍຈ່າຍທີ່ມາຈາກໃບເງິນເດືອນ ແກ້ / ຍົກເລີກຢູ່ໜ້ານີ້ບໍ່ໄດ້ (ເງິນ ແລະ ບັນຊີຄູ່ເປັນຂອງໃບເງິນເດືອນ) */
-const PAYROLL_LOCKED = "ລາຍຈ່າຍນີ້ມາຈາກການຈ່າຍເງິນເດືອນ — ຍົກເລີກຢູ່ໜ້າເງິນເດືອນ";
+/** ລາຍຈ່າຍທີ່ມາຈາກເອກະສານອື່ນ ແກ້ / ຍົກເລີກຢູ່ໜ້ານີ້ບໍ່ໄດ້ (ເງິນ ແລະ ບັນຊີຄູ່ເປັນຂອງເອກະສານນັ້ນ) */
+const lockedMessage = (row) => (row.payroll_id
+    ? "ລາຍຈ່າຍນີ້ມາຈາກການຈ່າຍເງິນເດືອນ — ຍົກເລີກຢູ່ໜ້າເງິນເດືອນ"
+    : "ລາຍຈ່າຍນີ້ມາຈາກການນຳສົ່ງອາກອນ / ປກສ — ຍົກເລີກຢູ່ ປິດງວດບັນຊີ → ນຳສົ່ງອາກອນ");
 /**
- * ບັນທຶກການຈ່າຍເງິນເດືອນເປັນລາຍຈ່າຍ (ເອີ້ນຈາກ payPayroll ໃນ transaction ດຽວກັນ) — ຍອດ = ເງິນເດືອນສຸດທິທີ່ອອກຈາກບັນຊີ,
- * ບໍ່ຫັກເງິນ ແລະ ບໍ່ລົງບັນຊີຄູ່ຊ້ຳ (ໃບເງິນເດືອນເຮັດແລ້ວ)
+ * ບັນທຶກເປັນລາຍຈ່າຍ ຄູ່ກັບເອກະສານທີ່ຈ່າຍເງິນແລ້ວ (ໃນ transaction ດຽວກັນ) — ໃບເງິນເດືອນ (ຍອດສຸດທິ) ຫຼື ການນຳສົ່ງອາກອນເງິນເດືອນ / ປກສ:
+ * ບໍ່ຫັກເງິນ ແລະ ບໍ່ລົງບັນຊີຄູ່ຊ້ຳ (ເອກະສານນັ້ນເຮັດແລ້ວ). link = ເອກະສານຕົ້ນທາງ (ລຶບພ້ອມກັນຕອນຍົກເລີກ)
  */
-const recordPayrollExpense = async (input, t) => {
+const recordLinkedExpense = async (input, t) => {
     const amount = Math.round(input.amount);
     const row = await expenseModel_1.default.create({
         number: await nextExpenseNumber(t),
         expense_date: input.date,
         expense_title: input.sub.name,
         sub_category_id: input.sub._uuid,
-        payee_name: `ພະນັກງານ ${input.people} ຄົນ`,
-        bill_no: input.payroll.number,
+        payee_name: input.payee,
+        bill_no: input.billNo,
         type_acountid: input.account.type_treasuryid,
         acount_id_fk: input.account._uuid,
         pay_type: (await (0, journalHelpers_1.isCashAccount)(input.account, t)) ? journalHelpers_1.CASH : journalHelpers_1.TRANSFER,
@@ -155,12 +190,12 @@ const recordPayrollExpense = async (input, t) => {
         description: input.description,
         status: journalHelpers_1.ACTIVE,
         createdbyid: input.actorId,
-        payroll_id: input.payroll._uuid,
+        ...input.link,
     }, { transaction: t });
     await expenseItemModel_1.default.create({
         expense_id: row.get("_uuid"),
         line_no: 1,
-        item_name: `${input.description} (${input.people} ຄົນ)`.slice(0, 255),
+        item_name: input.itemName.slice(0, 255),
         quantity: 1,
         unit: null,
         unit_price: amount,
@@ -169,17 +204,17 @@ const recordPayrollExpense = async (input, t) => {
     }, { transaction: t });
     return row;
 };
-exports.recordPayrollExpense = recordPayrollExpense;
-/** ຍົກເລີກການຈ່າຍເງິນເດືອນ — ລຶບລາຍຈ່າຍທີ່ບັນທຶກຄູ່ໄວ້ (ບໍ່ມີເງິນ / ບັນຊີຄູ່ຂອງມັນເອງໃຫ້ຄືນ) */
-const removePayrollExpense = async (payrollId, t) => {
-    const rows = await expenseModel_1.default.findAll({ where: { payroll_id: payrollId }, attributes: ["_uuid"], transaction: t });
+exports.recordLinkedExpense = recordLinkedExpense;
+/** ຍົກເລີກເອກະສານຕົ້ນທາງ (ການຈ່າຍເງິນເດືອນ / ການນຳສົ່ງອາກອນ) — ລຶບລາຍຈ່າຍທີ່ບັນທຶກຄູ່ໄວ້ (ບໍ່ມີເງິນ / ບັນຊີຄູ່ຂອງມັນເອງໃຫ້ຄືນ) */
+const removeLinkedExpenses = async (link, t) => {
+    const rows = await expenseModel_1.default.findAll({ where: link, attributes: ["_uuid"], transaction: t });
     if (!rows.length)
         return;
     const ids = rows.map((r) => r._uuid);
     await expenseItemModel_1.default.destroy({ where: { expense_id: { [sequelize_1.Op.in]: ids } }, transaction: t });
     await expenseModel_1.default.destroy({ where: { _uuid: { [sequelize_1.Op.in]: ids } }, transaction: t });
 };
-exports.removePayrollExpense = removePayrollExpense;
+exports.removeLinkedExpenses = removeLinkedExpenses;
 const uploadedName = (req) => req.file?.filename;
 /** ໄຟລ໌ທີ່ multer ບັນທຶກໄວ້ແລ້ວ ແຕ່ການບັນທຶກລົ້ມເຫຼວ — ລຶບຖິ້ມ ບໍ່ໃຫ້ຄ້າງ */
 const discardUpload = (req) => {
@@ -335,7 +370,7 @@ const updateExpense = async (req, res) => {
             return fail(404, "ບໍ່ພົບລາຍຈ່າຍ");
         if (Number(row.status) !== journalHelpers_1.ACTIVE)
             return fail(400, "ລາຍຈ່າຍທີ່ຍົກເລີກແລ້ວ ແກ້ໄຂບໍ່ໄດ້");
-        const fromPayroll = !!row.payroll_id;
+        const linked = (0, expenseModel_1.isLinkedExpense)(row);
         const body = req.body || {};
         const patch = {};
         if (body.expense_title !== undefined) {
@@ -356,9 +391,9 @@ const updateExpense = async (req, res) => {
             const expenseDate = expenseDateOf(body.expense_date);
             if ("error" in expenseDate)
                 return fail(400, expenseDate.error);
-            // ວັນທີຂອງລາຍຈ່າຍຈາກເງິນເດືອນ = ວັນທີຈ່າຍເງິນເດືອນ
-            if (fromPayroll && expenseDate.date !== String(row.expense_date))
-                return fail(400, PAYROLL_LOCKED);
+            // ວັນທີຂອງລາຍຈ່າຍທີ່ບັນທຶກຄູ່ = ວັນທີທີ່ເງິນອອກແທ້ຂອງເອກະສານຕົ້ນທາງ
+            if (linked && expenseDate.date !== String(row.expense_date))
+                return fail(400, lockedMessage(row));
             patch.expense_date = expenseDate.date;
         }
         if (body.payee_name !== undefined)
@@ -383,7 +418,7 @@ const updateExpense = async (req, res) => {
         if (replacesFile)
             patch.file_doct = uploaded ?? null;
         // ປ່ຽນວັນທີ/ລາຍການຍ່ອຍ (ປະເພດ)/ຫົວຂໍ້ → ລົງບັນຊີໃໝ່ໃນ transaction ດຽວກັນ (ປີການເງິນປິດແລ້ວ = ແກ້ບໍ່ໄດ້)
-        const affectsGl = !fromPayroll && ["expense_date", "sub_category_id", "expense_title"].some((key) => patch[key] !== undefined && String(patch[key]) !== String(row[key]));
+        const affectsGl = !linked && ["expense_date", "sub_category_id", "expense_title"].some((key) => patch[key] !== undefined && String(patch[key]) !== String(row[key]));
         const t = await expenseModel_1.default.sequelize.transaction();
         try {
             await row.update({ ...patch, updatedAt: new Date() }, { transaction: t });
@@ -421,8 +456,8 @@ const cancelExpense = async (req, res) => {
             return fail(404, "ບໍ່ພົບລາຍຈ່າຍ");
         if (Number(row.status) !== journalHelpers_1.ACTIVE)
             return fail(400, "ລາຍຈ່າຍນີ້ຖືກຍົກເລີກແລ້ວ");
-        if (row.payroll_id)
-            return fail(400, PAYROLL_LOCKED);
+        if ((0, expenseModel_1.isLinkedExpense)(row))
+            return fail(400, lockedMessage(row));
         const account = await treasuryAcount_1.default.findByPk(row.acount_id_fk, { transaction: t, lock: t.LOCK.UPDATE });
         if (account) {
             await (0, accountMovement_1.moveBalance)(account, {

@@ -1,4 +1,37 @@
 "use strict";
+var __createBinding = (this && this.__createBinding) || (Object.create ? (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    var desc = Object.getOwnPropertyDescriptor(m, k);
+    if (!desc || ("get" in desc ? !m.__esModule : desc.writable || desc.configurable)) {
+      desc = { enumerable: true, get: function() { return m[k]; } };
+    }
+    Object.defineProperty(o, k2, desc);
+}) : (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    o[k2] = m[k];
+}));
+var __setModuleDefault = (this && this.__setModuleDefault) || (Object.create ? (function(o, v) {
+    Object.defineProperty(o, "default", { enumerable: true, value: v });
+}) : function(o, v) {
+    o["default"] = v;
+});
+var __importStar = (this && this.__importStar) || (function () {
+    var ownKeys = function(o) {
+        ownKeys = Object.getOwnPropertyNames || function (o) {
+            var ar = [];
+            for (var k in o) if (Object.prototype.hasOwnProperty.call(o, k)) ar[ar.length] = k;
+            return ar;
+        };
+        return ownKeys(o);
+    };
+    return function (mod) {
+        if (mod && mod.__esModule) return mod;
+        var result = {};
+        if (mod != null) for (var k = ownKeys(mod), i = 0; i < k.length; i++) if (k[i] !== "default") __createBinding(result, mod, k[i]);
+        __setModuleDefault(result, mod);
+        return result;
+    };
+})();
 var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
@@ -10,7 +43,7 @@ const budget_1 = __importDefault(require("../../models/budget"));
 const budgetMonth_1 = __importDefault(require("../../models/budgetMonth"));
 const fiscalYear_1 = __importDefault(require("../../models/fiscalYear"));
 const typeIncomeModel_1 = __importDefault(require("../../models/typeIncomeModel"));
-const expenseModel_1 = __importDefault(require("../../models/expenseModel"));
+const expenseModel_1 = __importStar(require("../../models/expenseModel"));
 const financeSubCategory_1 = __importDefault(require("../../models/financeSubCategory"));
 const treasuryAcount_1 = __importDefault(require("../../models/treasuryAcount"));
 const typeTreasury_1 = __importDefault(require("../../models/typeTreasury"));
@@ -106,7 +139,7 @@ const lakConverter = async (until) => {
 const expensesIn = (fiscal, filter = {}) => expenseModel_1.default.findAll({
     where: {
         status: journalHelpers_1.ACTIVE,
-        payroll_id: null,
+        ...expenseModel_1.NOT_LINKED,
         expense_date: { [sequelize_1.Op.between]: [fiscal.start_date, fiscal.end_date] },
         ...(filter.subId ? { sub_category_id: filter.subId } : {}),
         ...(filter.excludeId && filter.excludeId > 0 ? { _uuid: { [sequelize_1.Op.ne]: filter.excludeId } } : {}),

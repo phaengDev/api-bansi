@@ -1,4 +1,37 @@
 "use strict";
+var __createBinding = (this && this.__createBinding) || (Object.create ? (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    var desc = Object.getOwnPropertyDescriptor(m, k);
+    if (!desc || ("get" in desc ? !m.__esModule : desc.writable || desc.configurable)) {
+      desc = { enumerable: true, get: function() { return m[k]; } };
+    }
+    Object.defineProperty(o, k2, desc);
+}) : (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    o[k2] = m[k];
+}));
+var __setModuleDefault = (this && this.__setModuleDefault) || (Object.create ? (function(o, v) {
+    Object.defineProperty(o, "default", { enumerable: true, value: v });
+}) : function(o, v) {
+    o["default"] = v;
+});
+var __importStar = (this && this.__importStar) || (function () {
+    var ownKeys = function(o) {
+        ownKeys = Object.getOwnPropertyNames || function (o) {
+            var ar = [];
+            for (var k in o) if (Object.prototype.hasOwnProperty.call(o, k)) ar[ar.length] = k;
+            return ar;
+        };
+        return ownKeys(o);
+    };
+    return function (mod) {
+        if (mod && mod.__esModule) return mod;
+        var result = {};
+        if (mod != null) for (var k = ownKeys(mod), i = 0; i < k.length; i++) if (k[i] !== "default") __createBinding(result, mod, k[i]);
+        __setModuleDefault(result, mod);
+        return result;
+    };
+})();
 var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
@@ -12,7 +45,7 @@ const employee_1 = __importDefault(require("../../models/employee"));
 const attendance_1 = __importDefault(require("../../models/attendance"));
 const department_1 = __importDefault(require("../../models/department"));
 const position_1 = __importDefault(require("../../models/position"));
-const payroll_1 = __importDefault(require("../../models/payroll"));
+const payroll_1 = __importStar(require("../../models/payroll"));
 const bansiHelpers_1 = require("../bansi/bansiHelpers");
 const hrHelpers_1 = require("./hrHelpers");
 const payrollController_1 = require("./payrollController");
@@ -24,7 +57,6 @@ const workInput_1 = require("./workInput");
  * ກະ: ລະຫັດສັ້ນ (ເຊັ່ນ A, B, N), ຊື່, ສີ, ເວລາ (ຂ້າມທ່ຽງຄືນໄດ້), ພັກ, ວັນພັກປະຈຳອາທິດ (ບໍ່ຕັ້ງ = ຕາມສາຂາ/ບໍລິສັດ),
  * ເງິນອຸດໜູນຕໍ່ມື້ທີ່ມາວຽກ. ຕາຕະລາງ: ກະຂອງແຕ່ລະຄົນແຕ່ລະມື້ (ທັບກະປະຈຳ) ຫຼື ມື້ພັກ
  */
-const PAID = 2;
 const text = (value, max) => String(value ?? "").trim().slice(0, max) || null;
 /** ຕາຕະລາງກະ: ເບິ່ງ / ບັນທຶກໄດ້ເທື່ອລະບໍ່ເກີນ */
 const MAX_ROSTER_DAYS = 62;
@@ -192,7 +224,7 @@ const paidPeriods = async (dates) => {
     const periods = [...new Set(dates.map((d) => d.slice(0, 7)))];
     if (!periods.length)
         return new Set();
-    const rows = await payroll_1.default.findAll({ where: { period: { [sequelize_1.Op.in]: periods }, status: PAID }, attributes: ["period"], raw: true });
+    const rows = await payroll_1.default.findAll({ where: { period: { [sequelize_1.Op.in]: periods }, status: payroll_1.PAYROLL_LOCKED }, attributes: ["period"], raw: true });
     return new Set(rows.map((r) => String(r.period)));
 };
 /**

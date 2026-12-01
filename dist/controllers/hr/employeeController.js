@@ -1,4 +1,37 @@
 "use strict";
+var __createBinding = (this && this.__createBinding) || (Object.create ? (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    var desc = Object.getOwnPropertyDescriptor(m, k);
+    if (!desc || ("get" in desc ? !m.__esModule : desc.writable || desc.configurable)) {
+      desc = { enumerable: true, get: function() { return m[k]; } };
+    }
+    Object.defineProperty(o, k2, desc);
+}) : (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    o[k2] = m[k];
+}));
+var __setModuleDefault = (this && this.__setModuleDefault) || (Object.create ? (function(o, v) {
+    Object.defineProperty(o, "default", { enumerable: true, value: v });
+}) : function(o, v) {
+    o["default"] = v;
+});
+var __importStar = (this && this.__importStar) || (function () {
+    var ownKeys = function(o) {
+        ownKeys = Object.getOwnPropertyNames || function (o) {
+            var ar = [];
+            for (var k in o) if (Object.prototype.hasOwnProperty.call(o, k)) ar[ar.length] = k;
+            return ar;
+        };
+        return ownKeys(o);
+    };
+    return function (mod) {
+        if (mod && mod.__esModule) return mod;
+        var result = {};
+        if (mod != null) for (var k = ownKeys(mod), i = 0; i < k.length; i++) if (k[i] !== "default") __createBinding(result, mod, k[i]);
+        __setModuleDefault(result, mod);
+        return result;
+    };
+})();
 var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
@@ -15,7 +48,7 @@ const attendance_1 = __importDefault(require("../../models/attendance"));
 const attendanceRequest_1 = __importDefault(require("../../models/attendanceRequest"));
 const leaveRequest_1 = __importDefault(require("../../models/leaveRequest"));
 const overtime_1 = __importDefault(require("../../models/overtime"));
-const payroll_1 = __importDefault(require("../../models/payroll"));
+const payroll_1 = __importStar(require("../../models/payroll"));
 const payrollLine_1 = __importDefault(require("../../models/payrollLine"));
 const salaryAdvance_1 = __importDefault(require("../../models/salaryAdvance"));
 const department_1 = __importDefault(require("../../models/department"));
@@ -50,7 +83,6 @@ const RESIGNED = 2;
 /** status ຂອງ tbl_leave_request / tbl_attendance_request */
 const REQUEST_PENDING = 1;
 const REQUEST_CANCELLED = 4;
-const PAYROLL_PAID = 2;
 const CODE_PREFIX = "EMP-";
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 /** ເລກບັນຊີທະນາຄານ — ຕົວເລກ ແລະ ຂີດ ເຊັ່ນ 010-12-00-01234567-001 */
@@ -579,7 +611,7 @@ const deleteEmployee = async (req, res) => {
         }
         const paidLines = await payrollLine_1.default.count({
             where: { employee_id: id },
-            include: [{ model: payroll_1.default, as: "payroll", required: true, where: { status: PAYROLL_PAID }, attributes: [] }],
+            include: [{ model: payroll_1.default, as: "payroll", required: true, where: { status: payroll_1.PAYROLL_PAID }, attributes: [] }],
             transaction: t,
         });
         if (paidLines)

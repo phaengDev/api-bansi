@@ -52,7 +52,7 @@ const department_1 = __importDefault(require("../../models/department"));
 const position_1 = __importDefault(require("../../models/position"));
 const branch_1 = __importDefault(require("../../models/branch"));
 const hrOption_1 = __importDefault(require("../../models/hrOption"));
-const payroll_1 = __importDefault(require("../../models/payroll"));
+const payroll_1 = __importStar(require("../../models/payroll"));
 const userModel_1 = __importDefault(require("../../models/userModel"));
 const bansiHelpers_1 = require("../bansi/bansiHelpers");
 const salaryAccess_1 = require("../../middleware/salaryAccess");
@@ -69,7 +69,6 @@ const tenantSchema_1 = require("../../utils/tenantSchema");
  * ເມື່ອຮອດວັນ). ເງິນເດືອນຂອງເດືອນທີ່ປ່ຽນແບ່ງຕາມມື້ (payTerms). ຫຼັງເຂົ້າວຽກແລ້ວ ພະແນກ / ຕຳແໜ່ງ / ສາຂາ / ເງິນເດືອນ ປ່ຽນໄດ້ຜ່ານນີ້ເທົ່ານັ້ນ.
  * ແຕ່ລະຄົນມີການເຄື່ອນໄຫວທີ່ຍັງບໍ່ມີຜົນໄດ້ເທື່ອລະອັນ (ລໍຖ້າອະນຸມັດ / ລໍວັນມີຜົນ)
  */
-const PAID = 2;
 exports.MOVEMENT_KINDS = [1, 2, 3, 4, 5, 6, 7];
 /** ປະເພດທີ່ບໍ່ຕ້ອງປ່ຽນຂໍ້ມູນກໍ່ໄດ້ (ບັນທຶກເປັນປະຫວັດ) */
 const RECORD_ONLY_KINDS = [5, 7];
@@ -233,7 +232,7 @@ const getMovementCurrent = async (req, res) => {
 };
 exports.getMovementCurrent = getMovementCurrent;
 const lastPaidPeriod = async () => {
-    const row = await payroll_1.default.findOne({ where: { status: PAID }, order: [["period", "DESC"]], attributes: ["period"], raw: true });
+    const row = await payroll_1.default.findOne({ where: { status: payroll_1.PAYROLL_LOCKED }, order: [["period", "DESC"]], attributes: ["period"], raw: true });
     return row ? String(row.period) : null;
 };
 /** ກວດ body ຂອງການສະເໜີ — from_* = ຂໍ້ມູນປັດຈຸບັນຂອງພະນັກງານ, ສະເພາະຊ່ອງທີ່ປ່ຽນແທ້ */

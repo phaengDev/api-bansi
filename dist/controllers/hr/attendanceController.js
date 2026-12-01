@@ -1,4 +1,37 @@
 "use strict";
+var __createBinding = (this && this.__createBinding) || (Object.create ? (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    var desc = Object.getOwnPropertyDescriptor(m, k);
+    if (!desc || ("get" in desc ? !m.__esModule : desc.writable || desc.configurable)) {
+      desc = { enumerable: true, get: function() { return m[k]; } };
+    }
+    Object.defineProperty(o, k2, desc);
+}) : (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    o[k2] = m[k];
+}));
+var __setModuleDefault = (this && this.__setModuleDefault) || (Object.create ? (function(o, v) {
+    Object.defineProperty(o, "default", { enumerable: true, value: v });
+}) : function(o, v) {
+    o["default"] = v;
+});
+var __importStar = (this && this.__importStar) || (function () {
+    var ownKeys = function(o) {
+        ownKeys = Object.getOwnPropertyNames || function (o) {
+            var ar = [];
+            for (var k in o) if (Object.prototype.hasOwnProperty.call(o, k)) ar[ar.length] = k;
+            return ar;
+        };
+        return ownKeys(o);
+    };
+    return function (mod) {
+        if (mod && mod.__esModule) return mod;
+        var result = {};
+        if (mod != null) for (var k = ownKeys(mod), i = 0; i < k.length; i++) if (k[i] !== "default") __createBinding(result, mod, k[i]);
+        __setModuleDefault(result, mod);
+        return result;
+    };
+})();
 var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
@@ -12,7 +45,7 @@ const employee_1 = __importDefault(require("../../models/employee"));
 const department_1 = __importDefault(require("../../models/department"));
 const position_1 = __importDefault(require("../../models/position"));
 const holiday_1 = __importDefault(require("../../models/holiday"));
-const payroll_1 = __importDefault(require("../../models/payroll"));
+const payroll_1 = __importStar(require("../../models/payroll"));
 const userModel_1 = __importDefault(require("../../models/userModel"));
 const bansiHelpers_1 = require("../bansi/bansiHelpers");
 const payrollController_1 = require("./payrollController");
@@ -32,7 +65,6 @@ const branch_1 = __importDefault(require("../../models/branch"));
  * - HR: ລາຍວັນ / ລາຍເດືອນ, ບັນທຶກ-ແກ້ໄຂແທນ (ລືມສະແກນ, ລາພັກ), ວັນພັກລັດຖະການ.
  * ເດືອນທີ່ຈ່າຍເງິນເດືອນແລ້ວ ແກ້ການເຂົ້າວຽກບໍ່ໄດ້ (ຍົກເລີກການຈ່າຍກ່ອນ)
  */
-const PAID = 2;
 /** ກົດສະແກນຊ້ຳພາຍໃນນີ້ (ວິນາທີ) ຫຼັງເຂົ້າວຽກ = ບໍ່ນັບເປັນອອກວຽກ (ກັນກົດສອງເທື່ອ) */
 const MIN_GAP_SECONDS = 60;
 const employeeInclude = [
@@ -133,8 +165,8 @@ const lookupsOf = async (sched) => {
     };
 };
 /** ເດືອນທີ່ຈ່າຍເງິນເດືອນແລ້ວ — ການເຂົ້າວຽກຂອງເດືອນນັ້ນລັອກ */
-const paidPeriod = async (date) => (await payroll_1.default.count({ where: { period: date.slice(0, 7), status: PAID } })) > 0;
-const lockedMessage = (date) => `ເດືອນ ${(0, moment_1.default)(date).format("MM/YYYY")} ຈ່າຍເງິນເດືອນແລ້ວ — ແກ້ການເຂົ້າວຽກບໍ່ໄດ້ (ຍົກເລີກການຈ່າຍເງິນເດືອນກ່ອນ)`;
+const paidPeriod = async (date) => (await payroll_1.default.count({ where: { period: date.slice(0, 7), status: payroll_1.PAYROLL_LOCKED } })) > 0;
+const lockedMessage = (date) => `ເດືອນ ${(0, moment_1.default)(date).format("MM/YYYY")} ຈ່າຍເງິນເດືອນ ຫຼື ສົ່ງເງິນເດືອນໃຫ້ບັນຊີແລ້ວ — ແກ້ການເຂົ້າວຽກບໍ່ໄດ້ (ດຶງໃບເງິນເດືອນຄືນ ຫຼື ຍົກເລີກການຈ່າຍກ່ອນ)`;
 /**
  * ພະນັກງານເຈົ້າຂອງ token (route ຂໍ້ມູນຂອງຕົນເອງ /…/me ແລະ /attendance/scan): token ຂອງ app ພະນັກງານ (sub = ພະນັກງານ)
  * ຫຼື ຜູ້ໃຊ້ລະບົບທີ່ຜູກກັບພະນັກງານ — ບັນຊີປິດ / ບໍ່ຜູກ / ລາອອກ = error

@@ -1,4 +1,37 @@
 "use strict";
+var __createBinding = (this && this.__createBinding) || (Object.create ? (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    var desc = Object.getOwnPropertyDescriptor(m, k);
+    if (!desc || ("get" in desc ? !m.__esModule : desc.writable || desc.configurable)) {
+      desc = { enumerable: true, get: function() { return m[k]; } };
+    }
+    Object.defineProperty(o, k2, desc);
+}) : (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    o[k2] = m[k];
+}));
+var __setModuleDefault = (this && this.__setModuleDefault) || (Object.create ? (function(o, v) {
+    Object.defineProperty(o, "default", { enumerable: true, value: v });
+}) : function(o, v) {
+    o["default"] = v;
+});
+var __importStar = (this && this.__importStar) || (function () {
+    var ownKeys = function(o) {
+        ownKeys = Object.getOwnPropertyNames || function (o) {
+            var ar = [];
+            for (var k in o) if (Object.prototype.hasOwnProperty.call(o, k)) ar[ar.length] = k;
+            return ar;
+        };
+        return ownKeys(o);
+    };
+    return function (mod) {
+        if (mod && mod.__esModule) return mod;
+        var result = {};
+        if (mod != null) for (var k = ownKeys(mod), i = 0; i < k.length; i++) if (k[i] !== "default") __createBinding(result, mod, k[i]);
+        __setModuleDefault(result, mod);
+        return result;
+    };
+})();
 var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
@@ -12,7 +45,7 @@ const attendance_1 = __importDefault(require("../../models/attendance"));
 const employee_1 = __importDefault(require("../../models/employee"));
 const department_1 = __importDefault(require("../../models/department"));
 const position_1 = __importDefault(require("../../models/position"));
-const payroll_1 = __importDefault(require("../../models/payroll"));
+const payroll_1 = __importStar(require("../../models/payroll"));
 const bansiHelpers_1 = require("../bansi/bansiHelpers");
 const hrHelpers_1 = require("./hrHelpers");
 const attendanceController_1 = require("./attendanceController");
@@ -31,8 +64,6 @@ const APPROVED = 2;
 const REJECTED = 3;
 const CANCELLED = 4;
 const STATUSES = [PENDING, APPROVED, REJECTED, CANCELLED];
-/** status ຂອງ tbl_payroll — ຈ່າຍແລ້ວ */
-const PAYROLL_PAID = 2;
 const employeeInclude = {
     model: employee_1.default,
     as: "employee",
@@ -55,8 +86,8 @@ const dayText = (date) => (0, moment_1.default)(date, "YYYY-MM-DD").format("DD/M
 const text = (value) => String(value ?? "").trim().slice(0, 255) || null;
 const yearOf = (value) => (/^\d{4}$/.test(String(value ?? "")) ? String(value) : (0, workCalendar_1.nowLao)().format("YYYY"));
 const inYear = (year) => ({ work_date: { [sequelize_1.Op.between]: [`${year}-01-01`, `${year}-12-31`] } });
-const paidPeriod = async (date) => (await payroll_1.default.count({ where: { period: date.slice(0, 7), status: PAYROLL_PAID } })) > 0;
-const lockedMessage = (date) => `ເດືອນ ${(0, moment_1.default)(date).format("MM/YYYY")} ຈ່າຍເງິນເດືອນແລ້ວ — ແກ້ການເຂົ້າວຽກບໍ່ໄດ້`;
+const paidPeriod = async (date) => (await payroll_1.default.count({ where: { period: date.slice(0, 7), status: payroll_1.PAYROLL_LOCKED } })) > 0;
+const lockedMessage = (date) => `ເດືອນ ${(0, moment_1.default)(date).format("MM/YYYY")} ຈ່າຍເງິນເດືອນ ຫຼື ສົ່ງເງິນເດືອນໃຫ້ບັນຊີແລ້ວ — ແກ້ການເຂົ້າວຽກບໍ່ໄດ້`;
 /** "08:05 – 17:30" / "ເຂົ້າ 08:05" / "ອອກ 17:30" */
 const timesText = (checkIn, checkOut) => checkIn && checkOut ? `${checkIn} – ${checkOut}` : checkIn ? `ເຂົ້າ ${checkIn}` : `ອອກ ${checkOut}`;
 // ================= ພະນັກງານ (app ມືຖື)

@@ -119,6 +119,8 @@ TaxPayment.init({
     amount: money(),
     vat_output: money(),
     vat_input: money(),
+    sso_employee: { type: sequelize_1.DataTypes.DECIMAL(18, 2), allowNull: true },
+    sso_employer: { type: sequelize_1.DataTypes.DECIMAL(18, 2), allowNull: true },
     reference: sequelize_1.DataTypes.STRING(100),
     note: sequelize_1.DataTypes.STRING(255),
     status: { type: sequelize_1.DataTypes.TINYINT, allowNull: false, defaultValue: 1 },

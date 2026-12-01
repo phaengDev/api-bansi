@@ -70,6 +70,8 @@ const myMoneyController_1 = require("../controllers/hr/myMoneyController");
 const noteController_1 = require("../controllers/hr/noteController");
 const attendanceController_1 = require("../controllers/hr/attendanceController");
 const payrollController_1 = require("../controllers/hr/payrollController");
+const accountingDesk_1 = require("../controllers/hr/accountingDesk");
+const accountingAccess_1 = require("../middleware/accountingAccess");
 const leaveController_1 = require("../controllers/hr/leaveController");
 const leaveTypeController_1 = require("../controllers/hr/leaveTypeController");
 const overtimeController_1 = require("../controllers/hr/overtimeController");
@@ -641,8 +643,10 @@ router.post("/advance/create", salaryAccess_1.requireSalaryAccess, (0, permissio
 router.put("/advance/approve/:id", salaryAccess_1.requireSalaryAccess, (0, permission_1.requirePermission)("updates"), advanceController_1.approveAdvance);
 router.put("/advance/reject/:id", salaryAccess_1.requireSalaryAccess, (0, permission_1.requirePermission)("updates"), advanceController_1.rejectAdvance);
 router.put("/advance/cancel/:id", salaryAccess_1.requireSalaryAccess, (0, permission_1.requirePermission)("updates"), auditRoutes_1.AUDIT.advanceCancel, advanceController_1.cancelAdvance);
-router.put("/advance/pay/:id", salaryAccess_1.requireSalaryAccess, (0, permission_1.requirePermission)("updates"), auditRoutes_1.AUDIT.advancePay, advanceController_1.payAdvance);
-router.put("/advance/unpay/:id", salaryAccess_1.requireSalaryAccess, (0, permission_1.requirePermission)("updates"), auditRoutes_1.AUDIT.advanceUnpay, advanceController_1.unpayAdvance);
+router.put("/advance/pay/:id", accountingAccess_1.requireAccounting, (0, permission_1.requirePermission)("updates"), auditRoutes_1.AUDIT.advancePay, advanceController_1.payAdvance);
+router.put("/advance/unpay/:id", accountingAccess_1.requireAccounting, (0, permission_1.requirePermission)("updates"), auditRoutes_1.AUDIT.advanceUnpay, advanceController_1.unpayAdvance);
+router.put("/advance/repayment/confirm/:id", accountingAccess_1.requireAccounting, (0, permission_1.requirePermission)("updates"), auditRoutes_1.AUDIT.advanceRepayConfirm, advanceController_1.confirmAdvanceRepayment);
+router.put("/advance/repayment/reject/:id", accountingAccess_1.requireAccounting, (0, permission_1.requirePermission)("updates"), advanceController_1.rejectAdvanceRepayment);
 router.put("/advance/schedule/:id", salaryAccess_1.requireSalaryAccess, (0, permission_1.requirePermission)("updates"), advanceController_1.updateAdvanceSchedule);
 router.post("/advance/repay/:id", salaryAccess_1.requireSalaryAccess, (0, permission_1.requirePermission)("updates"), advanceController_1.repayAdvance);
 router.delete("/advance/repayment/:id", salaryAccess_1.requireSalaryAccess, (0, permission_1.requirePermission)("deletes"), advanceController_1.deleteAdvanceRepayment);
@@ -679,7 +683,7 @@ router.put("/task/:id", (0, permission_1.requirePermission)("updates"), taskCont
 // ຄຳຮ້ອງທີ່ລໍຖ້າ HR (ໜ້າ desktop)
 router.get("/hr/pending", (0, permission_1.requirePermission)("updates"), hrSummaryController_1.getHrPending);
 router.get("/payroll/setting", salaryAccess_1.requireSalaryAccess, payrollController_1.getPayrollSetting);
-router.get("/payroll/expense-default", salaryAccess_1.requireSalaryAccess, payrollController_1.getPayrollExpenseDefault);
+router.get("/payroll/expense-default", accountingAccess_1.requireSalaryOrAccounting, payrollController_1.getPayrollExpenseDefault);
 router.put("/payroll/setting", salaryAccess_1.requireSalaryAccess, (0, permission_1.requirePermission)("updates"), payrollController_1.savePayrollSetting);
 router.post("/payroll/fetch", salaryAccess_1.requireSalaryAccess, payrollController_1.getPayrolls);
 router.post("/payroll/tax-report", salaryAccess_1.requireSalaryAccess, payrollController_1.getPayrollTaxReport);
@@ -688,8 +692,14 @@ router.put("/payroll/recalc/:id", salaryAccess_1.requireSalaryAccess, (0, permis
 router.post("/payroll/line/preview/:id", salaryAccess_1.requireSalaryAccess, payrollController_1.previewPayrollLine);
 router.put("/payroll/line/:id", salaryAccess_1.requireSalaryAccess, (0, permission_1.requirePermission)("updates"), auditRoutes_1.AUDIT.payrollLineUpdate, payrollController_1.updatePayrollLine);
 router.delete("/payroll/line/:id", salaryAccess_1.requireSalaryAccess, (0, permission_1.requirePermission)("deletes"), auditRoutes_1.AUDIT.payrollLineDelete, payrollController_1.deletePayrollLine);
-router.put("/payroll/pay/:id", salaryAccess_1.requireSalaryAccess, (0, permission_1.requirePermission)("updates"), auditRoutes_1.AUDIT.payrollPay, payrollController_1.payPayroll);
-router.put("/payroll/unpay/:id", salaryAccess_1.requireSalaryAccess, (0, permission_1.requirePermission)("updates"), auditRoutes_1.AUDIT.payrollUnpay, payrollController_1.unpayPayroll);
+// HR ສົ່ງໃຫ້ບັນຊີ / ດຶງຄືນ; ບັນຊີ (ຜູ້ມີເມນູ ບັນທຶກບັນຊີປະຈຳວັນ) ຈ່າຍ / ຍົກເລີກການຈ່າຍ / ສົ່ງຄືນ HR — HR ບໍ່ແຕະເງິນ
+router.put("/payroll/submit/:id", salaryAccess_1.requireSalaryAccess, (0, permission_1.requirePermission)("updates"), auditRoutes_1.AUDIT.payrollSubmit, payrollController_1.submitPayroll);
+router.put("/payroll/recall/:id", salaryAccess_1.requireSalaryAccess, (0, permission_1.requirePermission)("updates"), auditRoutes_1.AUDIT.payrollRecall, payrollController_1.recallPayroll);
+router.put("/payroll/return/:id", accountingAccess_1.requireAccounting, (0, permission_1.requirePermission)("updates"), auditRoutes_1.AUDIT.payrollReturn, payrollController_1.returnPayroll);
+router.put("/payroll/pay/:id", accountingAccess_1.requireAccounting, (0, permission_1.requirePermission)("updates"), auditRoutes_1.AUDIT.payrollPay, payrollController_1.payPayroll);
+router.put("/payroll/unpay/:id", accountingAccess_1.requireAccounting, (0, permission_1.requirePermission)("updates"), auditRoutes_1.AUDIT.payrollUnpay, payrollController_1.unpayPayroll);
+router.get("/accounting/pending", accountingAccess_1.requireAccounting, accountingDesk_1.getAccountingPending);
+router.get("/accounting/payroll/:id", accountingAccess_1.requireAccounting, payrollController_1.getPayrollForAccounting);
 // ສະລິບເງິນເດືອນຂອງຕົນເອງ (app ມືຖື) — ກ່ອນ /payroll/:id
 router.get("/payroll/me", payrollController_1.getMyPayslips);
 // ກວດເງິນເດືອນຫຼວງໜ້າ (ເດືອນທີ່ຍັງບໍ່ຈ່າຍ) — ຄິດຈາກການເຂົ້າວຽກເຖິງມື້ນີ້ + ເງິນເພີ່ມ/ຫັກໃນໃບຮ່າງ

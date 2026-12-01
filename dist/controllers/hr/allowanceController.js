@@ -1,4 +1,37 @@
 "use strict";
+var __createBinding = (this && this.__createBinding) || (Object.create ? (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    var desc = Object.getOwnPropertyDescriptor(m, k);
+    if (!desc || ("get" in desc ? !m.__esModule : desc.writable || desc.configurable)) {
+      desc = { enumerable: true, get: function() { return m[k]; } };
+    }
+    Object.defineProperty(o, k2, desc);
+}) : (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    o[k2] = m[k];
+}));
+var __setModuleDefault = (this && this.__setModuleDefault) || (Object.create ? (function(o, v) {
+    Object.defineProperty(o, "default", { enumerable: true, value: v });
+}) : function(o, v) {
+    o["default"] = v;
+});
+var __importStar = (this && this.__importStar) || (function () {
+    var ownKeys = function(o) {
+        ownKeys = Object.getOwnPropertyNames || function (o) {
+            var ar = [];
+            for (var k in o) if (Object.prototype.hasOwnProperty.call(o, k)) ar[ar.length] = k;
+            return ar;
+        };
+        return ownKeys(o);
+    };
+    return function (mod) {
+        if (mod && mod.__esModule) return mod;
+        var result = {};
+        if (mod != null) for (var k = ownKeys(mod), i = 0; i < k.length; i++) if (k[i] !== "default") __createBinding(result, mod, k[i]);
+        __setModuleDefault(result, mod);
+        return result;
+    };
+})();
 var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
@@ -9,7 +42,7 @@ const sequelize_1 = require("sequelize");
 const allowance_1 = require("../../models/allowance");
 const employee_1 = __importDefault(require("../../models/employee"));
 const position_1 = __importDefault(require("../../models/position"));
-const payroll_1 = __importDefault(require("../../models/payroll"));
+const payroll_1 = __importStar(require("../../models/payroll"));
 const bansiHelpers_1 = require("../bansi/bansiHelpers");
 const payrollController_1 = require("./payrollController");
 const payTerms_1 = require("./payTerms");
@@ -21,16 +54,15 @@ const hrHelpers_1 = require("./hrHelpers");
  * - ລາຍຄົນ (ມີວັນເລີ່ມມີຜົນ): GET /allowance/employee/:id, POST /allowance/employee/:id, PUT /allowance/employee/end/:id, DELETE /allowance/employee/row/:id
  * ທຸກການປ່ຽນ = ໃບເງິນເດືອນຮ່າງຄິດໃໝ່; ເດືອນທີ່ຈ່າຍແລ້ວປ່ຽນບໍ່ໄດ້
  */
-const PAID = 2;
 const text = (value, max) => String(value ?? "").trim().slice(0, max) || null;
 const money = (value) => Math.round(Number(value) || 0);
 const dayText = (date) => (0, moment_1.default)(date).format("DD/MM/YYYY");
 /** ເດືອນທີ່ຈ່າຍເງິນເດືອນແລ້ວ (ຫຼ້າສຸດ) — ວັນທີ່ມີຜົນຕ້ອງຢູ່ຫຼັງເດືອນນີ້ */
 const lastPaidPeriod = async () => {
-    const row = await payroll_1.default.findOne({ where: { status: PAID }, order: [["period", "DESC"]], attributes: ["period"], raw: true });
+    const row = await payroll_1.default.findOne({ where: { status: payroll_1.PAYROLL_LOCKED }, order: [["period", "DESC"]], attributes: ["period"], raw: true });
     return row ? String(row.period) : null;
 };
-const paidMessage = (period) => `ເດືອນ ${(0, moment_1.default)(`${period}-01`).format("MM/YYYY")} ຈ່າຍເງິນເດືອນແລ້ວ — ວັນທີມີຜົນຕ້ອງຢູ່ຫຼັງເດືອນທີ່ຈ່າຍແລ້ວ`;
+const paidMessage = (period) => `ເດືອນ ${(0, moment_1.default)(`${period}-01`).format("MM/YYYY")} ຈ່າຍເງິນເດືອນ ຫຼື ສົ່ງເງິນເດືອນໃຫ້ບັນຊີແລ້ວ — ວັນທີມີຜົນຕ້ອງຢູ່ຫຼັງເດືອນນັ້ນ`;
 // ================= ປະເພດ
 const presentType = (row, amounts, used = 0) => ({
     ...row.get({ plain: true }),

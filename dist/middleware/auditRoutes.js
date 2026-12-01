@@ -53,6 +53,7 @@ const employee_1 = __importDefault(require("../models/employee"));
 const payroll_1 = __importDefault(require("../models/payroll"));
 const payrollLine_1 = __importDefault(require("../models/payrollLine"));
 const salaryAdvance_1 = __importDefault(require("../models/salaryAdvance"));
+const salaryAdvanceRepayment_1 = __importDefault(require("../models/salaryAdvanceRepayment"));
 const userModel_1 = __importDefault(require("../models/userModel"));
 const mainMenuModel_1 = __importDefault(require("../models/mainMenuModel"));
 const companyDocument_1 = __importDefault(require("../models/companyDocument"));
@@ -174,6 +175,9 @@ exports.AUDIT = {
     allowanceTypeUpdate: (0, audit_1.audit)({ entity: "allowance_type", action: "update", load: byPk(allowance_1.AllowanceType), label: (r) => r.name, fields: ["name", "basis", "taxable", "in_sso", "status"] }),
     shiftDelete: (0, audit_1.audit)({ entity: "shift", action: "delete", load: byPk(shift_1.default), label: (r) => text(r.code, r.name), fields: ["name"] }),
     employeeAppPassword: (0, audit_1.audit)({ ...employee, action: "password" }),
+    payrollSubmit: (0, audit_1.audit)({ ...payroll, action: "submit", fields: ["status", "total_net"] }),
+    payrollRecall: (0, audit_1.audit)({ ...payroll, action: "recall", fields: ["status"] }),
+    payrollReturn: (0, audit_1.audit)({ ...payroll, action: "return", fields: ["status", "return_note"] }),
     payrollPay: (0, audit_1.audit)({ ...payroll, action: "pay", fields: ["status"] }),
     payrollUnpay: (0, audit_1.audit)({ ...payroll, action: "unpay", fields: ["status"] }),
     payrollDelete: (0, audit_1.audit)({ ...payroll, action: "delete", fields: ["status", "employees"] }),
@@ -182,6 +186,14 @@ exports.AUDIT = {
     advancePay: (0, audit_1.audit)({ ...advance, action: "pay", fields: ["status", "amount"] }),
     advanceUnpay: (0, audit_1.audit)({ ...advance, action: "unpay", fields: ["status", "amount"] }),
     advanceCancel: (0, audit_1.audit)({ ...advance, action: "cancel", fields: ["status", "amount"] }),
+    // ບັນຊີຢືນຢັນຮັບເງິນຄືນ (id = ລາຍການຄືນເງິນ) → ເກັບເປັນປະຫວັດຂອງເງິນເບີກ (ຍອດຄືນ, ສະຖານະ)
+    advanceRepayConfirm: (0, audit_1.audit)({
+        ...advance, action: "collect", fields: ["repaid", "status"],
+        load: async (id) => {
+            const repayment = id ? await salaryAdvanceRepayment_1.default.findByPk(id, { raw: true }) : null;
+            return repayment ? byPk(salaryAdvance_1.default)(Number(repayment.advance_id)) : null;
+        },
+    }),
     userUpdate: (0, audit_1.audit)({ ...user, action: "update", fields: USER_FIELDS }),
     userDelete: (0, audit_1.audit)({ ...user, action: "delete", fields: ["user_name", "status"] }),
     userPassword: (0, audit_1.audit)({ ...user, action: "password" }),
