@@ -16,6 +16,7 @@ const accountSetting_1 = __importDefault(require("../../models/accountSetting"))
 const exchangeRate_1 = __importDefault(require("../../models/exchangeRate"));
 const currencyModel_1 = __importDefault(require("../../models/currencyModel"));
 const docNumberingController_1 = require("./docNumberingController");
+const tenant_1 = require("../../utils/tenant");
 /**
  * ແກນຂອງລະບົບບັນຊີຄູ່ (double-entry): ຜັງບັນຊີ 5 ກຸ່ມ, ການຜູກບັນຊີ, ອັດຕາແລກປ່ຽນ, ການລັອກງວດ
  * ແລະ ການລົງ/ກັບລາຍການໃບບັນທຶກ. ຍອດ debit/credit ເປັນສະກຸນຫຼັກ (LAK) ທຸກແຖວ.
@@ -320,7 +321,28 @@ const postSource = async (input, t) => {
 };
 exports.postSource = postSource;
 /**
- * ກັບລາຍການ — ໃບໃໝ່ທີ່ສະຫຼັບໜີ້/ມີ ຂອງໃບເດີມ. ວັນທີ: ບໍ່ສົ່ງ = ວັນທີຂອງໃບເດີມ ຖ້າງວດຍັງເປີດ, ປິດແລ້ວ = ມື້ນີ້
+ * ບັນຊີໃນຜັງທີ່ຍອດຂອງບັນຊີເງິນຄັງ (treasuryId) ຢູ່ດຽວນີ້ — ຕອນຜູກບັນຊີເງິນຄັງກັບຜັງເທື່ອທຳອິດ ໃບ TREASURY_RECLASS
+ * (treasuryGl.syncTreasuryGl) ຍ້າຍຍອດຈາກບັນຊີເກົ່າ (ເຊັ່ນ 1120) ໄປບັນຊີໃໝ່ (ເຊັ່ນ 102111) ເປັນຄູ່ແຖວທີ່ມີ treasury_account_id
+ * ດຽວກັນ. ຕາມໄປຈົນຮອດບັນຊີສຸດທ້າຍ (ຍ້າຍຫຼາຍເທື່ອ); ບໍ່ເຄີຍຍ້າຍ = ບັນຊີເດີມ
+ */
+const currentTreasuryLedger = async (accountId, treasuryId, t) => {
+    const visited = [accountId];
+    for (;;) {
+        const [row] = await database_1.default.query(`SELECT l2.account_id FROM tbl_journal_line l1
+       JOIN tbl_journal_entry e ON e._uuid = l1.entry_id
+       JOIN tbl_journal_line l2 ON l2.entry_id = e._uuid AND l2.treasury_account_id = l1.treasury_account_id AND l2.account_id NOT IN (:visited)
+       WHERE e.source_type = 'TREASURY_RECLASS' AND e.reversed_by IS NULL AND e.reversal_of IS NULL
+         AND l1.account_id = :current AND l1.treasury_account_id = :treasuryId AND ${(0, tenant_1.companySql)("e")}
+       ORDER BY e._uuid DESC LIMIT 1`, { type: sequelize_1.QueryTypes.SELECT, replacements: { visited, current: visited[visited.length - 1], treasuryId }, transaction: t });
+        if (!row)
+            return visited[visited.length - 1];
+        visited.push(Number(row.account_id));
+    }
+};
+/**
+ * ກັບລາຍການ — ໃບໃໝ່ທີ່ສະຫຼັບໜີ້/ມີ ຂອງໃບເດີມ. ວັນທີ: ບໍ່ສົ່ງ = ວັນທີຂອງໃບເດີມ ຖ້າງວດຍັງເປີດ, ປິດແລ້ວ = ມື້ນີ້.
+ * ແຖວຂອງບັນຊີເງິນຄັງ ລົງບັນຊີທີ່ຍອດຂອງມັນຢູ່ດຽວນີ້ (currentTreasuryLedger) — ເອກະສານທີ່ລົງກ່ອນຍ້າຍຍອດ (1110 / 1120)
+ * ກັບລາຍການແລ້ວເງິນຕ້ອງກັບເຂົ້າບັນຊີໃໝ່ ບໍ່ດັ່ງນັ້ນຍອດໃນສະໝຸດບັນຊີກັບຍອດເງິນຄັງບໍ່ກົງກັນ. ໃບຍ້າຍຍອດເອງບໍ່ປ່ຽນ
  */
 const reverseEntry = async (entry, t, options = {}) => {
     if (entry.reversed_by)
@@ -330,6 +352,12 @@ const reverseEntry = async (entry, t, options = {}) => {
     const date = options.date ?? ((await (0, exports.periodLockReason)(entry.entry_date, t)) ? (0, moment_1.default)().utcOffset("+07:00").format("YYYY-MM-DD") : entry.entry_date);
     await (0, exports.assertOpenPeriod)(date, t);
     const lines = await journalLine_1.default.findAll({ where: { entry_id: entry._uuid }, order: [["line_no", "ASC"]], transaction: t });
+    const accountIds = [];
+    for (const l of lines) {
+        accountIds.push(l.treasury_account_id && entry.source_type !== "TREASURY_RECLASS"
+            ? await currentTreasuryLedger(Number(l.account_id), Number(l.treasury_account_id), t)
+            : Number(l.account_id));
+    }
     const reversal = await journalEntry_1.default.create({
         entry_number: await nextEntryNumber(date, t),
         entry_date: date,
@@ -343,10 +371,10 @@ const reverseEntry = async (entry, t, options = {}) => {
         status: 1,
         created_by: options.actorId || null,
     }, { transaction: t });
-    await journalLine_1.default.bulkCreate(lines.map((l) => ({
+    await journalLine_1.default.bulkCreate(lines.map((l, i) => ({
         entry_id: reversal._uuid,
         line_no: l.line_no,
-        account_id: l.account_id,
+        account_id: accountIds[i],
         description: l.description,
         debit: l.credit,
         credit: l.debit,
