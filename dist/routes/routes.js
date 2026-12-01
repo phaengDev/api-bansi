@@ -32,6 +32,7 @@ const menuController_1 = require("../controllers/menuController");
 // ======== bansi (ບັນຊີ)
 const typeAcountController_1 = require("../controllers/bansi/typeAcountController");
 const typeTreasuryController_1 = require("../controllers/bansi/typeTreasuryController");
+const treasuryCategoryController_1 = require("../controllers/bansi/treasuryCategoryController");
 const treasuryAcountController_1 = require("../controllers/bansi/treasuryAcountController");
 const transferMoneyControlle_1 = require("../controllers/bansi/transferMoneyControlle");
 const typeinexpController_1 = require("../controllers/bansi/typeinexpController");
@@ -175,6 +176,11 @@ router.get("/type-account/fetch", typeAcountController_1.getTypeAcount);
 router.get("/type-account/option", typeAcountController_1.getTypeAcountOption);
 router.post("/type-account/create", (0, permission_1.requirePermission)("creates"), typeAcountController_1.createTypeAcount);
 router.put("/type-account/:id", (0, permission_1.requirePermission)("updates"), typeAcountController_1.updateTypeAcount);
+// ========= ປະເພດບັນຊີເງິນຄັງ (1021, 1022 … ບໍ່ຜູກສະກຸນເງິນ) — ສະກຸນເງິນຢູ່ /type-treasury ພາຍໃຕ້ມັນ
+router.get("/treasury-category/fetch", treasuryCategoryController_1.getTreasuryCategories);
+router.post("/treasury-category/create", (0, permission_1.requirePermission)("creates"), treasuryCategoryController_1.createTreasuryCategory);
+router.put("/treasury-category/:id", (0, permission_1.requirePermission)("updates"), treasuryCategoryController_1.updateTreasuryCategory);
+router.delete("/treasury-category/:id", (0, permission_1.requirePermission)("deletes"), treasuryCategoryController_1.deleteTreasuryCategory);
 // ========= ປະເພດບັນຊີ (bansi type treasury) routes — fetch ເປັນ POST ເພາະຮັບ filter { typeId, currencyId } ທາງ body
 router.post("/type-treasury/fetch", typeTreasuryController_1.getTypeTreasury);
 router.post("/type-treasury/create", (0, permission_1.requirePermission)("creates"), typeTreasuryController_1.createTypeTreasury);

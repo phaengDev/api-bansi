@@ -4,47 +4,76 @@ import TypeTreasury from "../../models/typeTreasury";
 import Currency from "../../models/currencyModel";
 import TypeAcount from "../../models/typeAcount";
 import TreasuryAccount from "../../models/treasuryAcount";
+import TreasuryCategory from "../../models/treasuryCategory";
 import { decodeId, sendError } from "./bansiHelpers";
+import { GlError, replyGlError } from "./glCore";
+
+const text = (value: unknown, max = 255) => String(value ?? "").trim().slice(0, max) || null;
 interface QueryParams {
   limit?: string;
   skip?: string;
   orderBy?: string;
   order?: string;
 }
-// created typeTreasury
+/**
+ * POST /type-treasury/create { categoryId, currencyId, treasury_name?, description?, status? } — ເພີ່ມສະກຸນເງິນໃຫ້ປະເພດ:
+ * ລະຫັດ = ລະຫັດປະເພດ + ເລກລຳດັບ (1022 → 10221, 10222 …), ໝວດຕາມປະເພດ, ຊື່ຫວ່າງ = ຊື່ປະເພດ + ສະກຸນເງິນ.
+ * ປະເພດໜຶ່ງມີສະກຸນເງິນໜຶ່ງໄດ້ເທື່ອດຽວ
+ */
 export const createTypeTreasury = async (req: Request, res: Response) => {
-  const transaction = await TypeTreasury.sequelize?.transaction(); // Start transaction
   try {
-    const code = await maxid(TypeTreasury, "_uuid");
-    req.body._uuid = code;
-    const typecode = await codeType(TypeTreasury, "treasury_code", req.body.treasury_code);
-    req.body.treasury_code = typecode;
-    req.body.createdAt = new Date();
-
-    const typeTreasury = await TypeTreasury.create(req.body, { transaction });
-    await transaction?.commit(); // Commit transaction
+    const category = await TreasuryCategory.findByPk(Number(req.body?.categoryId));
+    if (!category) throw new GlError("ກະລຸນາເລືອກປະເພດ");
+    const currency: any = await Currency.findByPk(Number(req.body?.currencyId));
+    if (!currency) throw new GlError("ກະລຸນາເລືອກສະກຸນເງິນ");
+    const twin: any = await TypeTreasury.findOne({ where: { categoryId: category._uuid, currencyId: currency._id } });
+    if (twin) throw new GlError(`ປະເພດ ${category.category_code} ມີສະກຸນເງິນ ${currency.name} ແລ້ວ (${twin.treasury_code})`);
+    const typeTreasury = await TypeTreasury.create({
+      _uuid: await maxid(TypeTreasury, "_uuid"),
+      typeId: category.typeId,
+      categoryId: category._uuid,
+      currencyId: currency._id,
+      treasury_code: await codeType(TypeTreasury, "treasury_code", category.category_code),
+      treasury_name: text(req.body?.treasury_name) ?? `${category.category_name} ${currency.laos || currency.name}`,
+      description: text(req.body?.description),
+      status: Number(req.body?.status ?? 1) === 0 ? 0 : 1,
+      createdAt: new Date(),
+    } as any);
     res.status(200).json({ message: "Successfully created typeTreasury", typeTreasury });
   } catch (error) {
-    await transaction?.rollback(); // ຢ່າປ່ອຍ transaction ຄ້າງ — ບໍ່ດັ່ງນັ້ນ connection ຈະຄ້າງຢູ່ pool
-    console.error("Error creating typeTreasury:", error);
-    // ສົ່ງເຫດຜົນຈິງ (ເຊັ່ນ SQL error) ກັບໄປໃຫ້ໜ້າຈໍສະແດງໄດ້
-    res.status(500).json({ message: (error as any)?.parent?.sqlMessage ?? (error as Error)?.message ?? "Error creating typeTreasury", error });
+    if (!replyGlError(res, error)) sendError(res, error, "Error creating typeTreasury");
   }
 };
-// updated typeTreasury
+
+/**
+ * PUT /type-treasury/:id { treasury_name, description, status, currencyId? } — ລະຫັດ ແລະ ປະເພດ ປ່ຽນບໍ່ໄດ້;
+ * ປ່ຽນສະກຸນເງິນໄດ້ສະເພາະຕອນຍັງບໍ່ມີບັນຊີເງິນຄັງ (ຍອດເງິນຂອງບັນຊີເປັນສະກຸນເດີມ)
+ */
 export const updateTypeTreasury = async (req: Request<{ id: string }>, res: Response) => {
   try {
-    if (!req.body.createdAt) {
-      req.body.createdAt = new Date();
+    const row: any = await TypeTreasury.findByPk(Number(decodeId(req)));
+    if (!row) throw new GlError("ບໍ່ພົບປະເພດບັນຊີ");
+    const patch: Record<string, unknown> = { updatedAt: new Date() };
+    if (req.body?.treasury_name !== undefined) {
+      const name = text(req.body.treasury_name);
+      if (!name) throw new GlError("ກະລຸນາປ້ອນຊື່");
+      patch.treasury_name = name;
     }
-    const _uuid = atob(req.params.id);
-    const type = await TypeTreasury.update(req.body, {
-      where: { _uuid: _uuid },
-    });
-    res.status(200).json({ message: "Successfully updating typeTreasury", data: type });
+    if (req.body?.description !== undefined) patch.description = text(req.body.description);
+    if (req.body?.status !== undefined) patch.status = Number(req.body.status) === 0 ? 0 : 1;
+    const currencyId = Number(req.body?.currencyId);
+    if (currencyId && currencyId !== Number(row.currencyId)) {
+      const used = await TreasuryAccount.count({ where: { type_treasuryid: row._uuid } });
+      if (used) throw new GlError(`ປ່ຽນສະກຸນເງິນບໍ່ໄດ້ — ມີບັນຊີເງິນຄັງ ${used} ບັນຊີ ໃຊ້ຢູ່`);
+      if (row.categoryId && (await TypeTreasury.count({ where: { categoryId: row.categoryId, currencyId } }))) {
+        throw new GlError("ປະເພດນີ້ມີສະກຸນເງິນນີ້ແລ້ວ");
+      }
+      patch.currencyId = currencyId;
+    }
+    await row.update(patch);
+    res.status(200).json({ message: "Successfully updating typeTreasury", data: row });
   } catch (error) {
-    // ສົ່ງເຫດຜົນຈິງ (ເຊັ່ນ SQL error) ກັບໄປໃຫ້ໜ້າຈໍສະແດງໄດ້
-    res.status(500).json({ message: (error as any)?.parent?.sqlMessage ?? (error as Error)?.message ?? "Error updating typeTreasury", error });
+    if (!replyGlError(res, error)) sendError(res, error, "Error updating typeTreasury");
   }
 };
 // delete typeTreasury — ລຶບບໍ່ໄດ້ຖ້າຍັງມີບັນຊີເງິນຄັງ (tbl_treasury_account) ໃຊ້ປະເພດນີ້ຢູ່
@@ -102,6 +131,7 @@ export const getTypeTreasury = async (
           model: TypeAcount,
           as: 'types',
         },
+        { model: TreasuryCategory, as: 'category' },
       ],
     });
     res.status(200).json({

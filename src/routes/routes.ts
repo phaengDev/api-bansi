@@ -41,6 +41,7 @@ import { USER_ADMIN_MENU_PATH, getAllMainMenus, getMainMenus } from "../controll
 // ======== bansi (ບັນຊີ)
 import { createTypeAcount, updateTypeAcount, getTypeAcount, getTypeAcountOption } from "../controllers/bansi/typeAcountController";
 import { createTypeTreasury, updateTypeTreasury, deleteTypeTreasury, getTypeTreasury,getTypeTreasurOption, getTreasurbytype } from "../controllers/bansi/typeTreasuryController";
+import { createTreasuryCategory, deleteTreasuryCategory, getTreasuryCategories, updateTreasuryCategory } from "../controllers/bansi/treasuryCategoryController";
 import {
     createTreasuryAcount,
     updateTreasuryAcount,
@@ -262,6 +263,11 @@ router.get("/type-account/fetch", getTypeAcount);
 router.get("/type-account/option", getTypeAcountOption);
 router.post("/type-account/create", requirePermission("creates"), createTypeAcount);
 router.put("/type-account/:id", requirePermission("updates"), updateTypeAcount);
+// ========= ປະເພດບັນຊີເງິນຄັງ (1021, 1022 … ບໍ່ຜູກສະກຸນເງິນ) — ສະກຸນເງິນຢູ່ /type-treasury ພາຍໃຕ້ມັນ
+router.get("/treasury-category/fetch", getTreasuryCategories);
+router.post("/treasury-category/create", requirePermission("creates"), createTreasuryCategory);
+router.put("/treasury-category/:id", requirePermission("updates"), updateTreasuryCategory);
+router.delete("/treasury-category/:id", requirePermission("deletes"), deleteTreasuryCategory);
 // ========= ປະເພດບັນຊີ (bansi type treasury) routes — fetch ເປັນ POST ເພາະຮັບ filter { typeId, currencyId } ທາງ body
 router.post("/type-treasury/fetch", getTypeTreasury);
 router.post("/type-treasury/create", requirePermission("creates"), createTypeTreasury);
