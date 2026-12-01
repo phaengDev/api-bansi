@@ -171,6 +171,13 @@ export const categoryAccountId = async (categoryId: number | null | undefined, k
   (categoryId ? await mappedAccountId("FINANCE_CATEGORY", categoryId, t) : null) ??
   roleAccountId(kind === 1 ? "DEFAULT_REVENUE" : "DEFAULT_EXPENSE", t);
 
+/**
+ * ລາຍການຍ່ອຍຂອງລາຍຮັບ / ລາຍຈ່າຍ → ບັນຊີ: ທີ່ຜູກກັບລາຍການຍ່ອຍ → ທີ່ຜູກກັບປະເພດຂອງມັນ (ຄ່າຂອງທັງກຸ່ມ) → ບັນຊີເລີ່ມຕົ້ນ.
+ * ລາຍການຍ່ອຍທີ່ເພີ່ມໃໝ່ ແລະ ຍັງບໍ່ຜູກ ຈຶ່ງຕາມປະເພດຂອງມັນເອງ
+ */
+export const subCategoryAccountId = async (subId: number | null | undefined, categoryId: number | null | undefined, kind: 1 | 2, t: Transaction) =>
+  (subId ? await mappedAccountId("FINANCE_SUBCATEGORY", subId, t) : null) ?? categoryAccountId(categoryId, kind, t);
+
 /** ບັນຊີເງິນຄັງ → ບັນຊີທີ່ຜູກ ຫຼື ເງິນສົດ/ເງິນຝາກ ເລີ່ມຕົ້ນ ຕາມໝວດຂອງບັນຊີ */
 export const treasuryAccountId = async (treasuryId: number, isCash: boolean, t: Transaction) =>
   (await mappedAccountId("TREASURY_ACCOUNT", treasuryId, t)) ?? roleAccountId(isCash ? "DEFAULT_CASH" : "DEFAULT_BANK", t);

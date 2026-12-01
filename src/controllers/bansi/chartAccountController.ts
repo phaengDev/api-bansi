@@ -4,6 +4,7 @@ import ChartAccount from "../../models/chartAccount";
 import GlMapping from "../../models/glMapping";
 import JournalLine from "../../models/journalLine";
 import FinanceCategories from "../../models/typeIncomeModel";
+import FinanceSubCategory from "../../models/financeSubCategory";
 import TreasuryAccount from "../../models/treasuryAcount";
 import TypeTreasury from "../../models/typeTreasury";
 import TypeAcount from "../../models/typeAcount";
@@ -218,9 +219,10 @@ export const deleteChartAccount = async (req: Request<{ id: string }>, res: Resp
 export const getGlMappings = async (_req: Request, res: Response) => {
   try {
     if (!(await glReady())) return notReady(res);
-    const [mappings, categories, treasuries] = await Promise.all([
+    const [mappings, categories, subCategories, treasuries] = await Promise.all([
       GlMapping.findAll(),
       FinanceCategories.findAll({ order: [["typestatus", "ASC"], ["type_code", "ASC"]] }),
+      FinanceSubCategory.findAll({ attributes: ["_uuid", "category_id", "name", "sort", "status"], order: [["category_id", "ASC"], ["sort", "ASC"], ["_uuid", "ASC"]] }),
       TreasuryAccount.findAll({
         order: [["_uuid", "ASC"]],
         attributes: ["_uuid", "account_code", "acountName", "acount_number", "status"],
@@ -242,6 +244,8 @@ export const getGlMappings = async (_req: Request, res: Response) => {
       mappings,
       roles: Object.entries(ROLES).map(([key, r]) => ({ key, groups: r.groups })),
       categories,
+      /** ລາຍການຍ່ອຍ — ຜູກບັນຊີຂອງມັນເອງໄດ້ (FINANCE_SUBCATEGORY), ບໍ່ຜູກ = ຕາມປະເພດ */
+      sub_categories: subCategories,
       treasuries: treasuries.map((a: any) => {
         const r = a.get({ plain: true });
         return { ...r, isCash: String(r.treasury?.types?.type_code ?? "") === CASH_CLASS_CODE };
@@ -269,7 +273,7 @@ export const saveGlMappings = async (req: Request, res: Response) => {
       const sourceType = String(item?.source_type ?? "");
       const sourceKey = String(item?.source_key ?? "");
       const accountId = item?.account_id ? Number(item.account_id) : null;
-      if (!["ROLE", "FINANCE_CATEGORY", "TREASURY_ACCOUNT"].includes(sourceType) || !sourceKey) {
+      if (!["ROLE", "FINANCE_CATEGORY", "FINANCE_SUBCATEGORY", "TREASURY_ACCOUNT"].includes(sourceType) || !sourceKey) {
         throw new GlError("ຂໍ້ມູນການຜູກບັນຊີບໍ່ຖືກຕ້ອງ");
       }
       if (sourceType === "ROLE" && !ROLES[sourceKey]) throw new GlError(`ບໍ່ຮູ້ຈັກບົດບາດ ${sourceKey}`);

@@ -9,6 +9,7 @@ const chartAccount_1 = __importDefault(require("../../models/chartAccount"));
 const glMapping_1 = __importDefault(require("../../models/glMapping"));
 const journalLine_1 = __importDefault(require("../../models/journalLine"));
 const typeIncomeModel_1 = __importDefault(require("../../models/typeIncomeModel"));
+const financeSubCategory_1 = __importDefault(require("../../models/financeSubCategory"));
 const treasuryAcount_1 = __importDefault(require("../../models/treasuryAcount"));
 const typeTreasury_1 = __importDefault(require("../../models/typeTreasury"));
 const typeAcount_1 = __importDefault(require("../../models/typeAcount"));
@@ -235,9 +236,10 @@ const getGlMappings = async (_req, res) => {
     try {
         if (!(await (0, glCore_1.glReady)()))
             return notReady(res);
-        const [mappings, categories, treasuries] = await Promise.all([
+        const [mappings, categories, subCategories, treasuries] = await Promise.all([
             glMapping_1.default.findAll(),
             typeIncomeModel_1.default.findAll({ order: [["typestatus", "ASC"], ["type_code", "ASC"]] }),
+            financeSubCategory_1.default.findAll({ attributes: ["_uuid", "category_id", "name", "sort", "status"], order: [["category_id", "ASC"], ["sort", "ASC"], ["_uuid", "ASC"]] }),
             treasuryAcount_1.default.findAll({
                 order: [["_uuid", "ASC"]],
                 attributes: ["_uuid", "account_code", "acountName", "acount_number", "status"],
@@ -259,6 +261,8 @@ const getGlMappings = async (_req, res) => {
             mappings,
             roles: Object.entries(glCore_1.ROLES).map(([key, r]) => ({ key, groups: r.groups })),
             categories,
+            /** ລາຍການຍ່ອຍ — ຜູກບັນຊີຂອງມັນເອງໄດ້ (FINANCE_SUBCATEGORY), ບໍ່ຜູກ = ຕາມປະເພດ */
+            sub_categories: subCategories,
             treasuries: treasuries.map((a) => {
                 const r = a.get({ plain: true });
                 return { ...r, isCash: String(r.treasury?.types?.type_code ?? "") === journalHelpers_1.CASH_CLASS_CODE };
@@ -287,7 +291,7 @@ const saveGlMappings = async (req, res) => {
             const sourceType = String(item?.source_type ?? "");
             const sourceKey = String(item?.source_key ?? "");
             const accountId = item?.account_id ? Number(item.account_id) : null;
-            if (!["ROLE", "FINANCE_CATEGORY", "TREASURY_ACCOUNT"].includes(sourceType) || !sourceKey) {
+            if (!["ROLE", "FINANCE_CATEGORY", "FINANCE_SUBCATEGORY", "TREASURY_ACCOUNT"].includes(sourceType) || !sourceKey) {
                 throw new glCore_1.GlError("ຂໍ້ມູນການຜູກບັນຊີບໍ່ຖືກຕ້ອງ");
             }
             if (sourceType === "ROLE" && !glCore_1.ROLES[sourceKey])

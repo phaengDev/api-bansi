@@ -12,8 +12,8 @@ import JournalEntry from "../../models/journalEntry";
 import JournalLine from "../../models/journalLine";
 import { BUSINESS_OFFSET, categoryIdOfSub, isCashAccount } from "./journalHelpers";
 import {
-  CREDIT, DEBIT, DraftLine, GlError, activeEntryOf, categoryAccountId, glReady, postSource, rateOf,
-  reverseSource, roleAccountId, round2, treasuryAccountId,
+  CREDIT, DEBIT, DraftLine, GlError, activeEntryOf, glReady, postSource, rateOf,
+  reverseSource, roleAccountId, round2, subCategoryAccountId, treasuryAccountId,
 } from "./glCore";
 
 /**
@@ -51,6 +51,10 @@ export const treasurySide = async (treasuryId: number, date: string, t: Transact
 /** ວັນທີທຸລະກິດ (ລາວ) ຂອງ createdAt — ເອກະສານທີ່ບໍ່ມີຖັນວັນທີ (ໂອນເງິນ) ຫຼື ແຖວເກົ່າ */
 const laoDateOf = (value: Date | string) => moment(value).utcOffset(BUSINESS_OFFSET).format("YYYY-MM-DD");
 
+/** ບັນຊີລາຍຮັບ / ລາຍຈ່າຍຂອງເອກະສານ ຕາມລາຍການຍ່ອຍທີ່ເລືອກ (ລາຍການຍ່ອຍ → ປະເພດ → ບັນຊີເລີ່ມຕົ້ນ) */
+const entryAccountId = async (subId: unknown, kind: 1 | 2, t: Transaction) =>
+  subCategoryAccountId(Number(subId) || null, await categoryIdOfSub(subId, t), kind, t);
+
 export const postIncome = async (row: any, t: Transaction, actorId?: number | null) => {
   if (!(await glReady(t))) return null;
   const date = row.income_date || laoDateOf(row.createdAt);
@@ -60,7 +64,7 @@ export const postIncome = async (row: any, t: Transaction, actorId?: number | nu
   const common = { currencyId: cash.currencyId, rate: cash.rate };
   const lines: DraftLine[] = [
     { ...common, accountId: cash.accountId, side: DEBIT, amount: total, treasuryAccountId: Number(row.acount_id_fk) },
-    { ...common, accountId: await categoryAccountId(await categoryIdOfSub(row.sub_category_id, t), 1, t), side: CREDIT, amount: round2(total - tax) },
+    { ...common, accountId: await entryAccountId(row.sub_category_id, 1, t), side: CREDIT, amount: round2(total - tax) },
   ];
   if (tax) lines.push({ ...common, accountId: await roleAccountId("VAT_OUTPUT", t), side: CREDIT, amount: tax });
   return postSource({
@@ -77,7 +81,7 @@ export const postExpense = async (row: any, t: Transaction, actorId?: number | n
   const tax = round2(Number(row.tax) || 0);
   const common = { currencyId: cash.currencyId, rate: cash.rate };
   const lines: DraftLine[] = [
-    { ...common, accountId: await categoryAccountId(await categoryIdOfSub(row.sub_category_id, t), 2, t), side: DEBIT, amount: round2(total - tax) },
+    { ...common, accountId: await entryAccountId(row.sub_category_id, 2, t), side: DEBIT, amount: round2(total - tax) },
   ];
   if (tax) lines.push({ ...common, accountId: await roleAccountId("VAT_INPUT", t), side: DEBIT, amount: tax });
   lines.push({ ...common, accountId: cash.accountId, side: CREDIT, amount: total, treasuryAccountId: Number(row.acount_id_fk) });

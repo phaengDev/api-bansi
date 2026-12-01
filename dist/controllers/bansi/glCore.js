@@ -3,7 +3,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.reverseSource = exports.reverseEntry = exports.postSource = exports.activeEntryOf = exports.postEntry = exports.treasuryAccountId = exports.categoryAccountId = exports.roleAccountId = exports.assertOpenPeriod = exports.periodLockReason = exports.lockDateOf = exports.closedFiscalOf = exports.rateOf = exports.isBaseCurrency = exports.glReady = exports.round2 = exports.replyGlError = exports.GlError = exports.ROLES = exports.TYPES_BY_GROUP = exports.GROUP_SIDE = exports.BASE_CURRENCY = exports.CREDIT = exports.DEBIT = void 0;
+exports.reverseSource = exports.reverseEntry = exports.postSource = exports.activeEntryOf = exports.postEntry = exports.treasuryAccountId = exports.subCategoryAccountId = exports.categoryAccountId = exports.roleAccountId = exports.assertOpenPeriod = exports.periodLockReason = exports.lockDateOf = exports.closedFiscalOf = exports.rateOf = exports.isBaseCurrency = exports.glReady = exports.round2 = exports.replyGlError = exports.GlError = exports.ROLES = exports.TYPES_BY_GROUP = exports.GROUP_SIDE = exports.BASE_CURRENCY = exports.CREDIT = exports.DEBIT = void 0;
 const sequelize_1 = require("sequelize");
 const moment_1 = __importDefault(require("moment"));
 const database_1 = __importDefault(require("../../config/database"));
@@ -176,6 +176,12 @@ exports.roleAccountId = roleAccountId;
 const categoryAccountId = async (categoryId, kind, t) => (categoryId ? await mappedAccountId("FINANCE_CATEGORY", categoryId, t) : null) ??
     (0, exports.roleAccountId)(kind === 1 ? "DEFAULT_REVENUE" : "DEFAULT_EXPENSE", t);
 exports.categoryAccountId = categoryAccountId;
+/**
+ * ລາຍການຍ່ອຍຂອງລາຍຮັບ / ລາຍຈ່າຍ → ບັນຊີ: ທີ່ຜູກກັບລາຍການຍ່ອຍ → ທີ່ຜູກກັບປະເພດຂອງມັນ (ຄ່າຂອງທັງກຸ່ມ) → ບັນຊີເລີ່ມຕົ້ນ.
+ * ລາຍການຍ່ອຍທີ່ເພີ່ມໃໝ່ ແລະ ຍັງບໍ່ຜູກ ຈຶ່ງຕາມປະເພດຂອງມັນເອງ
+ */
+const subCategoryAccountId = async (subId, categoryId, kind, t) => (subId ? await mappedAccountId("FINANCE_SUBCATEGORY", subId, t) : null) ?? (0, exports.categoryAccountId)(categoryId, kind, t);
+exports.subCategoryAccountId = subCategoryAccountId;
 /** ບັນຊີເງິນຄັງ → ບັນຊີທີ່ຜູກ ຫຼື ເງິນສົດ/ເງິນຝາກ ເລີ່ມຕົ້ນ ຕາມໝວດຂອງບັນຊີ */
 const treasuryAccountId = async (treasuryId, isCash, t) => (await mappedAccountId("TREASURY_ACCOUNT", treasuryId, t)) ?? (0, exports.roleAccountId)(isCash ? "DEFAULT_CASH" : "DEFAULT_BANK", t);
 exports.treasuryAccountId = treasuryAccountId;

@@ -5,7 +5,8 @@ import { companyScoped } from "../utils/tenant";
 
 /**
  * ການຜູກບັນຊີ (tbl_gl_mapping) — ROLE (source_key = ຊື່ບົດບາດ ເຊັ່ນ VAT_OUTPUT),
- * FINANCE_CATEGORY / TREASURY_ACCOUNT (source_key = _uuid) → ບັນຊີໃນຜັງ (account_id).
+ * FINANCE_CATEGORY / FINANCE_SUBCATEGORY / TREASURY_ACCOUNT (source_key = _uuid) → ບັນຊີໃນຜັງ (account_id).
+ * ລາຍການຍ່ອຍທີ່ບໍ່ຜູກ ໃຊ້ບັນຊີຂອງປະເພດມັນ, ປະເພດທີ່ບໍ່ຜູກ ໃຊ້ບັນຊີເລີ່ມຕົ້ນ (subCategoryAccountId)
  * ຕາຕະລາງສ້າງດ້ວຍ autoSync; ບົດບາດເລີ່ມຕົ້ນ ໃສ່ໃຫ້ຕອນເປີດ server (controllers/bansi/glSeed.ts)
  */
 class GlMapping extends Model {

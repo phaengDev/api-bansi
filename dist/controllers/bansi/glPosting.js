@@ -50,6 +50,8 @@ const treasurySide = async (treasuryId, date, t) => {
 exports.treasurySide = treasurySide;
 /** ວັນທີທຸລະກິດ (ລາວ) ຂອງ createdAt — ເອກະສານທີ່ບໍ່ມີຖັນວັນທີ (ໂອນເງິນ) ຫຼື ແຖວເກົ່າ */
 const laoDateOf = (value) => (0, moment_1.default)(value).utcOffset(journalHelpers_1.BUSINESS_OFFSET).format("YYYY-MM-DD");
+/** ບັນຊີລາຍຮັບ / ລາຍຈ່າຍຂອງເອກະສານ ຕາມລາຍການຍ່ອຍທີ່ເລືອກ (ລາຍການຍ່ອຍ → ປະເພດ → ບັນຊີເລີ່ມຕົ້ນ) */
+const entryAccountId = async (subId, kind, t) => (0, glCore_1.subCategoryAccountId)(Number(subId) || null, await (0, journalHelpers_1.categoryIdOfSub)(subId, t), kind, t);
 const postIncome = async (row, t, actorId) => {
     if (!(await (0, glCore_1.glReady)(t)))
         return null;
@@ -60,7 +62,7 @@ const postIncome = async (row, t, actorId) => {
     const common = { currencyId: cash.currencyId, rate: cash.rate };
     const lines = [
         { ...common, accountId: cash.accountId, side: glCore_1.DEBIT, amount: total, treasuryAccountId: Number(row.acount_id_fk) },
-        { ...common, accountId: await (0, glCore_1.categoryAccountId)(await (0, journalHelpers_1.categoryIdOfSub)(row.sub_category_id, t), 1, t), side: glCore_1.CREDIT, amount: (0, glCore_1.round2)(total - tax) },
+        { ...common, accountId: await entryAccountId(row.sub_category_id, 1, t), side: glCore_1.CREDIT, amount: (0, glCore_1.round2)(total - tax) },
     ];
     if (tax)
         lines.push({ ...common, accountId: await (0, glCore_1.roleAccountId)("VAT_OUTPUT", t), side: glCore_1.CREDIT, amount: tax });
@@ -79,7 +81,7 @@ const postExpense = async (row, t, actorId) => {
     const tax = (0, glCore_1.round2)(Number(row.tax) || 0);
     const common = { currencyId: cash.currencyId, rate: cash.rate };
     const lines = [
-        { ...common, accountId: await (0, glCore_1.categoryAccountId)(await (0, journalHelpers_1.categoryIdOfSub)(row.sub_category_id, t), 2, t), side: glCore_1.DEBIT, amount: (0, glCore_1.round2)(total - tax) },
+        { ...common, accountId: await entryAccountId(row.sub_category_id, 2, t), side: glCore_1.DEBIT, amount: (0, glCore_1.round2)(total - tax) },
     ];
     if (tax)
         lines.push({ ...common, accountId: await (0, glCore_1.roleAccountId)("VAT_INPUT", t), side: glCore_1.DEBIT, amount: tax });
