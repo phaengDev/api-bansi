@@ -36,7 +36,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.getDashboard = exports.deleteCollection = exports.createCollection = exports.getCollections = exports.undoWaiver = exports.decideWaiver = exports.waivePenalty = exports.collectContract = exports.quoteContract = void 0;
+exports.getDashboard = exports.deleteCollection = exports.createCollection = exports.getDueCalendar = exports.getCollections = exports.undoWaiver = exports.decideWaiver = exports.waivePenalty = exports.collectContract = exports.quoteContract = void 0;
 const sequelize_1 = require("sequelize");
 const moment_1 = __importDefault(require("moment"));
 const database_1 = __importDefault(require("../../config/database"));
@@ -356,6 +356,57 @@ const getCollections = async (_req, res) => {
     }
 };
 exports.getCollections = getCollections;
+/**
+ * GET /credit/calendar?month=YYYY-MM — ປະຕິທິນນັດຊຳລະ: ທຸກງວດຂອງສັນຍາສິນເຊື່ອທີ່ຄົບກຳນົດໃນເດືອນນັ້ນ ພ້ອມສະຖານະ
+ * (paid ຈ່າຍແລ້ວ / partial ຈ່າຍບາງສ່ວນ / overdue ກາຍກຳນົດ / upcoming ຍັງບໍ່ຮອດ). ງວດທີ່ບໍ່ຕ້ອງຈ່າຍແລ້ວ (ປິດກ່ອນກຳນົດ,
+ * ຍອດຍົກມາ, ສັນຍາທີ່ປັບໂຄງສ້າງ / ຕັດໜີ້ສູນ) ບໍ່ສະແດງ — ຍົກເວັ້ນງວດທີ່ຈ່າຍແລ້ວແທ້
+ */
+const getDueCalendar = async (req, res) => {
+    try {
+        if (!(await (0, glCore_1.glReady)()))
+            throw new glCore_1.GlError("ຍັງບໍ່ໄດ້ເປີດໃຊ້ລະບົບບັນຊີຄູ່");
+        const today = (0, journalHelpers_1.todayLao)();
+        const month = /^\d{4}-(0[1-9]|1[0-2])$/.test(String(req.query.month ?? "")) ? String(req.query.month) : today.slice(0, 7);
+        const from = `${month}-01`;
+        const to = (0, moment_1.default)(from).endOf("month").format("YYYY-MM-DD");
+        const due = await loan_1.LoanInstallment.findAll({ where: { due_date: { [sequelize_1.Op.between]: [from, to] } }, attributes: ["loan_id"], raw: true });
+        const ids = [...new Set(due.map((d) => Number(d.loan_id)))];
+        const loans = ids.length ? await loan_1.default.findAll({ where: { _uuid: ids, direction: loanController_1.LENT, customer_id: { [sequelize_1.Op.ne]: null } } }) : [];
+        if (!loans.length) {
+            res.status(200).json({ data: [], month, today });
+            return;
+        }
+        const loanIds = loans.map((l) => l._uuid);
+        const [installments, payments, customers, currencies] = await Promise.all([
+            loan_1.LoanInstallment.findAll({ where: { loan_id: loanIds }, order: [["loan_id", "ASC"], ["no", "ASC"]] }),
+            loan_1.LoanPayment.findAll({ where: { loan_id: loanIds, status: ACTIVE } }),
+            loanCredit_1.LoanCustomer.findAll({ where: { _uuid: [...new Set(loans.map((l) => Number(l.customer_id)))] }, attributes: ["_uuid", "full_name", "phone"], raw: true }),
+            (0, loanController_1.currencyMap)(),
+        ]);
+        const data = loans.flatMap((loan) => {
+            const stored = installments.filter((x) => x.loan_id === loan._uuid).map((x) => ({
+                no: x.no, due_date: String(x.due_date), principal: num(x.principal), interest: num(x.interest), settled: Number(x.settled) === 1,
+            }));
+            const special = (0, creditPenalty_1.closedSpecially)(loan);
+            const customer = customers.find((c) => Number(c._uuid) === Number(loan.customer_id));
+            const currency = currencies.get(Number(loan.currency_id));
+            return (0, loanController_1.summarize)(loan, stored, (0, loanController_1.paymentsOf)(payments.filter((p) => p.loan_id === loan._uuid))).rows
+                .filter((row) => row.due_date >= from && row.due_date <= to)
+                .filter((row) => (special ? row.state === "paid" : ["paid", "partial", "overdue", "upcoming"].includes(row.state)))
+                .map((row) => ({
+                date: row.due_date, loan_id: loan._uuid, loan_code: loan.loan_code, no: row.no,
+                customer: customer ? { name: customer.full_name, phone: customer.phone } : { name: loan.counterparty, phone: null },
+                amount: row.payment, remaining: (0, glCore_1.round2)(row.due_principal + row.due_interest), state: row.state,
+                currency: currency ? { _id: currency._id, name: currency.name, genus: currency.genus } : null,
+            }));
+        }).sort((a, b) => a.date.localeCompare(b.date) || a.loan_code.localeCompare(b.loan_code));
+        res.status(200).json({ data, month, today });
+    }
+    catch (error) {
+        (0, loanController_1.fail)(res, error, "Error getting due calendar");
+    }
+};
+exports.getDueCalendar = getDueCalendar;
 /** POST /credit/collection { loan_id, method, result, promise_date?, promise_amount?, note?, contact_date? } — ບັນທຶກການຕິດຕາມ */
 const createCollection = async (req, res) => {
     try {
@@ -413,11 +464,14 @@ const getDashboard = async (req, res) => {
         const contracts = await (0, creditController_1.contractsWithSummary)({});
         const ids = contracts.map((c) => c._uuid);
         const monthStart = (0, moment_1.default)(to).startOf("month").subtract(11, "months").format("YYYY-MM-DD");
-        const [payments, waivers, pnl] = await Promise.all([
+        const [payments, waivers, pnl, restructures] = await Promise.all([
             ids.length ? loan_1.LoanPayment.findAll({ where: { loan_id: ids, status: ACTIVE, pay_date: { [sequelize_1.Op.gte]: from < monthStart ? from : monthStart, [sequelize_1.Op.lte]: to } } }) : [],
             ids.length ? loanCredit_1.LoanPenalty.findAll({ where: { loan_id: ids, status: creditPenalty_1.PENALTY_WAIVED, calc_date: { [sequelize_1.Op.between]: [from, to] } } }) : [],
             (0, taxReportController_1.pnlOf)(from, to),
+            loanCredit_1.LoanRestructure.findAll({ where: { status: ACTIVE }, attributes: ["new_loan_id"], raw: true }),
         ]);
+        /** ສັນຍາທີ່ເກີດຈາກການປັບໂຄງສ້າງ — ບໍ່ແມ່ນເງິນທີ່ປ່ອຍອອກໃໝ່ (ຍອດຍ້າຍມາຈາກສັນຍາເດີມ) */
+        const restructuredInto = new Set(restructures.map((x) => Number(x.new_loan_id)).filter(Boolean));
         const months = Array.from({ length: 12 }, (_, i) => (0, moment_1.default)(monthStart).add(i, "months").format("YYYY-MM"));
         const currencies = new Map();
         for (const c of contracts) {
@@ -476,6 +530,27 @@ const getDashboard = async (req, res) => {
                     disbursed_total: r(list.reduce((n, c) => n + c.principal, 0)),
                     closed: list.length - open.length,
                 },
+                /**
+                 * ທັງໝົດຕັ້ງແຕ່ເລີ່ມ (ບໍ່ຂຶ້ນກັບຊ່ວງວັນທີ): ປ່ອຍກູ້ (ເງິນທີ່ຈ່າຍອອກແທ້ — ບໍ່ນັບສັນຍາທີ່ເກີດຈາກການປັບໂຄງສ້າງ),
+                 * ຕົ້ນທຶນເກັບຄືນ, ຄົງຄ້າງ (ແຍກກາຍກຳນົດ), ຕັດເປັນໜີ້ສູນ, ດອກເບ້ຍ / ຄ່າທຳນຽມ / ຄ່າປັບທີ່ໄດ້ຮັບ ແລະ ດອກເບ້ຍທີ່ຍັງຈະໄດ້ຕາມຕາຕະລາງ
+                 */
+                lifetime: (() => {
+                    const cash = list.filter((c) => !restructuredInto.has(c._uuid));
+                    const sum = (rows, pick) => r(rows.reduce((n, c) => n + pick(c), 0));
+                    return {
+                        contracts: cash.length,
+                        customers: new Set(cash.map((c) => c.customer_id)).size,
+                        lent: sum(cash, (c) => c.principal),
+                        collected: sum(list, (c) => c.paid_principal),
+                        outstanding,
+                        overdue_outstanding: sum(open.filter((c) => c.days_overdue > 0), (c) => c.outstanding),
+                        written_off: sum(list.filter((c) => Number(c.close_reason) === 4), (c) => c.closed_balance),
+                        interest: sum(list, (c) => c.paid_interest),
+                        fees: sum(list, (c) => num(c.upfront_fee) + c.paid_fee),
+                        penalty: sum(list, (c) => c.paid_penalty),
+                        interest_ahead: sum(open, (c) => Math.max(0, c.total_interest - c.paid_interest)),
+                    };
+                })(),
                 par: { par1: par(1), par30: par(30), par90: par(90) },
                 aging: creditPenalty_1.AGING.map((b) => {
                     const rows = open.filter((c) => c.aging === b.key);

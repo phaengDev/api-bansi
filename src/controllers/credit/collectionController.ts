@@ -2,16 +2,16 @@ import { Request, Response } from "express";
 import { Op, Transaction } from "sequelize";
 import moment from "moment";
 import sequelize from "../../config/database";
-import Loan, { LoanPayment } from "../../models/loan";
-import { LoanCollection, LoanNotice, LoanPenalty, LoanProduct } from "../../models/loanCredit";
+import Loan, { LoanInstallment, LoanPayment } from "../../models/loan";
+import { LoanCollection, LoanCustomer, LoanNotice, LoanPenalty, LoanProduct, LoanRestructure } from "../../models/loanCredit";
 import { GlError, glReady, round2 } from "../bansi/glCore";
 import { actorOf, toDateOnly } from "../bansi/bansiHelpers";
 import { todayLao } from "../bansi/journalHelpers";
-import { currencyDecimals, fail, installmentsOf, paymentsOf, recordLoanPayment, summarize } from "../bansi/loanController";
+import { currencyDecimals, currencyMap, fail, installmentsOf, LENT, paymentsOf, recordLoanPayment, summarize } from "../bansi/loanController";
 import { pnlOf } from "../bansi/taxReportController";
 import { roundTo } from "../../utils/loanSchedule";
 import { spreadOldestFirst, splitAmount } from "../../utils/loanPenalty";
-import { AGING, PENALTY_PAID, PENALTY_WAIVED, PENALTY_WAIVE_PENDING, PENALTY_WAIVE_REJECTED, penaltyState } from "./creditPenalty";
+import { AGING, closedSpecially, PENALTY_PAID, PENALTY_WAIVED, PENALTY_WAIVE_PENDING, PENALTY_WAIVE_REJECTED, penaltyState } from "./creditPenalty";
 import AccountSetting from "../../models/accountSetting";
 import { contractsWithSummary, userNames } from "./creditController";
 import { applyPrepay, planPrepay, regularPart, type PrepayMode } from "./creditPrepay";
@@ -305,6 +305,55 @@ export const getCollections = async (_req: Request, res: Response) => {
   }
 };
 
+/**
+ * GET /credit/calendar?month=YYYY-MM — ປະຕິທິນນັດຊຳລະ: ທຸກງວດຂອງສັນຍາສິນເຊື່ອທີ່ຄົບກຳນົດໃນເດືອນນັ້ນ ພ້ອມສະຖານະ
+ * (paid ຈ່າຍແລ້ວ / partial ຈ່າຍບາງສ່ວນ / overdue ກາຍກຳນົດ / upcoming ຍັງບໍ່ຮອດ). ງວດທີ່ບໍ່ຕ້ອງຈ່າຍແລ້ວ (ປິດກ່ອນກຳນົດ,
+ * ຍອດຍົກມາ, ສັນຍາທີ່ປັບໂຄງສ້າງ / ຕັດໜີ້ສູນ) ບໍ່ສະແດງ — ຍົກເວັ້ນງວດທີ່ຈ່າຍແລ້ວແທ້
+ */
+export const getDueCalendar = async (req: Request, res: Response) => {
+  try {
+    if (!(await glReady())) throw new GlError("ຍັງບໍ່ໄດ້ເປີດໃຊ້ລະບົບບັນຊີຄູ່");
+    const today = todayLao();
+    const month = /^\d{4}-(0[1-9]|1[0-2])$/.test(String(req.query.month ?? "")) ? String(req.query.month) : today.slice(0, 7);
+    const from = `${month}-01`;
+    const to = moment(from).endOf("month").format("YYYY-MM-DD");
+    const due = await LoanInstallment.findAll({ where: { due_date: { [Op.between]: [from, to] } }, attributes: ["loan_id"], raw: true });
+    const ids = [...new Set(due.map((d: any) => Number(d.loan_id)))];
+    const loans = ids.length ? await Loan.findAll({ where: { _uuid: ids, direction: LENT, customer_id: { [Op.ne]: null } } }) : [];
+    if (!loans.length) {
+      res.status(200).json({ data: [], month, today });
+      return;
+    }
+    const loanIds = loans.map((l) => l._uuid);
+    const [installments, payments, customers, currencies] = await Promise.all([
+      LoanInstallment.findAll({ where: { loan_id: loanIds }, order: [["loan_id", "ASC"], ["no", "ASC"]] }),
+      LoanPayment.findAll({ where: { loan_id: loanIds, status: ACTIVE } }),
+      LoanCustomer.findAll({ where: { _uuid: [...new Set(loans.map((l) => Number(l.customer_id)))] }, attributes: ["_uuid", "full_name", "phone"], raw: true }),
+      currencyMap(),
+    ]);
+    const data = loans.flatMap((loan) => {
+      const stored = installments.filter((x) => x.loan_id === loan._uuid).map((x) => ({
+        no: x.no, due_date: String(x.due_date), principal: num(x.principal), interest: num(x.interest), settled: Number(x.settled) === 1,
+      }));
+      const special = closedSpecially(loan);
+      const customer: any = customers.find((c: any) => Number(c._uuid) === Number(loan.customer_id));
+      const currency = currencies.get(Number(loan.currency_id));
+      return summarize(loan, stored, paymentsOf(payments.filter((p) => p.loan_id === loan._uuid))).rows
+        .filter((row) => row.due_date >= from && row.due_date <= to)
+        .filter((row) => (special ? row.state === "paid" : ["paid", "partial", "overdue", "upcoming"].includes(row.state)))
+        .map((row) => ({
+          date: row.due_date, loan_id: loan._uuid, loan_code: loan.loan_code, no: row.no,
+          customer: customer ? { name: customer.full_name, phone: customer.phone } : { name: loan.counterparty, phone: null },
+          amount: row.payment, remaining: round2(row.due_principal + row.due_interest), state: row.state,
+          currency: currency ? { _id: currency._id, name: currency.name, genus: currency.genus } : null,
+        }));
+    }).sort((a, b) => a.date.localeCompare(b.date) || a.loan_code.localeCompare(b.loan_code));
+    res.status(200).json({ data, month, today });
+  } catch (error) {
+    fail(res, error, "Error getting due calendar");
+  }
+};
+
 /** POST /credit/collection { loan_id, method, result, promise_date?, promise_amount?, note?, contact_date? } — ບັນທຶກການຕິດຕາມ */
 export const createCollection = async (req: Request, res: Response) => {
   try {
@@ -356,11 +405,14 @@ export const getDashboard = async (req: Request, res: Response) => {
     const contracts: any[] = await contractsWithSummary({});
     const ids = contracts.map((c) => c._uuid);
     const monthStart = moment(to).startOf("month").subtract(11, "months").format("YYYY-MM-DD");
-    const [payments, waivers, pnl] = await Promise.all([
+    const [payments, waivers, pnl, restructures] = await Promise.all([
       ids.length ? LoanPayment.findAll({ where: { loan_id: ids, status: ACTIVE, pay_date: { [Op.gte]: from < monthStart ? from : monthStart, [Op.lte]: to } } }) : [],
       ids.length ? LoanPenalty.findAll({ where: { loan_id: ids, status: PENALTY_WAIVED, calc_date: { [Op.between]: [from, to] } } }) : [],
       pnlOf(from, to),
+      LoanRestructure.findAll({ where: { status: ACTIVE }, attributes: ["new_loan_id"], raw: true }),
     ]);
+    /** ສັນຍາທີ່ເກີດຈາກການປັບໂຄງສ້າງ — ບໍ່ແມ່ນເງິນທີ່ປ່ອຍອອກໃໝ່ (ຍອດຍ້າຍມາຈາກສັນຍາເດີມ) */
+    const restructuredInto = new Set(restructures.map((x: any) => Number(x.new_loan_id)).filter(Boolean));
     const months = Array.from({ length: 12 }, (_, i) => moment(monthStart).add(i, "months").format("YYYY-MM"));
     const currencies = new Map<string, any>();
     for (const c of contracts) {
@@ -417,6 +469,27 @@ export const getDashboard = async (req: Request, res: Response) => {
           disbursed_total: r(list.reduce((n: number, c: any) => n + c.principal, 0)),
           closed: list.length - open.length,
         },
+        /**
+         * ທັງໝົດຕັ້ງແຕ່ເລີ່ມ (ບໍ່ຂຶ້ນກັບຊ່ວງວັນທີ): ປ່ອຍກູ້ (ເງິນທີ່ຈ່າຍອອກແທ້ — ບໍ່ນັບສັນຍາທີ່ເກີດຈາກການປັບໂຄງສ້າງ),
+         * ຕົ້ນທຶນເກັບຄືນ, ຄົງຄ້າງ (ແຍກກາຍກຳນົດ), ຕັດເປັນໜີ້ສູນ, ດອກເບ້ຍ / ຄ່າທຳນຽມ / ຄ່າປັບທີ່ໄດ້ຮັບ ແລະ ດອກເບ້ຍທີ່ຍັງຈະໄດ້ຕາມຕາຕະລາງ
+         */
+        lifetime: (() => {
+          const cash = list.filter((c: any) => !restructuredInto.has(c._uuid));
+          const sum = (rows: any[], pick: (c: any) => number) => r(rows.reduce((n: number, c: any) => n + pick(c), 0));
+          return {
+            contracts: cash.length,
+            customers: new Set(cash.map((c: any) => c.customer_id)).size,
+            lent: sum(cash, (c) => c.principal),
+            collected: sum(list, (c) => c.paid_principal),
+            outstanding,
+            overdue_outstanding: sum(open.filter((c: any) => c.days_overdue > 0), (c) => c.outstanding),
+            written_off: sum(list.filter((c: any) => Number(c.close_reason) === 4), (c) => c.closed_balance),
+            interest: sum(list, (c) => c.paid_interest),
+            fees: sum(list, (c) => num(c.upfront_fee) + c.paid_fee),
+            penalty: sum(list, (c) => c.paid_penalty),
+            interest_ahead: sum(open, (c) => Math.max(0, c.total_interest - c.paid_interest)),
+          };
+        })(),
         par: { par1: par(1), par30: par(30), par90: par(90) },
         aging: AGING.map((b) => {
           const rows = open.filter((c: any) => c.aging === b.key);

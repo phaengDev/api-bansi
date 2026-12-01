@@ -312,6 +312,7 @@ router.get("/credit/collections", collectionController_1.getCollections);
 router.post("/credit/collection", (0, permission_1.requirePermission)("creates"), collectionController_1.createCollection);
 router.delete("/credit/collection/:id", (0, permission_1.requirePermission)("deletes"), collectionController_1.deleteCollection);
 router.get("/credit/dashboard", collectionController_1.getDashboard);
+router.get("/credit/calendar", collectionController_1.getDueCalendar);
 // ໄລຍະ 3: ຈັດຊັ້ນໜີ້ + ເງິນແຮ, ຕັດໜີ້ສູນ / ເກັບຄືນ, ປັບໂຄງສ້າງ, ເອກະສານ, ແຈ້ງເຕືອນ, ລາຍງານ
 router.get("/credit/classification", riskController_1.getClassification);
 router.post("/credit/classification", (0, permission_1.requirePermission)("creates"), auditRoutes_1.AUDIT.creditClassify, riskController_1.postClassification);

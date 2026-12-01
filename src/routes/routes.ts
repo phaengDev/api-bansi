@@ -21,7 +21,7 @@ import {
 } from "../controllers/credit/creditController";
 import { getRouteOptions } from "../controllers/credit/creditRouting";
 import {
-  collectContract, createCollection, decideWaiver, deleteCollection, getCollections, getDashboard, quoteContract, undoWaiver, waivePenalty,
+  collectContract, createCollection, decideWaiver, deleteCollection, getCollections, getDashboard, getDueCalendar, quoteContract, undoWaiver, waivePenalty,
 } from "../controllers/credit/collectionController";
 import {
   getClassification, postClassification, recoverContract, restructureContract, undoClassification, undoRestructure, undoWriteOff, writeOffContract,
@@ -399,6 +399,7 @@ router.get("/credit/collections", getCollections);
 router.post("/credit/collection", requirePermission("creates"), createCollection);
 router.delete("/credit/collection/:id", requirePermission("deletes"), deleteCollection);
 router.get("/credit/dashboard", getDashboard);
+router.get("/credit/calendar", getDueCalendar);
 // ໄລຍະ 3: ຈັດຊັ້ນໜີ້ + ເງິນແຮ, ຕັດໜີ້ສູນ / ເກັບຄືນ, ປັບໂຄງສ້າງ, ເອກະສານ, ແຈ້ງເຕືອນ, ລາຍງານ
 router.get("/credit/classification", getClassification);
 router.post("/credit/classification", requirePermission("creates"), AUDIT.creditClassify, postClassification);
