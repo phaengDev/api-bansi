@@ -11,8 +11,10 @@ firebase-service-account.json
 # Build output (npm run build)
 # dist/
 
-# ໄຟລ໌ທີ່ຜູ້ໃຊ້ upload (src/uploads ຕອນ dev, dist/uploads ຕອນ start)
+# ໄຟລ໌ທີ່ຜູ້ໃຊ້ upload (src/uploads ຕອນ dev, dist/uploads ຕອນ start) — ຕ້ອງ ignore ທັງສອງ ບໍ່ດັ່ງນັ້ນ
+# git clean / stash -u ຢູ່ server ລຶບຮູບໂລໂກ້ ແລະ ຮູບພະນັກງານທີ່ upload ແລ້ວ
 src/uploads/
+dist/uploads/
 # ເອກະສານສ່ວນຕົວ (ເອກະສານພະນັກງານ) — ບໍ່ມີ URL ສາທາລະນະ
 src/private/
 dist/private/
