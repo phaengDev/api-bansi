@@ -46,12 +46,17 @@ const glCore_1 = require("../bansi/glCore");
 const bansiHelpers_1 = require("../bansi/bansiHelpers");
 const journalHelpers_1 = require("../bansi/journalHelpers");
 const loanController_1 = require("../bansi/loanController");
+const currencies_1 = require("../../queries/currencies");
 const taxReportController_1 = require("../bansi/taxReportController");
 const loanSchedule_1 = require("../../utils/loanSchedule");
 const loanPenalty_1 = require("../../utils/loanPenalty");
 const creditPenalty_1 = require("./creditPenalty");
 const accountSetting_1 = __importDefault(require("../../models/accountSetting"));
 const creditController_1 = require("./creditController");
+const group_1 = require("../../queries/group");
+const loans_1 = require("../../queries/credit/loans");
+const names_1 = require("../../queries/credit/names");
+const users_1 = require("../../queries/users");
 const creditPrepay_1 = require("./creditPrepay");
 /**
  * ລະບົບສິນເຊື່ອ ໄລຍະ 2: ຮັບຊຳລະ (ຄ່າປັບ → ດອກເບ້ຍ → ຕົ້ນທຶນ, ປິດບັນຊີກ່ອນກຳນົດ), ຍົກເວັ້ນຄ່າປັບ, ລາຍການຕິດຕາມໜີ້ + ອາຍຸໜີ້,
@@ -74,7 +79,7 @@ const contractOf = async (id, t, lock = false) => {
  * (ດອກເບ້ຍຮອດມື້ນັ້ນ + ຕົ້ນທຶນທັງໝົດ + ຄ່າທຳນຽມປິດກ່ອນກຳນົດ % ຂອງຕົ້ນທຶນທີ່ຈ່າຍກ່ອນກຳນົດ)
  */
 const quoteOf = async (loan, date, t) => {
-    const decimals = await (0, loanController_1.currencyDecimals)(loan.currency_id, t);
+    const decimals = await (0, currencies_1.currencyDecimals)(loan.currency_id);
     const stored = await (0, loanController_1.installmentsOf)(loan._uuid, t);
     const active = (await loan_1.LoanPayment.findAll({ where: { loan_id: loan._uuid, status: ACTIVE }, transaction: t })).filter((p) => String(p.pay_date) <= date);
     const ledger = await loanCredit_1.LoanPenalty.findAll({ where: { loan_id: loan._uuid }, transaction: t });
@@ -335,17 +340,22 @@ const getCollections = async (_req, res) => {
             throw new glCore_1.GlError("ຍັງບໍ່ໄດ້ເປີດໃຊ້ລະບົບບັນຊີຄູ່");
         const contracts = (await (0, creditController_1.contractsWithSummary)({})).filter((c) => !c.closed || c.penalty_due > 0);
         const ids = contracts.map((c) => c._uuid);
-        const logs = ids.length ? await loanCredit_1.LoanCollection.findAll({ where: { loan_id: ids }, order: [["contact_date", "DESC"], ["_uuid", "DESC"]] }) : [];
-        const notices = ids.length ? await loanCredit_1.LoanNotice.findAll({ where: { loan_id: ids }, order: [["sent_at", "DESC"], ["_uuid", "DESC"]], attributes: ["loan_id", "sent_at", "channel", "notice_type"] }) : [];
-        const names = await (0, creditController_1.userNames)(logs.map((l) => l.created_by));
+        const [logs, notices] = ids.length ? await Promise.all([
+            loanCredit_1.LoanCollection.findAll({ where: { loan_id: ids }, order: [["contact_date", "DESC"], ["_uuid", "DESC"]], raw: true }),
+            loanCredit_1.LoanNotice.findAll({ where: { loan_id: ids }, order: [["sent_at", "DESC"], ["_uuid", "DESC"]], attributes: ["loan_id", "sent_at"], raw: true }),
+        ]) : [[], []];
+        const logsOf = (0, group_1.rowsBy)(logs, (l) => l.loan_id);
+        const noticeOf = (0, group_1.firstBy)(notices, (n) => n.loan_id);
+        const names = await (0, users_1.userNames)([...(0, group_1.groupBy)(logs, (l) => l.loan_id).values()].map(([last]) => last.created_by));
         res.status(200).json({
             data: contracts.map((c) => {
-                const last = logs.find((l) => l.loan_id === c._uuid);
+                const mine = logsOf(c._uuid);
+                const [last] = mine;
                 return {
                     ...c,
-                    last_contact: last ? { ...last.get({ plain: true }), promise_amount: num(last.promise_amount), by: names.get(Number(last.created_by)) ?? null } : null,
-                    contacts: logs.filter((l) => l.loan_id === c._uuid).length,
-                    last_notice: notices.find((n) => n.loan_id === c._uuid)?.sent_at ?? null,
+                    last_contact: last ? { ...last, promise_amount: num(last.promise_amount), by: names(last.created_by) } : null,
+                    contacts: mine.length,
+                    last_notice: noticeOf(c._uuid)?.sent_at ?? null,
                 };
             }),
             today: (0, journalHelpers_1.todayLao)(),
@@ -369,28 +379,22 @@ const getDueCalendar = async (req, res) => {
         const month = /^\d{4}-(0[1-9]|1[0-2])$/.test(String(req.query.month ?? "")) ? String(req.query.month) : today.slice(0, 7);
         const from = `${month}-01`;
         const to = (0, moment_1.default)(from).endOf("month").format("YYYY-MM-DD");
-        const due = await loan_1.LoanInstallment.findAll({ where: { due_date: { [sequelize_1.Op.between]: [from, to] } }, attributes: ["loan_id"], raw: true });
-        const ids = [...new Set(due.map((d) => Number(d.loan_id)))];
+        const due = await loan_1.LoanInstallment.findAll({ where: { due_date: { [sequelize_1.Op.between]: [from, to] } }, attributes: ["loan_id"], group: ["loan_id"], raw: true });
+        const ids = due.map((d) => Number(d.loan_id));
         const loans = ids.length ? await loan_1.default.findAll({ where: { _uuid: ids, direction: loanController_1.LENT, customer_id: { [sequelize_1.Op.ne]: null } } }) : [];
         if (!loans.length) {
             res.status(200).json({ data: [], month, today });
             return;
         }
         const loanIds = loans.map((l) => l._uuid);
-        const [installments, payments, customers, currencies] = await Promise.all([
-            loan_1.LoanInstallment.findAll({ where: { loan_id: loanIds }, order: [["loan_id", "ASC"], ["no", "ASC"]] }),
-            loan_1.LoanPayment.findAll({ where: { loan_id: loanIds, status: ACTIVE } }),
-            loanCredit_1.LoanCustomer.findAll({ where: { _uuid: [...new Set(loans.map((l) => Number(l.customer_id)))] }, attributes: ["_uuid", "full_name", "phone"], raw: true }),
-            (0, loanController_1.currencyMap)(),
+        const [installments, payments, look, currencies] = await Promise.all([
+            (0, loans_1.installmentsByLoan)(loanIds), (0, loans_1.paymentsByLoan)(loanIds), (0, names_1.creditNames)({ customers: loans.map((l) => l.customer_id) }), (0, currencies_1.currencyMap)(),
         ]);
         const data = loans.flatMap((loan) => {
-            const stored = installments.filter((x) => x.loan_id === loan._uuid).map((x) => ({
-                no: x.no, due_date: String(x.due_date), principal: num(x.principal), interest: num(x.interest), settled: Number(x.settled) === 1,
-            }));
             const special = (0, creditPenalty_1.closedSpecially)(loan);
-            const customer = customers.find((c) => Number(c._uuid) === Number(loan.customer_id));
+            const customer = look.customer(loan.customer_id);
             const currency = currencies.get(Number(loan.currency_id));
-            return (0, loanController_1.summarize)(loan, stored, (0, loanController_1.paymentsOf)(payments.filter((p) => p.loan_id === loan._uuid))).rows
+            return (0, loanController_1.summarize)(loan, installments(loan._uuid), payments(loan._uuid)).rows
                 .filter((row) => row.due_date >= from && row.due_date <= to)
                 .filter((row) => (special ? row.state === "paid" : ["paid", "partial", "overdue", "upcoming"].includes(row.state)))
                 .map((row) => ({

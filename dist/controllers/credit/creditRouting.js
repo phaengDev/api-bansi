@@ -8,7 +8,7 @@ const sequelize_1 = require("sequelize");
 const userModel_1 = __importDefault(require("../../models/userModel"));
 const employee_1 = __importDefault(require("../../models/employee"));
 const position_1 = __importDefault(require("../../models/position"));
-const mainMenuModel_1 = __importDefault(require("../../models/mainMenuModel"));
+const menus_1 = require("../../queries/menus");
 const loanCredit_1 = require("../../models/loanCredit");
 const menuController_1 = require("../menuController");
 const notificationController_1 = require("../hr/notificationController");
@@ -29,15 +29,15 @@ exports.ROUTE_MANUAL = 2;
 const fullName = (e) => [e?.first_name, e?.last_name].filter(Boolean).join(" ") || null;
 /** ຜູ້ໃຊ້ທີ່ພິຈາລະນາຄຳຮ້ອງໄດ້: ເປີດໃຊ້, ມີສິດແກ້ໄຂ, ເຂົ້າເມນູ ຄຳຮ້ອງຂໍກູ້ ໄດ້ (menu_access) — ພ້ອມພະນັກງານ / ຕຳແໜ່ງ */
 const loadPeople = async (t) => {
-    const [menu, users] = await Promise.all([
-        mainMenuModel_1.default.findOne({ where: { types: 2, path: "/credit/applications" }, attributes: ["_uuid"], transaction: t }),
+    const [menuId, users, employees] = await Promise.all([
+        (0, menus_1.menuIdOf)("/credit/applications"),
         userModel_1.default.findAll({ where: { status: 1 }, attributes: ["user_uuid", "user_name", "menu_access", "employee_id", "updates", "credit_approve_limit"], order: [["user_name", "ASC"]], transaction: t }),
+        employee_1.default.findAll({
+            attributes: ["_uuid", "first_name", "last_name", "reports_to_id", "position_id", "status"],
+            include: [{ model: position_1.default, as: "position", attributes: ["position_name", "level"] }],
+            transaction: t,
+        }),
     ]);
-    const employees = await employee_1.default.findAll({
-        attributes: ["_uuid", "first_name", "last_name", "reports_to_id", "position_id", "status"],
-        include: [{ model: position_1.default, as: "position", attributes: ["position_name", "level"] }],
-        transaction: t,
-    });
     const byId = new Map(employees.map((e) => [Number(e._uuid), e]));
     const people = users.map((u) => {
         const e = u.employee_id ? byId.get(Number(u.employee_id)) : undefined;
@@ -47,7 +47,7 @@ const loadPeople = async (t) => {
             _uuid: Number(u.user_uuid), name: u.user_name, employee_id: e ? Number(e._uuid) : null, employee: fullName(e),
             position: pos?.position_name ?? null, level: pos?.level === null || pos?.level === undefined ? null : Number(pos.level),
             limit: u.credit_approve_limit === null || u.credit_approve_limit === undefined ? null : Number(u.credit_approve_limit),
-            canDecide: Number(u.updates) === 1 && (!allowed || !menu || allowed.includes(Number(menu._uuid))),
+            canDecide: Number(u.updates) === 1 && (!allowed || !menuId || allowed.includes(menuId)),
         };
     });
     /** ສາຍງານຂຶ້ນໄປຈາກພະນັກງານຄົນໜຶ່ງ (ບໍ່ລວມຕົນເອງ) — ກັນວົງວຽນ */

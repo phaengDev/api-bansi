@@ -3,12 +3,13 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.advancesByEmployee = exports.NO_ADVANCE = exports.ADVANCE_ACTIVE = exports.overtimeByEmployee = exports.NO_OVERTIME = exports.computeLine = exports.LINE_MODES = exports.MODE_ALWAYS = exports.MODE_NONE = exports.MODE_POLICY = exports.MODE_MANUAL = exports.progressiveTax = exports.loadPayrollSettings = exports.findPayrollSetting = exports.presentSettings = exports.parseBrackets = exports.otTotals = exports.otFixedOf = exports.OT_PAY_TYPES = exports.OT_PAY_LUMP = exports.OT_PAY_HOURLY = exports.OT_PAY_RATE = exports.otRateOf = exports.OT_KINDS = exports.DEFAULT_SETTINGS = exports.DEFAULT_TAX_BRACKETS = void 0;
+exports.advancesByEmployee = exports.NO_ADVANCE = exports.ADVANCE_ACTIVE = exports.overtimeByEmployee = exports.NO_OVERTIME = exports.computeLine = exports.LINE_MODES = exports.MODE_ALWAYS = exports.MODE_NONE = exports.MODE_POLICY = exports.MODE_MANUAL = exports.progressiveTax = exports.loadPayrollSettings = exports.payrollSetting = exports.findPayrollSetting = exports.presentSettings = exports.parseBrackets = exports.otTotals = exports.otFixedOf = exports.OT_PAY_TYPES = exports.OT_PAY_LUMP = exports.OT_PAY_HOURLY = exports.OT_PAY_RATE = exports.otRateOf = exports.OT_KINDS = exports.DEFAULT_SETTINGS = exports.DEFAULT_TAX_BRACKETS = void 0;
 const sequelize_1 = require("sequelize");
 const payrollSetting_1 = __importDefault(require("../../models/payrollSetting"));
 const overtime_1 = __importDefault(require("../../models/overtime"));
 const salaryAdvance_1 = __importDefault(require("../../models/salaryAdvance"));
 const accountSettingController_1 = require("../bansi/accountSettingController");
+const settings_1 = require("../../queries/settings");
 exports.DEFAULT_TAX_BRACKETS = [
     { upto: 2500000, rate: 0 },
     { upto: 5000000, rate: 5 },
@@ -144,15 +145,20 @@ const presentSettings = (row) => {
     };
 };
 exports.presentSettings = presentSettings;
+/** ແຖວຕັ້ງຄ່າເງິນເດືອນ ສຳລັບແກ້ໄຂ (ອ່ານສົດ) */
 const findPayrollSetting = (t) => payrollSetting_1.default.findOne({ order: [["_uuid", "ASC"]], transaction: t });
 exports.findPayrollSetting = findPayrollSetting;
+/** ຕັ້ງຄ່າເງິນເດືອນ ສຳລັບອ່ານ — ໃນ transaction ອ່ານສົດ, ນອກນັ້ນ queries/settings */
+const payrollSetting = (t) => (t ? (0, exports.findPayrollSetting)(t) : (0, settings_1.payrollSettingRow)());
+exports.payrollSetting = payrollSetting;
 /**
  * ຕັ້ງຄ່າທີ່ໃຊ້ຄິດເງິນເດືອນແທ້ — ບໍລິສັດແບບທຳມະດາ (ບໍ່ມີອາກອນ) ບໍ່ຫັກອາກອນລາຍໄດ້ ບໍ່ວ່າຈະຕັ້ງໄວ້ແນວໃດ
  * (ຄ່າທີ່ຕັ້ງໄວ້ຍັງເກັບຢູ່ — ປ່ຽນກັບເປັນແບບຄົບຕາມມາດຕະຖານ ກໍ່ໃຊ້ຄືເກົ່າ)
  */
 const loadPayrollSettings = async (t) => {
-    const settings = (0, exports.presentSettings)(await (0, exports.findPayrollSetting)(t));
-    return (await (0, accountSettingController_1.isSimpleMode)(t)) ? { ...settings, tax_enabled: false } : settings;
+    const [row, simple] = await Promise.all([(0, exports.payrollSetting)(t), (0, accountSettingController_1.isSimpleMode)(t)]);
+    const settings = (0, exports.presentSettings)(row);
+    return simple ? { ...settings, tax_enabled: false } : settings;
 };
 exports.loadPayrollSettings = loadPayrollSettings;
 /** ອາກອນແບບຂັ້ນໄດ — ແຕ່ລະອັດຕາຄິດສະເພາະສ່ວນທີ່ຢູ່ໃນຂັ້ນຂອງມັນ */

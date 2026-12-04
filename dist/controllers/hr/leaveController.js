@@ -3,7 +3,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.decideLeaveAsLead = exports.rejectLeave = exports.revokeLeave = exports.approveLeave = exports.getLeaveBalance = exports.getLeaves = exports.downloadLeaveFile = exports.openLeaveFile = exports.getMyLeaveFileLink = exports.getMyLeaveFile = exports.cancelMyLeave = exports.createMyLeave = exports.getMyLeaves = exports.setLeaveQuota = exports.getLeaveQuota = exports.balancesOf = exports.leaveFileInclude = exports.leadInclude = exports.LEAD_REJECTED = exports.LEAD_APPROVED = exports.LEAD_WAITING = void 0;
+exports.decideLeaveAsLead = exports.rejectLeave = exports.revokeLeave = exports.approveLeave = exports.getLeaveBalance = exports.getLeaves = exports.downloadLeaveFile = exports.openLeaveFile = exports.getMyLeaveFileLink = exports.getMyLeaveFile = exports.cancelMyLeave = exports.createMyLeave = exports.getMyLeaves = exports.setLeaveQuota = exports.getLeaveQuota = exports.leaveBalances = exports.balancesOf = exports.leaveFileInclude = exports.leadInclude = exports.LEAD_REJECTED = exports.LEAD_APPROVED = exports.LEAD_WAITING = void 0;
 const approvers_1 = require("./approvers");
 const crypto_1 = require("crypto");
 const path_1 = __importDefault(require("path"));
@@ -20,7 +20,6 @@ const employee_1 = __importDefault(require("../../models/employee"));
 const department_1 = __importDefault(require("../../models/department"));
 const position_1 = __importDefault(require("../../models/position"));
 const payCycle_1 = require("./payCycle");
-const userModel_1 = __importDefault(require("../../models/userModel"));
 const jwtConfig_1 = require("../../config/jwtConfig");
 const bansiHelpers_1 = require("../bansi/bansiHelpers");
 const hrHelpers_1 = require("./hrHelpers");
@@ -29,6 +28,8 @@ const notificationController_1 = require("./notificationController");
 const payrollController_1 = require("./payrollController");
 const workCalendar_1 = require("./workCalendar");
 const workSchedule_1 = require("./workSchedule");
+const session_1 = require("../../queries/session");
+const group_1 = require("../../queries/group");
 /**
  * ຄຳຂໍລາພັກ:
  * - ພະນັກງານ (app ມືຖື): GET/POST /leave/me, PUT /leave/me/cancel/:id — ສະເພາະຄຳຂໍຂອງຕົນເອງ (ບັນຊີຕ້ອງຜູກກັບພະນັກງານ)
@@ -232,26 +233,27 @@ const daysInYear = async (row, year, t) => {
     return (await workdaysIn(Number(row.employee_id), start > from ? start : from, end < to ? end : to, t)).length;
 };
 /** ມື້ຂອງປະເພດໃນປີ: used = ອະນຸມັດແລ້ວ, pending = ລໍຖ້າ — exceptId = ຄຳຂໍທີ່ກຳລັງກວດ (ບໍ່ນັບຕົວເອງ) */
-const usageOf = async (employeeId, typeId, year, exceptId, t) => {
-    const rows = await leaveRequest_1.default.findAll({
-        where: {
-            employee_id: employeeId,
-            leave_type_id: typeId,
-            status: { [sequelize_1.Op.in]: [PENDING, APPROVED] },
-            ...overlapsYear(year),
-            ...(exceptId ? { _uuid: { [sequelize_1.Op.ne]: exceptId } } : {}),
-        },
-        transaction: t,
-    });
+const usageOf = async (employeeId, typeId, year, exceptId, t) => usageIn(await leaveRequest_1.default.findAll({
+    where: {
+        employee_id: employeeId,
+        leave_type_id: typeId,
+        status: { [sequelize_1.Op.in]: [PENDING, APPROVED] },
+        ...overlapsYear(year),
+        ...(exceptId ? { _uuid: { [sequelize_1.Op.ne]: exceptId } } : {}),
+    },
+    transaction: t,
+}), year, t);
+/** ມື້ທີ່ໃຊ້ / ລໍຖ້າ ຂອງຄຳຂໍເຫຼົ່ານີ້ (ອະນຸມັດ ຫຼື ລໍຖ້າ, ທັບປີ) ໃນປີ */
+const usageIn = async (rows, year, t) => {
+    const days = await Promise.all(rows.map((row) => daysInYear(row, year, t)));
     let used = 0;
     let pending = 0;
-    for (const row of rows) {
-        const days = await daysInYear(row, year, t);
+    rows.forEach((row, i) => {
         if (Number(row.status) === APPROVED)
-            used += days;
+            used += days[i];
         else
-            pending += days;
-    }
+            pending += days[i];
+    });
     return { used, pending };
 };
 /**
@@ -263,8 +265,12 @@ const limitsOf = async (employeeId, year, t) => {
         leaveQuota_1.default.findAll({ where: { employee_id: employeeId }, attributes: ["leave_type_id", "days"], raw: true, transaction: t }),
         employee_1.default.findByPk(employeeId, { attributes: ["start_date"], raw: true, transaction: t }),
     ]);
+    return limitsFrom(quotas, employee?.start_date, year);
+};
+/** ສິດຕໍ່ປີຂອງແຕ່ລະປະເພດ ຈາກສິດທີ່ HR ຕັ້ງສະເພາະ (quotas) ແລະ ວັນເລີ່ມວຽກ */
+const limitsFrom = (quotas, startDate, year) => {
     const own = new Map(quotas.map((q) => [Number(q.leave_type_id), Number(q.days)]));
-    const start = String(employee?.start_date ?? "");
+    const start = String(startDate ?? "");
     const months = start.slice(0, 4) === year ? 13 - Number(start.slice(5, 7)) : 12;
     return (type) => {
         const custom = own.has(type._uuid);
@@ -303,35 +309,58 @@ const quotaError = async (employeeId, type, dates, exceptId, t) => {
  * max_per_year = ສິດຂອງຄົນນີ້ປີນີ້ (ຕັ້ງສະເພາະ / ຕາມເດືອນ — ຊື່ເກົ່າ ໃຫ້ app / ເວັບເດີມໃຊ້ໄດ້),
  * full_per_year = ສິດເຕັມປີ, default_per_year = ຂອງປະເພດ, custom = HR ຕັ້ງສະເພາະ, prorated = ປີເລີ່ມວຽກ (ຕາມເດືອນ)
  */
-const balancesOf = async (employeeId, year, exceptId) => {
-    const [all, limitOf, person] = await Promise.all([
-        leaveType_1.default.findAll({ where: { status: 1 }, order: TYPE_ORDER }),
-        limitsOf(employeeId, year),
-        employee_1.default.findByPk(employeeId, { attributes: ["gender"], raw: true }),
-    ]);
-    // ສະເພາະປະເພດທີ່ເພດຂອງຄົນນີ້ລາໄດ້ (app, ຟອມອະນຸມັດ, ສິດວັນລາ)
-    const types = all.filter((type) => fitsGender(type, person?.gender));
-    return Promise.all(types.map(async (type) => {
-        const { used, pending } = await usageOf(employeeId, type._uuid, year, exceptId);
-        const { full, limit, custom, prorated } = limitOf(type);
-        return {
-            _uuid: type._uuid,
-            name: type.name,
-            paid: Number(type.paid),
-            description: type.description,
-            max_per_year: limit,
-            full_per_year: full,
-            default_per_year: type.max_per_year,
-            custom,
-            prorated,
-            max_per_request: type.max_per_request,
-            used,
-            pending,
-            remaining: limit === null ? null : Math.max(0, limit - used - pending),
-        };
-    }));
-};
+const balancesOf = async (employeeId, year, exceptId) => (await (0, exports.leaveBalances)([{ employeeId, year }]))(employeeId, year, exceptId);
 exports.balancesOf = balancesOf;
+/**
+ * ສິດວັນລາຂອງຫຼາຍຄົນ / ຫຼາຍປີ (ໜ້າອະນຸມັດ: ທຸກຄຳຂໍທີ່ລໍຖ້າ) — ອ່ານ DB ເທື່ອດຽວຕໍ່ຕາຕະລາງ ແລ້ວຄິດຕໍ່ຄົນ:
+ * ຄືນຟັງຊັນ (ພະນັກງານ, ປີ, ຄຳຂໍທີ່ບໍ່ນັບ) → ລາຍການແບບ balancesOf. asks = ຄົນ + ປີ ທີ່ຈະຖາມ
+ */
+const leaveBalances = async (asks) => {
+    const ids = [...new Set(asks.map((a) => Number(a.employeeId)))];
+    const years = asks.map((a) => a.year).sort();
+    const [all, quotas, people, requests] = ids.length ? await Promise.all([
+        leaveType_1.default.findAll({ where: { status: 1 }, order: TYPE_ORDER }),
+        leaveQuota_1.default.findAll({ where: { employee_id: ids }, attributes: ["employee_id", "leave_type_id", "days"], raw: true }),
+        employee_1.default.findAll({ where: { _uuid: ids }, attributes: ["_uuid", "gender", "start_date"], raw: true }),
+        leaveRequest_1.default.findAll({
+            where: {
+                employee_id: ids, status: { [sequelize_1.Op.in]: [PENDING, APPROVED] },
+                start_date: { [sequelize_1.Op.lte]: `${years[years.length - 1]}-12-31` }, end_date: { [sequelize_1.Op.gte]: `${years[0]}-01-01` },
+            },
+        }),
+    ]) : [[], [], [], []];
+    const quotasOf = (0, group_1.groupBy)(quotas, (q) => Number(q.employee_id));
+    const personOf = new Map(people.map((p) => [Number(p._uuid), p]));
+    const requestsOf = (0, group_1.groupBy)(requests, (r) => Number(r.employee_id));
+    return (employeeId, year, exceptId) => {
+        const person = personOf.get(Number(employeeId));
+        const limitOf = limitsFrom(quotasOf.get(Number(employeeId)) ?? [], person?.start_date, year);
+        const inYear = (requestsOf.get(Number(employeeId)) ?? []).filter((r) => String(r.start_date) <= `${year}-12-31` && String(r.end_date) >= `${year}-01-01` && (!exceptId || r._uuid !== exceptId));
+        const byType = (0, group_1.groupBy)(inYear, (r) => Number(r.leave_type_id));
+        // ສະເພາະປະເພດທີ່ເພດຂອງຄົນນີ້ລາໄດ້ (app, ຟອມອະນຸມັດ, ສິດວັນລາ)
+        return balanceRows(all.filter((type) => fitsGender(type, person?.gender)), limitOf, (type) => usageIn(byType.get(type._uuid) ?? [], year));
+    };
+};
+exports.leaveBalances = leaveBalances;
+const balanceRows = (types, limitOf, usage) => Promise.all(types.map(async (type) => {
+    const { used, pending } = await usage(type);
+    const { full, limit, custom, prorated } = limitOf(type);
+    return {
+        _uuid: type._uuid,
+        name: type.name,
+        paid: Number(type.paid),
+        description: type.description,
+        max_per_year: limit,
+        full_per_year: full,
+        default_per_year: type.max_per_year,
+        custom,
+        prorated,
+        max_per_request: type.max_per_request,
+        used,
+        pending,
+        remaining: limit === null ? null : Math.max(0, limit - used - pending),
+    };
+}));
 /** GET /leave/quota/:id?year= (:id = ພະນັກງານ) — ສິດແຕ່ລະປະເພດຂອງຄົນນີ້ (ຂອງປະເພດ / ຕັ້ງສະເພາະ / ຕາມເດືອນ) + ໃຊ້ / ລໍຖ້າ / ເຫຼືອ */
 const getLeaveQuota = async (req, res) => {
     try {
@@ -621,8 +650,8 @@ const openableFile = async (req) => {
     // ຫົວໜ້າທີມຂອງຄຳຂໍນີ້ ເປີດໄດ້ (ຂັ້ນອະນຸມັດທຳອິດ)
     if (Number(file.leave?.lead_id) === Number(self.employee._uuid))
         return file;
-    const approver = await userModel_1.default.findOne({ where: { employee_id: self.employee._uuid, status: 1, approve_leave: 1 }, attributes: ["user_uuid"] });
-    return approver ? file : null;
+    const approver = await (0, session_1.accountOfEmployee)(self.employee._uuid);
+    return approver && Number(approver.approve_leave) === 1 ? file : null;
 };
 /** GET /leave/me/file/:id — ໄຟລ໌ໃບລາ (app ສະແດງຮູບໃນແອັບ) */
 const getMyLeaveFile = async (req, res) => {

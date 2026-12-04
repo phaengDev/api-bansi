@@ -10,6 +10,7 @@ const jsonwebtoken_1 = __importDefault(require("jsonwebtoken"));
 const jwtConfig_1 = require("../config/jwtConfig");
 const employee_1 = __importDefault(require("../models/employee"));
 const company_1 = __importDefault(require("../models/company"));
+const session_1 = require("../queries/session");
 const tenant_1 = require("../utils/tenant");
 /**
  * POST /auth/login
@@ -80,8 +81,7 @@ exports.login = login;
  */
 const checkSession = async (req, res) => {
     try {
-        const user = await userModel_1.default.findOne({ where: { user_uuid: Number(req.user?.sub), status: 1 }, attributes: ["user_uuid"] });
-        if (!user) {
+        if (!(await (0, session_1.activeAccount)(req.user?.sub))) {
             res.status(401).json({ status: "401", message: "ບັນຊີນີ້ຖືກປິດໃຊ້ງານ" });
             return;
         }

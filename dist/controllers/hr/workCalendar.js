@@ -11,6 +11,7 @@ const holiday_1 = __importDefault(require("../../models/holiday"));
 const attendance_1 = __importDefault(require("../../models/attendance"));
 const journalHelpers_1 = require("../bansi/journalHelpers");
 const tenant_1 = require("../../utils/tenant");
+const settings_1 = require("../../queries/settings");
 /**
  * ກົດຂອງວັນເຮັດວຽກ ທີ່ການເຂົ້າ-ອອກວຽກ (attendanceController) ແລະ ເງິນເດືອນ (payrollController) ໃຊ້ຮ່ວມກັນ:
  * ເວລາເຂົ້າ-ອອກ + ວັນພັກປະຈຳອາທິດ ຈາກຂໍ້ມູນບໍລິສັດ, ວັນພັກລັດຖະການ (tbl_holiday), ໄລຍະການເຮັດວຽກຂອງພະນັກງານ
@@ -36,7 +37,8 @@ const minutesOf = (hhmm) => {
     return h * 60 + m;
 };
 exports.minutesOf = minutesOf;
-const findCompany = (t) => company_1.default.findOne({ where: (0, tenant_1.ownCompanyWhere)(), order: [["_uuid", "ASC"]], transaction: t });
+/** ຂໍ້ມູນບໍລິສັດ (ອ່ານຢ່າງດຽວ) — ໃນ transaction ອ່ານສົດ, ນອກນັ້ນ queries/settings */
+const findCompany = (t) => (t ? company_1.default.findOne({ where: (0, tenant_1.ownCompanyWhere)(), order: [["_uuid", "ASC"]], transaction: t }) : (0, settings_1.companyRow)());
 exports.findCompany = findCompany;
 /** ວັນພັກປະຈຳອາທິດ "6,0" → [6, 0] (0 ອາທິດ … 6 ເສົາ) */
 const parseDaysOff = (value) => String(value ?? "").split(",").filter((d) => d !== "").map(Number).filter((d) => Number.isInteger(d) && d >= 0 && d <= 6);

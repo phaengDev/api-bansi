@@ -36,8 +36,9 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.updateAccountSetting = exports.getAccountSetting = exports.featureOn = exports.isSimpleMode = exports.FULL_MODE = exports.SIMPLE_MODE = exports.loadAccountSetting = void 0;
+exports.updateAccountSetting = exports.getAccountSetting = exports.featureOn = exports.isSimpleMode = exports.FULL_MODE = exports.SIMPLE_MODE = exports.accountSetting = exports.loadAccountSetting = void 0;
 const accountSetting_1 = __importDefault(require("../../models/accountSetting"));
+const settings_1 = require("../../queries/settings");
 const bansiHelpers_1 = require("./bansiHelpers");
 /**
  * ຕັ້ງຄ່າບັນຊີຂອງບໍລິສັດ (tbl_account_setting, ແຖວດຽວ) — ຮູບແບບການໃຊ້ງານ (ທຳມະດາ / ຄົບຕາມມາດຕະຖານ), ຮູບແບບຕົວເລກ, ເລກອາກອນ, ຜູ້ເຊັນງົບ, ຟັງຊັນທີ່ໃຊ້,
@@ -57,23 +58,26 @@ const TEXTS = [
     ["director", 150],
 ];
 const MAX_POLICIES = 20000;
-/** ແຖວຕັ້ງຄ່າຂອງບໍລິສັດ — ຍັງບໍ່ມີ = ສ້າງດ້ວຍຄ່າຕັ້ງຕົ້ນ */
+/** ແຖວຕັ້ງຄ່າຂອງບໍລິສັດ ສຳລັບແກ້ໄຂ (ອ່ານສົດ) — ຍັງບໍ່ມີ = ສ້າງດ້ວຍຄ່າຕັ້ງຕົ້ນ */
 const loadAccountSetting = async (t) => {
     const row = await accountSetting_1.default.findOne({ order: [["_uuid", "ASC"]], transaction: t });
     return row ?? accountSetting_1.default.create({}, { transaction: t });
 };
 exports.loadAccountSetting = loadAccountSetting;
+/** ຕັ້ງຄ່າບັນຊີ ສຳລັບອ່ານ — ໃນ transaction ອ່ານສົດ, ນອກນັ້ນ queries/settings */
+const accountSetting = async (t) => (t ? null : await (0, settings_1.accountSettingRow)()) ?? (0, exports.loadAccountSetting)(t);
+exports.accountSetting = accountSetting;
 /** ຮູບແບບການໃຊ້ງານ */
 exports.SIMPLE_MODE = 1;
 exports.FULL_MODE = 2;
 /** ບໍລິສັດໃຊ້ແບບທຳມະດາ (ບໍ່ມີອາກອນ) ບໍ — ເງິນເດືອນບໍ່ຫັກອາກອນລາຍໄດ້ ເມື່ອເປັນແບບນີ້ */
-const isSimpleMode = async (t) => Number((await (0, exports.loadAccountSetting)(t)).accounting_mode) === exports.SIMPLE_MODE;
+const isSimpleMode = async (t) => Number((await (0, exports.accountSetting)(t)).accounting_mode) === exports.SIMPLE_MODE;
 exports.isSimpleMode = isSimpleMode;
 /** ຟັງຊັນທີ່ກ່ຽວກັບອາກອນ/ມາດຕະຖານ — ແບບທຳມະດາປິດສະເໝີ ບໍ່ວ່າຈະຕັ້ງໄວ້ແນວໃດ */
 const COMPLIANCE_FLAGS = new Set(["use_vat", "use_withholding", "use_fx_revaluation"]);
 /** ຟັງຊັນເປີດໃຊ້ຢູ່ບໍ (ໃຊ້ໃນ controller ອື່ນ) */
 const featureOn = async (feature, t) => {
-    const row = await (0, exports.loadAccountSetting)(t);
+    const row = await (0, exports.accountSetting)(t);
     if (COMPLIANCE_FLAGS.has(feature) && Number(row.accounting_mode) === exports.SIMPLE_MODE)
         return false;
     return Number(row[feature]) === 1;
@@ -82,7 +86,7 @@ exports.featureOn = featureOn;
 /** GET /account-setting */
 const getAccountSetting = async (_req, res) => {
     try {
-        res.status(200).json({ data: await (0, exports.loadAccountSetting)() });
+        res.status(200).json({ data: await (0, exports.accountSetting)() });
     }
     catch (error) {
         (0, bansiHelpers_1.sendError)(res, error, "Error getting account settings");

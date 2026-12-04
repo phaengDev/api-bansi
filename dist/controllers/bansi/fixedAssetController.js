@@ -46,6 +46,7 @@ const journalEntry_1 = __importDefault(require("../../models/journalEntry"));
 const glCore_1 = require("./glCore");
 const bansiHelpers_1 = require("./bansiHelpers");
 const tenant_1 = require("../../utils/tenant");
+const numbers_1 = require("../../queries/numbers");
 /**
  * ຊັບສົມບັດຄົງທີ່ (IFRS for SMEs ພາກ 17, ກົດໝາຍບັນຊີ ມາດຕາ 23 ຂໍ້ 3): ທະບຽນ, ຄ່າຫຼຸ້ຍຫ້ຽນແບບເສັ້ນຊື່ລາຍເດືອນ,
  * ການຈຳໜ່າຍ ແລະ ຕາຕະລາງຊັບສົມບັດ. ລົງບັນຊີ:
@@ -114,11 +115,7 @@ const assertAccount = async (id, groups, label) => {
         throw new glCore_1.GlError(`${label}: ເລືອກບັນຊີກຸ່ມ ${groups.join(", ")} ທີ່ລົງລາຍການໄດ້`);
     }
 };
-const nextCode = async () => {
-    const rows = await fixedAsset_1.default.findAll({ attributes: ["asset_code"], where: { asset_code: { [sequelize_1.Op.like]: "FA-%" } }, raw: true });
-    const max = rows.reduce((n, r) => Math.max(n, Number(String(r.asset_code).replace(/^FA-/, "")) || 0), 0);
-    return `FA-${String(max + 1).padStart(4, "0")}`;
-};
+const nextCode = () => (0, numbers_1.nextNumber)(fixedAsset_1.default, "asset_code", "FA-", 4);
 /** ກວດ ແລະ ແປງຂໍ້ມູນຈາກຟອມ */
 const parseInput = async (body, current) => {
     const name = String(body.name ?? current?.name ?? "").trim().slice(0, 200);

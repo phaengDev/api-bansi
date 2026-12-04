@@ -155,9 +155,12 @@ const eligibleEmployees = ({ start, end }, t) => {
  * ການເຂົ້າວຽກ, ລາພັກ, OT ນັບສະເພາະມື້ໃນຮອບ
  */
 const contextOf = async (period, t, employeeIds = null) => {
-    const cycle = await (0, payCycle_1.cycleOf)(period, t);
-    const [settings, sched, terms] = await Promise.all([
-        (0, payrollRules_1.loadPayrollSettings)(t),
+    const [cycle, settings] = await Promise.all([(0, payCycle_1.cycleOf)(period, t), (0, payrollRules_1.loadPayrollSettings)(t)]);
+    return contextIn(cycle, settings, employeeIds, t);
+};
+/** context ເມື່ອຮູ້ຮອບ ແລະ ຕັ້ງຄ່າແລ້ວ — ໂຫຼດເວລາເຮັດວຽກ ແລະ ເງື່ອນໄຂເງິນເດືອນຂອງຮອບ (ໃຫ້ອ່ານຢ່າງອື່ນຂອງຮອບພ້ອມກັນໄດ້) */
+const contextIn = async (cycle, settings, employeeIds = null, t) => {
+    const [sched, terms] = await Promise.all([
         (0, workSchedule_1.loadSchedule)(cycle.start, cycle.end, employeeIds, t),
         (0, payTerms_1.loadPayTerms)(employeeIds, cycle.start, cycle.end, t),
     ]);
@@ -304,7 +307,8 @@ const getPayrollSetting = async (_req, res) => {
     try {
         // ສົ່ງຄ່າທີ່ຕັ້ງໄວ້ແທ້ (ບໍ່ແມ່ນຄ່າທີ່ໃຊ້ຄິດ) ບໍ່ດັ່ງນັ້ນບັນທຶກຈາກໜ້າຕັ້ງຄ່າ ຈະທັບ tax_enabled ເປັນ 0;
         // tax_locked = ບໍລິສັດແບບທຳມະດາ — ບໍ່ຫັກອາກອນລາຍໄດ້ (ໜ້າຕັ້ງຄ່າປິດສ່ວນອາກອນໄວ້)
-        res.status(200).json({ data: (0, payrollRules_1.presentSettings)(await (0, payrollRules_1.findPayrollSetting)()), defaults: payrollRules_1.DEFAULT_SETTINGS, tax_locked: await (0, accountSettingController_1.isSimpleMode)() });
+        const [row, simple] = await Promise.all([(0, payrollRules_1.payrollSetting)(), (0, accountSettingController_1.isSimpleMode)()]);
+        res.status(200).json({ data: (0, payrollRules_1.presentSettings)(row), defaults: payrollRules_1.DEFAULT_SETTINGS, tax_locked: simple });
     }
     catch (error) {
         (0, bansiHelpers_1.sendError)(res, error, "Error getting payroll setting");
@@ -464,35 +468,36 @@ exports.getMyPayslips = getMyPayslips;
  */
 const getMyPayrollPreview = async (req, res) => {
     try {
-        const self = await (0, attendanceController_1.selfEmployee)(req);
+        const [self, current] = await Promise.all([(0, attendanceController_1.selfEmployee)(req, employeeInclude), (0, payCycle_1.currentPayrollPeriod)()]);
         if ("code" in self) {
             res.status(self.code).json({ message: self.message });
             return;
         }
         const month = String(req.query.month ?? "");
-        const current = await (0, payCycle_1.currentPayrollPeriod)();
         const period = workCalendar_1.PERIOD.test(month) ? month : current;
         if (period > current) {
             res.status(400).json({ message: "ເດືອນທີ່ຍັງບໍ່ຮອດ ກວດເງິນເດືອນບໍ່ໄດ້" });
             return;
         }
-        const employeeId = self.employee._uuid;
-        const [employee, payroll, ctx] = await Promise.all([
-            employee_1.default.findByPk(employeeId, { include: employeeInclude }),
+        const { employee } = self;
+        const employeeId = employee._uuid;
+        // ຮອບ + ຕັ້ງຄ່າກ່ອນ, ແລ້ວອ່ານເວລາເຮັດວຽກ, ການເຂົ້າວຽກ, OT ແລະ ແຖວເດີມຂອງຮອບພ້ອມກັນ
+        const [payroll, cycle, settings, advances] = await Promise.all([
             payroll_1.default.findOne({ where: { period }, attributes: ["_uuid", "status", "pay_date"] }),
-            contextOf(period, undefined, [employeeId]),
-        ]);
-        const existing = payroll ? await payrollLine_1.default.findOne({ where: { payroll_id: payroll._uuid, employee_id: employeeId } }) : null;
-        const [attendance, overtime, advances] = await Promise.all([
-            (0, workCalendar_1.attendanceByEmployee)([employeeId], ctx.start, ctx.end),
-            (0, payrollRules_1.overtimeByEmployee)([employeeId], ctx.start, ctx.end, ctx.settings),
+            (0, payCycle_1.cycleOf)(period),
+            (0, payrollRules_1.loadPayrollSettings)(),
             (0, payrollRules_1.advancesByEmployee)([employeeId], period),
         ]);
+        const [ctx, existing, attendance, overtime] = await Promise.all([
+            contextIn(cycle, settings, [employeeId]),
+            payroll ? payrollLine_1.default.findOne({ where: { payroll_id: payroll._uuid, employee_id: employeeId } }) : null,
+            (0, workCalendar_1.attendanceByEmployee)([employeeId], cycle.start, cycle.end),
+            (0, payrollRules_1.overtimeByEmployee)([employeeId], cycle.start, cycle.end, settings),
+        ]);
         const rows = attendance.get(employeeId) ?? new Map();
-        const { stats } = (0, workSchedule_1.monthStatsOf)(employee, rows, ctx.dates, ctx.sched, ctx.today, ctx.settings.late_grace_minutes);
+        const { stats } = (0, workSchedule_1.monthStatsOf)(employee, rows, ctx.dates, ctx.sched, ctx.today, settings.late_grace_minutes);
         const paid = !!payroll && Number(payroll.status) === payroll_1.PAYROLL_PAID && !!existing;
         const line = paid ? existing : buildLine(employee, rows, ctx, existing ?? undefined, overtime.get(employeeId), advances.get(employeeId));
-        const { settings } = ctx;
         res.status(200).json({
             period,
             status: paid ? "paid" : existing ? "draft" : "estimate",

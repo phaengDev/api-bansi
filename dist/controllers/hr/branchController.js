@@ -15,6 +15,7 @@ const companyController_1 = require("./companyController");
 const payrollController_1 = require("./payrollController");
 const workCalendar_1 = require("./workCalendar");
 const workInput_1 = require("./workInput");
+const numbers_1 = require("../../queries/numbers");
 /**
  * ສາຂາ (tbl_branch) — HR ເພີ່ມ / ແກ້ / ປິດ ເອງ: ລະຫັດ, ຊື່, ເບີໂທ, ທີ່ຢູ່, ຈຸດສະແກນ (ພິກັດ + ໄລຍະ + QR ຂອງສາຂາ)
  * ແລະ ເວລາເຮັດວຽກຂອງສາຂາ (ບໍ່ບັງຄັບ — ບໍ່ຕັ້ງ = ຕາມບໍລິສັດ). ສຳນັກງານໃຫຍ່ = ຂໍ້ມູນບໍລິສັດ (ບໍ່ຢູ່ໃນລາຍການນີ້).
@@ -74,11 +75,7 @@ const getBranchOptions = async (_req, res) => {
 };
 exports.getBranchOptions = getBranchOptions;
 /** ລະຫັດສາຂາຖັດໄປ BR-01, BR-02 … */
-const nextCode = async () => {
-    const rows = await branch_1.default.findAll({ attributes: ["branch_code"], raw: true });
-    const top = rows.reduce((n, r) => Math.max(n, Number(String(r.branch_code).match(/^BR-(\d+)$/)?.[1]) || 0), 0);
-    return `BR-${String(top + 1).padStart(2, "0")}`;
-};
+const nextCode = () => (0, numbers_1.nextNumber)(branch_1.default, "branch_code", "BR-", 2);
 const parseInput = async (body, existing) => {
     const name = text(body.name, 150);
     if (!name)

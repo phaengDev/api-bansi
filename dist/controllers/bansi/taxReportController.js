@@ -160,12 +160,11 @@ const getProfitTax = async (req, res) => {
             res.status(503).json({ message: "ຍັງບໍ່ໄດ້ເປີດໃຊ້ລະບົບບັນຊີຄູ່", notReady: true });
             return;
         }
-        const fiscal = await fiscalOf(req.body?.fiscal_id);
-        const setting = await (0, accountSettingController_1.loadAccountSetting)();
-        const saved = await taxRecords_1.ProfitTax.findOne({ where: { fiscal_id: fiscal._uuid } });
+        const [fiscal, setting] = await Promise.all([fiscalOf(req.body?.fiscal_id), (0, accountSettingController_1.accountSetting)()]);
+        const [saved, pnl] = await Promise.all([taxRecords_1.ProfitTax.findOne({ where: { fiscal_id: fiscal._uuid } }), (0, exports.pnlOf)(fiscal.start_date, fiscal.end_date)]);
         res.status(200).json({
             fiscal,
-            pnl: await (0, exports.pnlOf)(fiscal.start_date, fiscal.end_date),
+            pnl,
             rate: Number(saved?.rate ?? setting.profit_tax_rate),
             saved,
             date: taxDateOf(fiscal),

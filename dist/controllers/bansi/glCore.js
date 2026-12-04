@@ -17,6 +17,9 @@ const exchangeRate_1 = __importDefault(require("../../models/exchangeRate"));
 const currencyModel_1 = __importDefault(require("../../models/currencyModel"));
 const docNumberingController_1 = require("./docNumberingController");
 const tenant_1 = require("../../utils/tenant");
+const money_1 = require("../../utils/money");
+Object.defineProperty(exports, "round2", { enumerable: true, get: function () { return money_1.round2; } });
+const currencies_1 = require("../../queries/currencies");
 /**
  * ແກນຂອງລະບົບບັນຊີຄູ່ (double-entry): ຜັງບັນຊີ 5 ກຸ່ມ, ການຜູກບັນຊີ, ອັດຕາແລກປ່ຽນ, ການລັອກງວດ
  * ແລະ ການລົງ/ກັບລາຍການໃບບັນທຶກ. ຍອດ debit/credit ເປັນສະກຸນຫຼັກ (LAK) ທຸກແຖວ.
@@ -93,8 +96,6 @@ const replyGlError = (res, error) => {
     return true;
 };
 exports.replyGlError = replyGlError;
-const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
-exports.round2 = round2;
 const fmtDate = (date) => (0, moment_1.default)(date).format("DD/MM/YYYY");
 // ---- ຕາຕະລາງພ້ອມບໍ່ (ກວດເທື່ອດຽວ; ຍັງບໍ່ພ້ອມກໍ່ກວດຄືນທຸກ 60 ວິນາທີ) ----
 /** ຄຳຂໍທີ່ມາພ້ອມກັນລໍຖ້າການກວດອັນດຽວກັນ — ຕອບ "ບໍ່ພ້ອມ" ລະຫວ່າງກວດ = ຂ້າມການລົງບັນຊີ ຫຼັງ restart */
@@ -120,16 +121,15 @@ exports.glReady = (0, exports.tablesReady)(["tbl_chart_account", "tbl_gl_mapping
 const isBaseCurrency = (currency) => !currency || String(currency.name ?? "").toUpperCase() === exports.BASE_CURRENCY;
 exports.isBaseCurrency = isBaseCurrency;
 const rateOf = async (currencyId, date, t) => {
-    if (!currencyId)
-        return 1;
-    const currency = await currencyModel_1.default.findByPk(currencyId, { transaction: t });
-    if ((0, exports.isBaseCurrency)(currency))
+    if (!currencyId || (await (0, currencies_1.isBaseCurrencyId)(currencyId)))
         return 1;
     const row = await exchangeRate_1.default.findOne({
         where: { currencyId, status: 1, rate_date: { [sequelize_1.Op.lte]: date } },
         order: [["rate_date", "DESC"], ["createdAt", "DESC"]],
+        attributes: ["rate"],
         transaction: t,
     });
+    const currency = Number(row?.rate) ? null : await currencyModel_1.default.findByPk(currencyId, { transaction: t });
     const rate = Number(row?.rate) || Number(currency?.reate) || 0;
     if (!(rate > 0))
         throw new GlError(`ຍັງບໍ່ມີອັດຕາແລກປ່ຽນຂອງ ${currency?.name ?? currencyId} — ຕັ້ງຢູ່ ຕັ້ງຄ່າບັນຊີ → ອັດຕາແລກປ່ຽນ`);
@@ -213,7 +213,7 @@ const nextEntryNumber = async (date, t) => {
  * ເສດປັດຈາກການແປງສະກຸນ ໃສ່ແຖວໃຫຍ່ສຸດຂອງຝັ່ງທີ່ນ້ອຍກວ່າ
  */
 const buildLines = async (input, t) => {
-    const lines = input.lines.filter((l) => (0, exports.round2)(l.amount) !== 0);
+    const lines = input.lines.filter((l) => (0, money_1.round2)(l.amount) !== 0);
     if (lines.length < 2)
         throw new GlError("ໃບບັນທຶກຕ້ອງມີຢ່າງໜ້ອຍ 2 ແຖວ");
     const ids = [...new Set(lines.map((l) => Number(l.accountId)))];
@@ -228,10 +228,10 @@ const buildLines = async (input, t) => {
             throw new GlError(`ບັນຊີ ${account.account_code} ${account.name_la} ເປັນບັນຊີຫົວ — ລົງລາຍການບໍ່ໄດ້`);
     }
     const rows = lines.map((l, i) => {
-        const amount = (0, exports.round2)(Math.abs(l.amount));
+        const amount = (0, money_1.round2)(Math.abs(l.amount));
         const side = l.amount < 0 ? (l.side === exports.DEBIT ? exports.CREDIT : exports.DEBIT) : l.side;
         const rate = l.lakOnly ? 1 : Number(l.rate) > 0 ? Number(l.rate) : 1;
-        const base = (0, exports.round2)(amount * rate);
+        const base = (0, money_1.round2)(amount * rate);
         return {
             line_no: i + 1,
             account_id: Number(l.accountId),
@@ -244,9 +244,9 @@ const buildLines = async (input, t) => {
             treasury_account_id: l.treasuryAccountId ?? null,
         };
     });
-    const debit = (0, exports.round2)(rows.reduce((n, r) => n + r.debit, 0));
-    const credit = (0, exports.round2)(rows.reduce((n, r) => n + r.credit, 0));
-    const diff = (0, exports.round2)(debit - credit);
+    const debit = (0, money_1.round2)(rows.reduce((n, r) => n + r.debit, 0));
+    const credit = (0, money_1.round2)(rows.reduce((n, r) => n + r.credit, 0));
+    const diff = (0, money_1.round2)(debit - credit);
     if (diff !== 0) {
         // ຍອມໃຫ້ຕ່າງໄດ້ສະເພາະເສດປັດຂອງແຖວທີ່ແປງສະກຸນ (≤ 0.01 ຕໍ່ແຖວ) — ແຖວ LAK ລ້ວນຕ້ອງເທົ່າກັນພໍດີ
         const fxLines = rows.filter((r) => r.exchange_rate !== 1).length;
@@ -254,9 +254,9 @@ const buildLines = async (input, t) => {
             throw new GlError("ຍອດໜີ້ ແລະ ຍອດມີ ບໍ່ເທົ່າກັນ");
         const smaller = diff > 0 ? "credit" : "debit";
         const target = rows.filter((r) => r[smaller] > 0).sort((a, b) => b[smaller] - a[smaller])[0];
-        target[smaller] = (0, exports.round2)(target[smaller] + Math.abs(diff));
+        target[smaller] = (0, money_1.round2)(target[smaller] + Math.abs(diff));
     }
-    const total = (0, exports.round2)(rows.reduce((n, r) => n + r.debit, 0));
+    const total = (0, money_1.round2)(rows.reduce((n, r) => n + r.debit, 0));
     return { rows, total };
 };
 /** ສ້າງໃບບັນທຶກໃໝ່ */
@@ -291,9 +291,9 @@ const sameLines = (before, after) => before.length === after.length &&
     before.every((l, i) => {
         const r = after[i];
         return Number(l.account_id) === r.account_id
-            && (0, exports.round2)(Number(l.debit)) === r.debit
-            && (0, exports.round2)(Number(l.credit)) === r.credit
-            && (0, exports.round2)(Number(l.amount_currency)) === (0, exports.round2)(r.amount_currency)
+            && (0, money_1.round2)(Number(l.debit)) === r.debit
+            && (0, money_1.round2)(Number(l.credit)) === r.credit
+            && (0, money_1.round2)(Number(l.amount_currency)) === (0, money_1.round2)(r.amount_currency)
             && Number(l.treasury_account_id ?? 0) === Number(r.treasury_account_id ?? 0);
     });
 /**

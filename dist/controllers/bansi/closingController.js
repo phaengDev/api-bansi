@@ -48,10 +48,11 @@ const bankReconciliation_1 = __importDefault(require("../../models/bankReconcili
 const glCore_1 = require("./glCore");
 const accountSettingController_1 = require("./accountSettingController");
 const bansiHelpers_1 = require("./bansiHelpers");
-const journalHelpers_1 = require("./journalHelpers");
 const fixedAssetController_1 = require("./fixedAssetController");
 const tenant_1 = require("../../utils/tenant");
 const payroll_1 = __importStar(require("../../models/payroll"));
+const fiscal_1 = require("../../queries/accounting/fiscal");
+const treasury_1 = require("../../queries/accounting/treasury");
 /**
  * ປິດງວດບັນຊີ (ກົດໝາຍບັນຊີ ມາດຕາ 22–23): ສະຖານະແຕ່ລະເດືອນຂອງປີການເງິນ + ລາຍການກວດກ່ອນປິດ,
  * ປິດ/ເປີດງວດຄືນ (tbl_account_setting.lock_date) ແລະ ກະທົບຍອດທະນາຄານ (tbl_bank_reconciliation)
@@ -71,77 +72,62 @@ const parseMonth = (value) => {
         throw new glCore_1.GlError("ກະລຸນາເລືອກເດືອນ");
     return m.format("YYYY-MM");
 };
-/** ບັນຊີເງິນຄັງທີ່ໃຊ້ງານ ພ້ອມສະກຸນ ແລະ ທະນາຄານ */
-const treasuries = async () => {
-    const rows = await database_1.default.query(`SELECT a._uuid AS id, a.account_code AS code, a.acountName AS name, a.acount_number AS number, b.abbr AS bank, c.name AS currency, ta.type_code
-     FROM tbl_treasury_account a
-     LEFT JOIN tbl_type_treasury tt ON tt._uuid = a.type_treasuryid
-     LEFT JOIN tbl_currency c ON c._id = tt.currencyId
-     LEFT JOIN tbl_type_account ta ON ta._uuid = tt.typeId
-     LEFT JOIN tbl_banks b ON b._uuid = a.bankId
-     WHERE a.status = 1 AND ${(0, tenant_1.companySql)("a")}
-     ORDER BY a.sort ASC, a._uuid ASC`, { type: sequelize_1.QueryTypes.SELECT });
-    return rows.map((r) => ({
-        id: Number(r.id), code: r.code ?? null, name: r.name, number: r.number ?? null, bank: r.bank ?? null, currency: r.currency ?? null,
-        is_cash: String(r.type_code ?? "") === journalHelpers_1.CASH_CLASS_CODE,
-    }));
-};
-/** ບັນຊີເງິນຄັງທີ່ຕ້ອງກະທົບຍອດ = ບໍ່ແມ່ນເງິນສົດ ແລະ ມີລາຍການໃນສະໝຸດບັນຊີແລ້ວ */
-const bankAccounts = async () => {
-    const used = await database_1.default.query(`SELECT DISTINCT treasury_account_id AS id FROM tbl_journal_line WHERE treasury_account_id IS NOT NULL AND ${(0, tenant_1.companySql)()}`, { type: sequelize_1.QueryTypes.SELECT });
-    const ids = new Set(used.map((r) => Number(r.id)));
-    return (await treasuries()).filter((a) => !a.is_cash && ids.has(a.id));
-};
-/** ຍອດສະກຸນຂອງບັນຊີເງິນຄັງ ນ ວັນທີ (ໜີ້ + / ມີ −) */
-const bookBalance = async (treasuryId, date) => {
-    const [row] = await database_1.default.query(`SELECT COALESCE(SUM(l.amount_currency), 0) AS total
-     FROM tbl_journal_line l JOIN tbl_journal_entry e ON e._uuid = l.entry_id
-     WHERE l.treasury_account_id = :treasuryId AND e.entry_date <= :date AND ${(0, tenant_1.companySql)("e")}`, { type: sequelize_1.QueryTypes.SELECT, replacements: { treasuryId, date } });
-    return (0, glCore_1.round2)(Number(row?.total ?? 0));
-};
 const lastReconciliation = (treasuryId) => bankReconciliation_1.default.findOne({ where: { treasury_account_id: treasuryId }, order: [["statement_date", "DESC"], ["_uuid", "DESC"]] });
+/** ຍອດສະກຸນຂອງບັນຊີເງິນຄັງບັນຊີດຽວ ນ ວັນທີ */
+const bookBalance = async (treasuryId, date) => (await (0, treasury_1.bookBalances)([treasuryId], date)).get(treasuryId) ?? 0;
+/** ໃບບັນທຶກປະຈຳເດືອນ (source_id = ເດືອນ) ທີ່ລົງແລ້ວ ແລະ ຍັງມີຜົນ */
+const postedSources = async (month) => {
+    const rows = await database_1.default.query(`SELECT DISTINCT source_type FROM tbl_journal_entry
+     WHERE source_type IN ('DEPRECIATION', 'FX_REVAL', 'LOAN_ACCRUAL') AND source_id = :month AND reversed_by IS NULL AND reversal_of IS NULL AND ${(0, tenant_1.companySql)()}`, { type: sequelize_1.QueryTypes.SELECT, replacements: { month } });
+    return new Set(rows.map((r) => r.source_type));
+};
+/** ໃບເງິນເດືອນຂອງເດືອນ + ບໍລິສັດເຄີຍມີໃບເງິນເດືອນກ່ອນເດືອນນີ້ບໍ */
+const payrollOfMonth = async (month) => {
+    const rows = await payroll_1.default.findAll({ where: { period: { [sequelize_1.Op.lte]: month } }, attributes: ["period", "status"], order: [["period", "DESC"]], limit: 2, raw: true });
+    return { payroll: rows.find((r) => String(r.period) === month) ?? null, used: rows.length > 0 };
+};
 /** ລາຍການກວດກ່ອນປິດເດືອນ — ສະເພາະຟັງຊັນທີ່ບໍລິສັດເປີດໃຊ້ */
 const checksOf = async (month, setting, banks, foreign) => {
     const end = monthEnd(month);
+    const on = (flag) => Number(setting[flag]) === 1;
+    const [posted, reconciled, { payroll, used }, provisioned] = await Promise.all([
+        postedSources(month),
+        on("use_bank_reconciliation") && banks.length ? (0, treasury_1.lastReconciliations)() : null,
+        payrollOfMonth(month),
+        on("use_credit") ? (0, riskController_1.provisionPosted)(month) : false,
+    ]);
+    // ຍັງບໍ່ລົງ = ຖາມສະເພາະເມື່ອເດືອນນີ້ມີທີ່ຕ້ອງລົງ
+    const [depreciation, accrual, provision] = await Promise.all([
+        on("use_fixed_assets") && !posted.has("DEPRECIATION") ? (0, fixedAssetController_1.computeMonth)(month).then((rows) => rows.length > 0) : false,
+        !posted.has("LOAN_ACCRUAL") ? (0, loanController_1.hasAccrualToPost)(month) : false,
+        on("use_credit") && !provisioned ? (0, riskController_1.hasProvisionToPost)(month) : false,
+    ]);
     const checks = [];
-    const posted = async (sourceType) => (await database_1.default.query(`SELECT COUNT(*) AS n FROM tbl_journal_entry WHERE source_type = :sourceType AND source_id = :month AND reversed_by IS NULL AND reversal_of IS NULL AND ${(0, tenant_1.companySql)()}`, { type: sequelize_1.QueryTypes.SELECT, replacements: { sourceType, month } }))[0]?.n > 0;
-    // ຄ່າຫຼຸ້ຍຫ້ຽນ: ຖາມສະເພາະເມື່ອມີຊັບສົມບັດທີ່ຕ້ອງຄິດເດືອນນີ້ (ຫຼື ລົງແລ້ວ)
-    if (Number(setting.use_fixed_assets) === 1) {
-        const done = await posted("DEPRECIATION");
-        if (done || (await (0, fixedAssetController_1.computeMonth)(month)).length)
-            checks.push({ key: "depreciation", ok: done });
-    }
-    if (Number(setting.use_bank_reconciliation) === 1 && banks.length) {
-        const pending = [];
-        for (const bank of banks) {
-            const last = await lastReconciliation(bank.id);
-            if (!last || String(last.statement_date) < end)
-                pending.push(bank.name);
-        }
+    const ask = (key, done, needed) => {
+        if (done || needed)
+            checks.push({ key, ok: done });
+    };
+    if (on("use_fixed_assets"))
+        ask("depreciation", posted.has("DEPRECIATION"), depreciation);
+    if (reconciled) {
+        const pending = banks.filter((bank) => String(reconciled.get(bank.id)?.statement_date ?? "") < end).map((bank) => bank.name);
         checks.push({ key: "bank", ok: !pending.length, detail: pending.join(", ") || undefined });
     }
-    if (Number(setting.use_fx_revaluation) === 1 && foreign.length)
-        checks.push({ key: "fx", ok: await posted("FX_REVAL") });
+    if (on("use_fx_revaluation") && foreign.length)
+        checks.push({ key: "fx", ok: posted.has("FX_REVAL") });
     // ເງິນເດືອນຂອງເດືອນນີ້ຈ່າຍແລ້ວ (ລາຍຈ່າຍ + ໜີ້ ປກສ / ອາກອນ ຂຶ້ນໃນເດືອນນີ້) — ປິດກ່ອນຈ່າຍ = ລົງຄ້າງຈ່າຍໃນເດືອນນີ້ບໍ່ໄດ້ອີກ.
     // ຖາມສະເພາະບໍລິສັດທີ່ໃຊ້ເງິນເດືອນ (ມີໃບເງິນເດືອນ); detail: missing / draft / submitted
-    const payroll = await payroll_1.default.findOne({ where: { period: month }, attributes: ["status"] });
-    if (payroll || (await payroll_1.default.count({ where: { period: { [sequelize_1.Op.lt]: month } } }))) {
+    if (used) {
         const status = Number(payroll?.status);
         checks.push({
             key: "payroll", ok: status === payroll_1.PAYROLL_PAID,
             detail: status === payroll_1.PAYROLL_PAID ? undefined : !payroll ? "missing" : status === payroll_1.PAYROLL_SUBMITTED ? "submitted" : "draft",
         });
     }
-    // ດອກເບ້ຍຄ້າງຂອງເງິນກູ້: ຖາມສະເພາະເມື່ອມີດອກເບ້ຍທີ່ເກີດແລ້ວແຕ່ຍັງບໍ່ຈ່າຍ (ຫຼື ລົງແລ້ວ)
-    const accrued = await posted("LOAN_ACCRUAL");
-    if (accrued || (await (0, loanController_1.hasAccrualToPost)(month)))
-        checks.push({ key: "loan_accrual", ok: accrued });
-    // ລະບົບສິນເຊື່ອ: ຈັດຊັ້ນໜີ້ ແລະ ຕັ້ງເງິນແຮທ້າຍເດືອນ (ເມື່ອມີສັນຍາທີ່ຍັງຄ້າງ)
-    if (Number(setting.use_credit) === 1) {
-        const provisioned = await (0, riskController_1.provisionPosted)(month);
-        if (provisioned || (await (0, riskController_1.hasProvisionToPost)(month)))
-            checks.push({ key: "loan_provision", ok: provisioned });
-    }
+    // ດອກເບ້ຍຄ້າງຂອງເງິນກູ້ ແລະ ລະບົບສິນເຊື່ອ: ຈັດຊັ້ນໜີ້ + ເງິນແຮທ້າຍເດືອນ
+    ask("loan_accrual", posted.has("LOAN_ACCRUAL"), accrual);
+    if (on("use_credit"))
+        ask("loan_provision", provisioned, provision);
     return checks;
 };
 /**
@@ -153,32 +139,32 @@ const getPeriodCloseStatus = async (req, res) => {
         if (!(await (0, glCore_1.glReady)()))
             return notReady(res);
         const fiscalId = Number(req.query.fiscal_id) || null;
-        const fiscal = fiscalId
-            ? await fiscalYear_1.default.findByPk(fiscalId)
-            : (await fiscalYear_1.default.findOne({ where: { is_current: 1 } })) ?? (await fiscalYear_1.default.findOne({ order: [["start_date", "DESC"]] }));
+        const [fiscal, setting, lock, { accounts, banks }] = await Promise.all([
+            fiscalId ? fiscalYear_1.default.findByPk(fiscalId) : (0, fiscal_1.currentFiscalYear)(),
+            (0, accountSettingController_1.accountSetting)(),
+            (0, glCore_1.lockDateOf)(),
+            (0, treasury_1.treasuriesAndBanks)(),
+        ]);
         if (!fiscal)
             throw new glCore_1.GlError("ຍັງບໍ່ມີປີການເງິນ — ສ້າງຢູ່ ຕັ້ງຄ່າບັນຊີ → ປີການເງິນ");
-        const setting = await (0, accountSettingController_1.loadAccountSetting)();
-        const lock = setting.lock_date ? String(setting.lock_date) : null;
-        const counts = await database_1.default.query(`SELECT DATE_FORMAT(entry_date, '%Y-%m') AS month, COUNT(*) AS n FROM tbl_journal_entry
-       WHERE entry_date BETWEEN :start AND :end AND ${(0, tenant_1.companySql)()} GROUP BY DATE_FORMAT(entry_date, '%Y-%m')`, { type: sequelize_1.QueryTypes.SELECT, replacements: { start: fiscal.start_date, end: fiscal.end_date } });
-        const banks = await bankAccounts();
-        const foreign = (await treasuries()).filter((a) => a.currency && a.currency.toUpperCase() !== "LAK");
+        const foreign = accounts.filter((a) => a.currency && a.currency.toUpperCase() !== "LAK");
         const months = [];
         for (const m = (0, moment_1.default)(fiscal.start_date).startOf("month"); m.isSameOrBefore((0, moment_1.default)(fiscal.end_date), "month"); m.add(1, "month")) {
             const key = m.format("YYYY-MM");
             const end = monthEnd(key);
-            months.push({
-                month: key,
-                start: m.format("YYYY-MM-DD"),
-                end,
-                closed: Number(fiscal.status) === 2 || (!!lock && end <= lock),
-                entries: Number(counts.find((c) => c.month === key)?.n ?? 0),
-            });
+            months.push({ month: key, start: m.format("YYYY-MM-DD"), end, closed: Number(fiscal.status) === 2 || (!!lock && end <= lock) });
         }
         const next = months.find((m) => !m.closed);
+        // ຈຳນວນໃບຂອງແຕ່ລະເດືອນ ແລະ ລາຍການກວດຂອງເດືອນຖັດໄປ ອ່ານພ້ອມກັນ
+        const [counts, checks] = await Promise.all([
+            database_1.default.query(`SELECT DATE_FORMAT(entry_date, '%Y-%m') AS month, COUNT(*) AS n FROM tbl_journal_entry
+         WHERE entry_date BETWEEN :start AND :end AND ${(0, tenant_1.companySql)()} GROUP BY DATE_FORMAT(entry_date, '%Y-%m')`, { type: sequelize_1.QueryTypes.SELECT, replacements: { start: fiscal.start_date, end: fiscal.end_date } }),
+            next ? checksOf(next.month, setting, banks, foreign) : null,
+        ]);
+        for (const m of months)
+            m.entries = Number(counts.find((c) => c.month === m.month)?.n ?? 0);
         if (next)
-            next.checks = await checksOf(next.month, setting, banks, foreign);
+            next.checks = checks;
         res.status(200).json({ fiscal, lock_date: lock, months, next: next?.month ?? null });
     }
     catch (error) {
@@ -233,20 +219,13 @@ const getBankRecAccounts = async (_req, res) => {
         if (!(await (0, glCore_1.glReady)()))
             return notReady(res);
         const today = (0, moment_1.default)().utcOffset("+07:00").format("YYYY-MM-DD");
-        const list = await bankAccounts();
-        const pending = await database_1.default.query(`SELECT treasury_account_id AS id, COUNT(*) AS n FROM tbl_journal_line
-       WHERE treasury_account_id IS NOT NULL AND reconciliation_id IS NULL AND amount_currency <> 0 AND ${(0, tenant_1.companySql)()} GROUP BY treasury_account_id`, { type: sequelize_1.QueryTypes.SELECT });
-        const data = [];
-        for (const a of list) {
-            const last = await lastReconciliation(a.id);
-            data.push({
-                ...a,
-                book_balance: await bookBalance(a.id, today),
-                uncleared: Number(pending.find((p) => Number(p.id) === a.id)?.n ?? 0),
-                last: last && { id: last._uuid, statement_date: last.statement_date, statement_balance: Number(last.statement_balance) },
-            });
-        }
-        res.status(200).json({ data });
+        const [{ banks }, uncleared, last] = await Promise.all([(0, treasury_1.treasuriesAndBanks)(), (0, treasury_1.unclearedCounts)(), (0, treasury_1.lastReconciliations)()]);
+        const balances = await (0, treasury_1.bookBalances)(banks.map((a) => a.id), today);
+        res.status(200).json({
+            data: banks.map((a) => ({
+                ...a, book_balance: balances.get(a.id) ?? 0, uncleared: uncleared.get(a.id) ?? 0, last: last.get(a.id) ?? null,
+            })),
+        });
     }
     catch (error) {
         fail(res, error, "Error getting bank accounts");
@@ -305,12 +284,13 @@ const openBankRec = async (req, res) => {
         const date = (0, bansiHelpers_1.toDateOnly)(req.body?.statement_date);
         if (!treasuryId || !date)
             throw new glCore_1.GlError("ກະລຸນາເລືອກບັນຊີ ແລະ ວັນທີໃນໃບແຈ້ງຍອດ");
-        const last = await lastReconciliation(treasuryId);
-        const { visible } = await openLines(treasuryId, date);
+        const [last, { visible }, balance] = await Promise.all([
+            lastReconciliation(treasuryId), openLines(treasuryId, date), bookBalance(treasuryId, date),
+        ]);
         res.status(200).json({
             last: last && { id: last._uuid, statement_date: last.statement_date, statement_balance: Number(last.statement_balance) },
             opening: last ? Number(last.statement_balance) : 0,
-            book_balance: await bookBalance(treasuryId, date),
+            book_balance: balance,
             lines: visible,
         });
     }

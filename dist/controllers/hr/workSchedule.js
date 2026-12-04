@@ -14,7 +14,7 @@ const movementTimeline_1 = require("./movementTimeline");
 const workCalendar_1 = require("./workCalendar");
 /** ບໍລິສັດເປີດໃຊ້ສາຂາ / ກະ ບໍ່ */
 const hrFeatures = async (t) => {
-    const setting = await (0, accountSettingController_1.loadAccountSetting)(t);
+    const setting = await (0, accountSettingController_1.accountSetting)(t);
     return { useBranches: Number(setting.use_branches) === 1, useShifts: Number(setting.use_shifts) === 1 };
 };
 exports.hrFeatures = hrFeatures;
@@ -44,9 +44,11 @@ exports.shiftRulesOf = shiftRulesOf;
  * ໂຫຼດທຸກຢ່າງທີ່ຕ້ອງໃຊ້ຄິດເວລາເຮັດວຽກໃນຊ່ວງ start–end — employeeIds = ຕາຕະລາງກະສະເພາະຄົນເຫຼົ່ານີ້ (null = ທຸກຄົນ)
  */
 const loadSchedule = async (start, end, employeeIds = null, t) => {
-    const [company, features, holidays] = await Promise.all([(0, workCalendar_1.findCompany)(t), (0, exports.hrFeatures)(t), (0, workCalendar_1.holidaysBetween)(start, end, t)]);
+    // ຕັ້ງຄ່າ (ຈຳໄວ້ ເມື່ອບໍ່ມີ transaction) ກ່ອນ — ແລ້ວວັນພັກ / ສາຂາ / ກະ / ຕາຕະລາງກະ ອ່ານພ້ອມກັນ
+    const [company, features] = await Promise.all([(0, workCalendar_1.findCompany)(t), (0, exports.hrFeatures)(t)]);
     const base = (0, workCalendar_1.workRulesOf)(company);
-    const [branches, shifts, roster, branchMoves] = await Promise.all([
+    const [holidays, branches, shifts, roster, branchMoves] = await Promise.all([
+        (0, workCalendar_1.holidaysBetween)(start, end, t),
         features.useBranches
             ? branch_1.default.findAll({ attributes: ["_uuid", "work_start", "work_end", "break_start", "break_end", "days_off"], transaction: t })
             : Promise.resolve([]),

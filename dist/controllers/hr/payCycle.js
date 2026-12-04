@@ -60,7 +60,7 @@ const prevPeriod = (period) => (0, moment_1.default)(`${period}-01`, DAY).subtra
 exports.prevPeriod = prevPeriod;
 const addDays = (date, days) => (0, moment_1.default)(date, DAY).add(days, "day").format(DAY);
 /** ວັນຕັດຮອບຂອງບໍລິສັດ (0 = ທ້າຍເດືອນ) */
-const loadCutoff = async (t) => Number((await (0, payrollRules_1.findPayrollSetting)(t))?.cutoff_day) || 0;
+const loadCutoff = async (t) => Number((await (0, payrollRules_1.payrollSetting)(t))?.cutoff_day) || 0;
 exports.loadCutoff = loadCutoff;
 /** ວັນສິ້ນຮອບຂອງເດືອນ period ຕາມວັນຕັດຮອບ */
 const cycleEndOf = (period, cutoff) => {
@@ -86,16 +86,19 @@ const lockedRanges = async (t) => (await payroll_1.default.findAll({ where: { st
     .map(rangeOf);
 /** ຮອບຂອງໃບເງິນເດືອນ period — ເບິ່ງຄຳອະທິບາຍເທິງສຸດ */
 const cycleOf = async (period, t, cutoff) => {
-    const row = await payroll_1.default.findOne({ where: { period }, attributes: ["period", "status", "start_date", "end_date"], raw: true, transaction: t });
+    // ໃບຂອງເດືອນ, ວັນຕັດຮອບ ແລະ ໃບເດືອນກ່ອນທີ່ລັອກ ອ່ານພ້ອມກັນ (ໃບນີ້ສົ່ງ/ຈ່າຍແລ້ວ = ບໍ່ໃຊ້ສອງອັນຫຼັງ)
+    const [row, cut, prev] = await Promise.all([
+        payroll_1.default.findOne({ where: { period }, attributes: ["period", "status", "start_date", "end_date"], raw: true, transaction: t }),
+        cutoff ?? (0, exports.loadCutoff)(t),
+        payroll_1.default.findOne({
+            where: { period: (0, exports.prevPeriod)(period), status: payroll_1.PAYROLL_LOCKED }, attributes: ["period", "start_date", "end_date"], raw: true, transaction: t,
+        }),
+    ]);
     if (row && Number(row.status) !== payroll_1.PAYROLL_DRAFT) {
         const { start, end } = rangeOf(row);
         return { start, end, dates: (0, exports.datesBetween)(start, end) };
     }
-    const cut = cutoff ?? (await (0, exports.loadCutoff)(t));
     const end = (0, exports.cycleEndOf)(period, cut);
-    const prev = await payroll_1.default.findOne({
-        where: { period: (0, exports.prevPeriod)(period), status: payroll_1.PAYROLL_LOCKED }, attributes: ["period", "start_date", "end_date"], raw: true, transaction: t,
-    });
     const formulaStart = addDays((0, exports.cycleEndOf)((0, exports.prevPeriod)(period), cut), 1);
     const start = prev ? addDays(rangeOf(prev).end, 1) : formulaStart;
     // ກັນກໍລະນີແປກ (ຮອບກ່ອນສິ້ນສຸດຫຼັງວັນສິ້ນຮອບນີ້) — ຢ່າງໜ້ອຍ 1 ມື້

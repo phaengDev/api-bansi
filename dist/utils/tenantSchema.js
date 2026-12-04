@@ -4,10 +4,10 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
 };
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.forEachCompany = exports.activeCompanyIds = exports.ensureTenantSchema = void 0;
-const sequelize_1 = require("sequelize");
 const database_1 = __importDefault(require("../config/database"));
 const company_1 = __importDefault(require("../models/company"));
 const tenant_1 = require("./tenant");
+const schemaInfo_1 = require("./schemaInfo");
 /**
  * ໂຄງສ້າງ DB ສຳລັບຫຼາຍບໍລິສັດ — ເອີ້ນຫຼັງ runAutoSync (autoSync ເພີ່ມຖັນ company_id ໃຫ້ແລ້ວ), ກ່ອນ seed.
  * ແລ່ນທຸກເທື່ອທີ່ເປີດ server ກໍ່ໄດ້ (ເຮັດສະເພາະສິ່ງທີ່ຍັງບໍ່ມີ):
@@ -53,25 +53,10 @@ const COMPANY_INDEXES = [
     ["tbl_partner_doc", "idx_partner_doc_company_due", ["company_id", "doc_kind", "status", "due_date"]],
     ["tbl_notification", "idx_notification_company_created", ["company_id", "createdAt"]],
 ];
-const select = (sql, replacements = {}) => database_1.default.query(sql, { type: sequelize_1.QueryTypes.SELECT, replacements });
-const tableExists = async (table) => {
-    const [row] = await select("SELECT COUNT(*) AS n FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = :table", { table });
-    return Number(row?.n) > 0;
-};
-/** index ຂອງຕາຕະລາງ: ຊື່ → { unique, ຖັນຕາມລຳດັບ } */
-const indexesOf = async (table) => {
-    const rows = await select(`SELECT index_name AS index_name, non_unique AS non_unique, column_name AS column_name, seq_in_index AS seq
-     FROM information_schema.statistics WHERE table_schema = DATABASE() AND table_name = :table ORDER BY index_name, seq_in_index`, { table });
-    const map = new Map();
-    for (const r of rows) {
-        const entry = map.get(r.index_name) ?? { unique: Number(r.non_unique) === 0, columns: [] };
-        entry.columns.push(r.column_name);
-        map.set(r.index_name, entry);
-    }
-    return map;
-};
-const createIndex = async (table, name, columns, unique) => {
+/** ສ້າງ index ແລ້ວບັນທຶກລົງ map ຂອງຕາຕະລາງ (ໂຄງສ້າງທີ່ອ່ານໄວ້ຕອນເລີ່ມ ຍັງກົງກັບ DB) */
+const createIndex = async (indexes, table, name, columns, unique) => {
     await database_1.default.query(`CREATE ${unique ? "UNIQUE " : ""}INDEX \`${name}\` ON \`${table}\` (${columns.map((c) => `\`${c}\``).join(", ")})`);
+    indexes.set(name, { unique, columns });
     console.log(`🏢 ${table}: index ${name} (${columns.join(", ")})`);
 };
 /** ບໍລິສັດເລີ່ມຕົ້ນ + ແຖວເກົ່າທີ່ຍັງບໍ່ມີບໍລິສັດ */
@@ -85,9 +70,10 @@ const ensureCompanyRows = async () => {
     if (companies.length !== 1)
         return;
     const id = companies[0]._uuid;
+    const tables = await (0, schemaInfo_1.tablesInDb)();
     for (const model of (0, tenant_1.companyScopedModels)()) {
         const table = model.tableName;
-        if (!(await tableExists(table)))
+        if (!tables.has(table.toLowerCase()))
             continue;
         const [, meta] = await database_1.default.query(`UPDATE \`${table}\` SET company_id = :id WHERE company_id IS NULL`, { replacements: { id } });
         const changed = Number(meta?.affectedRows ?? meta ?? 0);
@@ -97,11 +83,13 @@ const ensureCompanyRows = async () => {
 };
 const ensureCompanyIndexes = async () => {
     const composite = new Set(COMPANY_INDEXES.map(([table]) => table));
+    // ຕາຕະລາງ ແລະ index ທັງ DB ອ່ານເທື່ອດຽວ (ແທນ 2 query ຕໍ່ຕາຕະລາງ)
+    const [tables, allIndexes] = await Promise.all([(0, schemaInfo_1.tablesInDb)(), (0, schemaInfo_1.indexesInDb)()]);
     for (const model of (0, tenant_1.companyScopedModels)()) {
         const table = model.tableName;
-        if (!(await tableExists(table)))
+        if (!tables.has(table.toLowerCase()))
             continue;
-        const indexes = await indexesOf(table);
+        const indexes = (0, schemaInfo_1.indexesOfTable)(allIndexes, table);
         // unique ເກົ່າທີ່ທັງລະບົບ → ຕໍ່ບໍລິສັດ
         for (const [, name, columns] of COMPANY_UNIQUES.filter(([t]) => t === table)) {
             if (indexes.has(name))
@@ -110,20 +98,21 @@ const ensureCompanyIndexes = async () => {
             for (const [oldName, info] of indexes) {
                 if (info.unique && oldName !== "PRIMARY" && info.columns.join(",") === old) {
                     await database_1.default.query(`ALTER TABLE \`${table}\` DROP INDEX \`${oldName}\``);
+                    indexes.delete(oldName);
                     console.log(`🏢 ${table}: ລຶບ unique ເກົ່າ ${oldName} (${old})`);
                 }
             }
-            await createIndex(table, name, columns, true);
+            await createIndex(indexes, table, name, columns, true);
         }
         for (const [, name, columns] of COMPANY_INDEXES.filter(([t]) => t === table)) {
             if (!indexes.has(name))
-                await createIndex(table, name, columns, false);
+                await createIndex(indexes, table, name, columns, false);
         }
         // ຕາຕະລາງອື່ນ: index company_id ຢ່າງດຽວ (ຕາຕະລາງທີ່ມີ unique / composite ຂຶ້ນຕົ້ນດ້ວຍ company_id ແລ້ວບໍ່ຕ້ອງ)
         const covered = composite.has(table) || COMPANY_UNIQUES.some(([t]) => t === table)
             || [...indexes.values()].some((info) => info.columns[0] === "company_id");
         if (!covered)
-            await createIndex(table, "idx_company", ["company_id"], false);
+            await createIndex(indexes, table, "idx_company", ["company_id"], false);
     }
 };
 const ensureTenantSchema = async () => {

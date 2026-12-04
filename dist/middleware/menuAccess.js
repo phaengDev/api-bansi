@@ -1,12 +1,9 @@
 "use strict";
-var __importDefault = (this && this.__importDefault) || function (mod) {
-    return (mod && mod.__esModule) ? mod : { "default": mod };
-};
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.requireMenu = exports.hasMenu = void 0;
-const mainMenuModel_1 = __importDefault(require("../models/mainMenuModel"));
-const userModel_1 = __importDefault(require("../models/userModel"));
 const menuController_1 = require("../controllers/menuController");
+const menus_1 = require("../queries/menus");
+const session_1 = require("../queries/session");
 const auth_1 = require("./auth");
 /**
  * ຜູ້ໃຊ້ລະບົບຄົນນີ້ມີສິດເຂົ້າເມນູ `path` ບໍ (tbl_users.menu_access; NULL = ທຸກເມນູໃນແພັກເກດ). token ພະນັກງານ / ບັນຊີປິດ /
@@ -19,14 +16,14 @@ const hasMenu = async (req, path) => {
     // ໂມດູນທີ່ບໍລິສັດບໍ່ໄດ້ຊື້ = ບໍ່ມີໃຜມີສິດ (ເຊັ່ນ ບໍ່ມີເງິນເດືອນ → ບໍ່ເຫັນເງິນເດືອນ)
     if ((await (0, menuController_1.menusBlockedForCompany)()).has(path))
         return false;
-    const user = await userModel_1.default.findByPk(Number(req.user?.sub), { attributes: ["user_uuid", "status", "menu_access"] });
-    if (!user || Number(user.status) !== 1)
+    const user = await (0, session_1.activeAccount)(req.user?.sub);
+    if (!user)
         return false;
     const allowed = (0, menuController_1.readMenuAccess)(user.menu_access);
     if (!allowed || menuController_1.ALWAYS_ON_PATHS.includes(path))
         return true;
-    const menu = await mainMenuModel_1.default.findOne({ where: { types: 2, path }, attributes: ["_uuid"], order: [["_uuid", "ASC"]] });
-    return !menu || allowed.includes(Number(menu._uuid));
+    const menuId = await (0, menus_1.menuIdOf)(path);
+    return menuId === null || allowed.includes(menuId);
 };
 exports.hasMenu = hasMenu;
 /** route ທີ່ໃຊ້ໄດ້ສະເພາະຜູ້ມີສິດເມນູ `path` — ບໍ່ມີ = 403 `message` */

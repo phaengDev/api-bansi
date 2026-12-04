@@ -56,7 +56,7 @@ const companyData = async () => {
     const plan = await (0, plans_1.planOf)(row._uuid);
     return {
         ...data,
-        tax_id: (await (0, accountSettingController_1.loadAccountSetting)()).tax_id ?? null,
+        tax_id: (await (0, accountSettingController_1.accountSetting)()).tax_id ?? null,
         modules: plans_1.ALL_MODULES.filter((code) => plan.modules.has(code)),
         plan_expired: (0, plans_1.isExpired)(plan),
     };

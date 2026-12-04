@@ -42,14 +42,18 @@ const moment_1 = __importDefault(require("moment"));
 const database_1 = __importDefault(require("../../config/database"));
 const loan_1 = __importStar(require("../../models/loan"));
 const journalEntry_1 = __importDefault(require("../../models/journalEntry"));
-const journalLine_1 = __importDefault(require("../../models/journalLine"));
 const loanCredit_1 = require("../../models/loanCredit");
 const glCore_1 = require("../bansi/glCore");
 const bansiHelpers_1 = require("../bansi/bansiHelpers");
 const journalHelpers_1 = require("../bansi/journalHelpers");
 const loanController_1 = require("../bansi/loanController");
+const currencies_1 = require("../../queries/currencies");
 const loanSchedule_1 = require("../../utils/loanSchedule");
 const loanPenalty_1 = require("../../utils/loanPenalty");
+const loans_1 = require("../../queries/credit/loans");
+const ledger_1 = require("../../queries/accounting/ledger");
+const group_1 = require("../../queries/group");
+const users_1 = require("../../queries/users");
 const creditPenalty_1 = require("./creditPenalty");
 /**
  * ລະບົບສິນເຊື່ອ ໄລຍະ 3: ຈັດຊັ້ນໜີ້ + ເງິນແຮທ້າຍເດືອນ, ຕັດໜີ້ສູນ / ເກັບຄືນ, ປັບໂຄງສ້າງໜີ້.
@@ -66,62 +70,49 @@ exports.CLOSE_RESTRUCTURED = CLOSE_RESTRUCTURED;
 const CLOSE_WRITTEN_OFF = 4;
 exports.CLOSE_WRITTEN_OFF = CLOSE_WRITTEN_OFF;
 const num = (v) => Number(v) || 0;
-const paidRows = (rows) => rows.map((p) => ({ pay_date: String(p.pay_date), principal: num(p.principal), interest: num(p.interest) }));
 const contractOf = async (id, t, lock = false) => {
     const loan = await loan_1.default.findByPk(id, { transaction: t, ...(lock && t ? { lock: t.LOCK.UPDATE } : {}) });
     if (!loan || !loan.customer_id)
         throw new glCore_1.GlError("ບໍ່ພົບສັນຍາສິນເຊື່ອ");
     return loan;
 };
-/** ຍອດຂອງບັນຊີເງິນແຮ (1186) ໃນສະກຸນ currencyId ຮອດວັນທີ date — ຍອດຝັ່ງມີ (ບວກ) */
-const allowanceBalance = async (accountId, currencyId, date, t) => {
-    const base = await (0, loanController_1.baseCurrencyId)(t);
-    const lines = await journalLine_1.default.findAll({ where: { account_id: accountId }, attributes: ["entry_id", "currency_id", "amount_currency"], transaction: t });
-    if (!lines.length)
-        return 0;
-    const entries = new Set((await journalEntry_1.default.findAll({
-        where: { _uuid: [...new Set(lines.map((l) => l.entry_id))], entry_date: { [sequelize_1.Op.lte]: date } }, attributes: ["_uuid"], transaction: t,
-    })).map((e) => Number(e._uuid)));
-    return (0, glCore_1.round2)(-lines
-        .filter((l) => entries.has(Number(l.entry_id)) && Number(l.currency_id ?? base) === Number(currencyId))
-        .reduce((n, l) => n + num(l.amount_currency), 0));
-};
 /** ສະຖານະຂອງສັນຍາ ณ ວັນທີ: ຕົ້ນທຶນຄ້າງ, ຕົ້ນ / ດອກ ທີ່ກາຍກຳນົດ, ມື້ກາຍກຳນົດ */
 const positionAt = (loan, stored, payments, date) => {
-    const upTo = payments.filter((p) => String(p.pay_date) <= date);
-    const { rows, summary } = (0, loanController_1.summarize)(loan, stored, (0, loanController_1.paymentsOf)(upTo), (0, moment_1.default)(date).add(1, "day").format("YYYY-MM-DD"));
+    const upTo = payments.filter((p) => p.pay_date <= date);
+    const { rows, summary } = (0, loanController_1.summarize)(loan, stored, upTo, (0, moment_1.default)(date).add(1, "day").format("YYYY-MM-DD"));
     const due = rows.filter((r) => !r.settled && r.due_date <= date);
     return {
         outstanding: summary.outstanding,
         overdue_principal: (0, glCore_1.round2)(due.reduce((n, r) => n + r.due_principal, 0)),
         overdue_interest: (0, glCore_1.round2)(due.reduce((n, r) => n + r.due_interest, 0)),
-        days_overdue: (0, loanPenalty_1.daysOverdueAt)(String(loan.start_date), stored, paidRows(upTo), date),
+        days_overdue: (0, loanPenalty_1.daysOverdueAt)(String(loan.start_date), stored, upTo, date),
         rows,
     };
 };
 // ================= ຈັດຊັ້ນໜີ້ ແລະ ເງິນແຮ ທ້າຍເດືອນ
-/**
- * ສັນຍາທີ່ຍັງຄ້າງ ณ ວັນທີ end ພ້ອມຊັ້ນ ແລະ ເງິນແຮ — ໃຊ້ຮ່ວມ: ຈັດຊັ້ນທ້າຍເດືອນ ແລະ ລາຍງານພອດໂຟລິໂອ
- */
+const PORTFOLIO_FIELDS = [
+    "_uuid", "loan_code", "counterparty", "customer_id", "product_id", "officer_id", "currency_id", "start_date", "principal", "annual_rate",
+];
+/** ສັນຍາທີ່ຍັງຄ້າງ ณ ວັນທີ end ພ້ອມຊັ້ນ ແລະ ເງິນແຮ — ໃຊ້ຮ່ວມ: ຈັດຊັ້ນທ້າຍເດືອນ ແລະ ລາຍງານພອດໂຟລິໂອ */
 const portfolioAt = async (end, t) => {
-    const [loans, rules, currencies] = await Promise.all([
-        loan_1.default.findAll({ where: { direction: loanController_1.LENT, customer_id: { [sequelize_1.Op.ne]: null }, status: ACTIVE, start_date: { [sequelize_1.Op.lte]: end } }, order: [["loan_code", "ASC"]], transaction: t }),
+    const [open, rules, currencies] = await Promise.all([
+        loan_1.default.findAll({
+            where: {
+                direction: loanController_1.LENT, customer_id: { [sequelize_1.Op.ne]: null }, status: ACTIVE, start_date: { [sequelize_1.Op.lte]: end },
+                closed_date: { [sequelize_1.Op.or]: [{ [sequelize_1.Op.is]: null }, { [sequelize_1.Op.gt]: end }] },
+            },
+            attributes: PORTFOLIO_FIELDS, order: [["loan_code", "ASC"]], transaction: t,
+        }),
         loanCredit_1.LoanClassRule.findAll({ order: [["loan_class", "ASC"]], transaction: t }),
-        (0, loanController_1.currencyMap)(),
+        (0, currencies_1.currencyMap)(),
     ]);
-    const open = loans.filter((l) => !(l.closed_date && String(l.closed_date) <= end));
     if (!open.length || !rules.length)
-        return { end, rows: [], rules };
+        return [];
     const ids = open.map((l) => l._uuid);
-    const [installments, payments] = await Promise.all([
-        loan_1.LoanInstallment.findAll({ where: { loan_id: ids }, order: [["loan_id", "ASC"], ["no", "ASC"]], transaction: t }),
-        loan_1.LoanPayment.findAll({ where: { loan_id: ids, status: ACTIVE, pay_date: { [sequelize_1.Op.lte]: end } }, transaction: t }),
-    ]);
-    const rows = open.map((loan) => {
-        const stored = installments.filter((r) => r.loan_id === loan._uuid).map((r) => ({
-            no: r.no, due_date: String(r.due_date), principal: num(r.principal), interest: num(r.interest), settled: Number(r.settled) === 1,
-        }));
-        const pos = positionAt(loan, stored, payments.filter((p) => p.loan_id === loan._uuid), end);
+    const [installments, payments] = await Promise.all([(0, loans_1.installmentsByLoan)(ids, t), (0, loans_1.paymentsByLoan)(ids, { to: end, t })]);
+    return open.map((loan) => {
+        const stored = installments(loan._uuid);
+        const pos = positionAt(loan, stored, payments(loan._uuid), end);
         const rule = (0, loanPenalty_1.classOf)(rules, pos.days_overdue);
         const currency = currencies.get(Number(loan.currency_id));
         const decimals = (0, loanSchedule_1.decimalsOf)(currency?.name);
@@ -138,26 +129,23 @@ const portfolioAt = async (end, t) => {
             provision_amount: (0, loanSchedule_1.roundTo)((pos.outstanding * Number(rule.provision_rate)) / 100, decimals),
         };
     }).filter((r) => r.outstanding > 0.004);
-    return { end, rows, rules };
 };
 exports.portfolioAt = portfolioAt;
-/** ສັນຍາທີ່ຍັງຄ້າງ ณ ທ້າຍເດືອນ */
-const classifyMonth = (month, t) => (0, exports.portfolioAt)((0, loanController_1.monthEnd)(month), t);
-/** ຍອດເງິນແຮ: ຄວນມີ vs ມີໃນປຶ້ມ ຕໍ່ສະກຸນ */
+/** ຍອດເງິນແຮ: ຄວນມີ vs ມີໃນປຶ້ມ (ບັນຊີ 1186) ຕໍ່ສະກຸນ */
 const allowanceDeltas = async (rows, end, t) => {
     const accountId = await (0, glCore_1.roleAccountId)("LOAN_ALLOWANCE", t);
+    const balances = await (0, ledger_1.creditBalancesByCurrency)(accountId, end, t);
     const byCurrency = new Map();
     for (const r of rows) {
         const cur = byCurrency.get(r.currency_id) ?? { currency: r.currency, target: 0 };
         cur.target = (0, glCore_1.round2)(cur.target + r.provision_amount);
         byCurrency.set(r.currency_id, cur);
     }
-    const out = [];
-    for (const [currencyId, v] of byCurrency) {
-        const balance = await allowanceBalance(accountId, currencyId, end, t);
-        out.push({ currency_id: currencyId, currency: v.currency, target: v.target, balance, delta: (0, glCore_1.round2)(v.target - balance) });
-    }
-    return { accountId, deltas: out };
+    const deltas = [...byCurrency].map(([currencyId, v]) => {
+        const balance = balances.get(currencyId) ?? 0;
+        return { currency_id: currencyId, currency: v.currency, target: v.target, balance, delta: (0, glCore_1.round2)(v.target - balance) };
+    });
+    return { accountId, deltas };
 };
 const latestPeriod = async (t) => {
     const row = await loanCredit_1.LoanClassification.findOne({ order: [["period", "DESC"]], attributes: ["period"], transaction: t });
@@ -172,19 +160,24 @@ const getClassification = async (req, res) => {
         if (!(await (0, glCore_1.glReady)()))
             throw new glCore_1.GlError("ຍັງບໍ່ໄດ້ເປີດໃຊ້ລະບົບບັນຊີຄູ່");
         const month = (0, loanController_1.parseMonth)(req.query.period ?? (0, moment_1.default)((0, journalHelpers_1.todayLao)()).subtract(1, "month").format("YYYY-MM"));
-        const saved = await loanCredit_1.LoanClassification.findAll({ where: { period: month } });
-        const latest = await latestPeriod();
-        let rows;
-        let rules = await loanCredit_1.LoanClassRule.findAll({ order: [["loan_class", "ASC"]] });
         const end = (0, loanController_1.monthEnd)(month);
-        const entry = saved.length ? await journalEntry_1.default.findOne({ where: { source_type: "LOAN_PROVISION", source_id: month, reversal_of: null, reversed_by: null } }) : null;
+        const [saved, latest, rules, entry] = await Promise.all([
+            loanCredit_1.LoanClassification.findAll({ where: { period: month } }),
+            latestPeriod(),
+            loanCredit_1.LoanClassRule.findAll({ order: [["loan_class", "ASC"]] }),
+            journalEntry_1.default.findOne({ where: { source_type: "LOAN_PROVISION", source_id: month, reversal_of: null, reversed_by: null } }),
+        ]);
+        let rows;
         if (saved.length) {
-            const loans = new Map((await loan_1.default.findAll({ where: { _uuid: saved.map((s) => s.loan_id) } })).map((l) => [l._uuid, l]));
-            const currencies = await (0, loanController_1.currencyMap)();
+            const [loanOf, currencies] = await Promise.all([
+                (0, group_1.rowsById)(loan_1.default, saved.map((s) => s.loan_id), ["loan_code", "counterparty", "currency_id"]),
+                (0, currencies_1.currencyMap)(),
+            ]);
+            const ruleOf = new Map(rules.map((r) => [r.loan_class, r]));
             rows = saved.map((s) => {
-                const loan = loans.get(s.loan_id);
+                const loan = loanOf(s.loan_id);
                 const currency = currencies.get(Number(loan?.currency_id));
-                const rule = rules.find((r) => r.loan_class === s.loan_class);
+                const rule = ruleOf.get(s.loan_class);
                 return {
                     loan_id: s.loan_id, loan_code: loan?.loan_code, counterparty: loan?.counterparty, currency_id: Number(loan?.currency_id),
                     currency: currency ? { _id: currency._id, name: currency.name, genus: currency.genus } : null,
@@ -195,9 +188,7 @@ const getClassification = async (req, res) => {
             });
         }
         else {
-            const computed = await classifyMonth(month);
-            rows = computed.rows;
-            rules = computed.rules;
+            rows = await (0, exports.portfolioAt)(end);
         }
         const { deltas } = await allowanceDeltas(rows, end);
         const summary = rules.map((rule) => {
@@ -212,7 +203,7 @@ const getClassification = async (req, res) => {
         const npl = (0, glCore_1.round2)(rows.filter((r) => r.is_npl).reduce((n, r) => n + r.outstanding, 0));
         res.status(200).json({
             data: {
-                period: month, end, posted: !!entry, entry_number: entry?.entry_number ?? null, latest,
+                period: month, end, posted: saved.length > 0 && !!entry, entry_number: saved.length ? entry?.entry_number ?? null : null, latest,
                 can_post: !saved.length && (!latest || month > latest) && end < (0, journalHelpers_1.todayLao)(),
                 can_undo: saved.length > 0 && latest === month,
                 rows: rows.sort((a, b) => b.days_overdue - a.days_overdue || String(a.loan_code).localeCompare(String(b.loan_code))),
@@ -238,7 +229,7 @@ const postClassification = async (req, res) => {
         const latest = await latestPeriod(t);
         if (latest && month <= latest)
             throw new glCore_1.GlError(`ຈັດຊັ້ນເດືອນ ${latest} ແລ້ວ — ຍົກເລີກເດືອນຫຼ້າສຸດກ່ອນ ຈຶ່ງເຮັດຄືນໄດ້`);
-        const { rows } = await classifyMonth(month, t);
+        const rows = await (0, exports.portfolioAt)(end, t);
         if (!rows.length)
             throw new glCore_1.GlError("ບໍ່ມີສັນຍາທີ່ຍັງຄ້າງ ณ ທ້າຍເດືອນນີ້");
         const { accountId, deltas } = await allowanceDeltas(rows, end, t);
@@ -263,8 +254,7 @@ const postClassification = async (req, res) => {
             overdue_principal: r.overdue_principal, overdue_interest: r.overdue_interest, loan_class: r.loan_class,
             provision_rate: r.provision_rate, provision_amount: r.provision_amount, entry_id: entryId,
         })), { transaction: t });
-        for (const r of rows)
-            await loan_1.default.update({ loan_class: r.loan_class, days_overdue: r.days_overdue }, { where: { _uuid: r.loan_id }, transaction: t });
+        await (0, loans_1.applyLoanClasses)(month, t);
         await t.commit();
         res.status(200).json({ message: "Successfully posted classification", data: { period: month, contracts: rows.length, deltas } });
     }
@@ -285,10 +275,9 @@ const undoClassification = async (req, res) => {
         await loanCredit_1.LoanClassification.destroy({ where: { period: month }, transaction: t });
         // ຊັ້ນປັດຈຸບັນຂອງສັນຍາ = ເດືອນກ່ອນໜ້າ (ຖ້າມີ)
         const prev = await latestPeriod(t);
-        const prevRows = prev ? await loanCredit_1.LoanClassification.findAll({ where: { period: prev }, transaction: t }) : [];
         await loan_1.default.update({ loan_class: 1, days_overdue: 0 }, { where: { customer_id: { [sequelize_1.Op.ne]: null } }, transaction: t });
-        for (const r of prevRows)
-            await loan_1.default.update({ loan_class: r.loan_class, days_overdue: r.days_overdue }, { where: { _uuid: r.loan_id }, transaction: t });
+        if (prev)
+            await (0, loans_1.applyLoanClasses)(prev, t);
         await t.commit();
         res.status(200).json({ message: "Successfully undid classification" });
     }
@@ -302,7 +291,7 @@ exports.undoClassification = undoClassification;
 const provisionPosted = async (month) => (await loanCredit_1.LoanClassification.count({ where: { period: month } })) > 0;
 exports.provisionPosted = provisionPosted;
 /** ມີສັນຍາສິນເຊື່ອທີ່ຍັງຄ້າງ ณ ທ້າຍເດືອນ (ຕ້ອງຈັດຊັ້ນກ່ອນປິດເດືອນ) */
-const hasProvisionToPost = async (month) => (await classifyMonth(month)).rows.length > 0;
+const hasProvisionToPost = async (month) => (await loanCredit_1.LoanClassRule.count()) > 0 && (0, loans_1.hasOpenContracts)((0, loanController_1.monthEnd)(month));
 exports.hasProvisionToPost = hasProvisionToPost;
 // ================= ຕັດໜີ້ສູນ / ເກັບຄືນ
 /**
@@ -327,14 +316,14 @@ const writeOffContract = async (req, res) => {
         if (payments.some((p) => String(p.pay_date) > date))
             throw new glCore_1.GlError("ມີການຊຳລະຫຼັງວັນທີນີ້ — ເລືອກວັນທີໃຫ້ບໍ່ກ່ອນການຊຳລະຄັ້ງຫຼ້າສຸດ");
         const stored = await (0, loanController_1.installmentsOf)(loan._uuid, t);
-        const pos = positionAt(loan, stored, payments, date);
+        const pos = positionAt(loan, stored, (0, loanController_1.paymentsOf)(payments), date);
         if (!(pos.outstanding > 0))
             throw new glCore_1.GlError("ບໍ່ມີຕົ້ນທຶນຄ້າງ");
-        const decimals = await (0, loanController_1.currencyDecimals)(loan.currency_id, t);
+        const decimals = await (0, currencies_1.currencyDecimals)(loan.currency_id);
         const ledger = await loanCredit_1.LoanPenalty.findAll({ where: { loan_id: loan._uuid }, transaction: t });
         const penalty = (0, creditPenalty_1.penaltyState)(loan, stored, payments, ledger, date, decimals).due;
         const allowanceId = await (0, glCore_1.roleAccountId)("LOAN_ALLOWANCE", t);
-        const available = Math.max(0, await allowanceBalance(allowanceId, Number(loan.currency_id), date, t));
+        const available = Math.max(0, (await (0, ledger_1.creditBalancesByCurrency)(allowanceId, date, t)).get(Number(loan.currency_id)) ?? 0);
         const fromAllowance = (0, loanSchedule_1.roundTo)(Math.min(pos.outstanding, available), decimals);
         const actorId = Number((0, bansiHelpers_1.actorOf)(req)) || null;
         const row = await loanCredit_1.LoanWriteoff.create({
@@ -401,7 +390,7 @@ const recoverContract = async (req, res) => {
             throw new glCore_1.GlError("ກະລຸນາເລືອກວັນທີ");
         if (date < String(row.writeoff_date))
             throw new glCore_1.GlError("ວັນທີຕ້ອງບໍ່ກ່ອນວັນທີຕັດໜີ້ສູນ");
-        const decimals = await (0, loanController_1.currencyDecimals)(loan.currency_id, t);
+        const decimals = await (0, currencies_1.currencyDecimals)(loan.currency_id);
         const amount = (0, loanSchedule_1.roundTo)(num(req.body?.amount), decimals);
         if (!(amount > 0))
             throw new glCore_1.GlError("ກະລຸນາປ້ອນຈຳນວນເງິນ");
@@ -452,12 +441,12 @@ const restructureContract = async (req, res) => {
         if (payments.some((p) => String(p.pay_date) > date))
             throw new glCore_1.GlError("ມີການຊຳລະຫຼັງວັນທີນີ້ — ເລືອກວັນທີໃຫ້ບໍ່ກ່ອນການຊຳລະຄັ້ງຫຼ້າສຸດ");
         const stored = await (0, loanController_1.installmentsOf)(old._uuid, t);
-        const decimals = await (0, loanController_1.currencyDecimals)(old.currency_id, t);
+        const decimals = await (0, currencies_1.currencyDecimals)(old.currency_id);
         const ledger = await loanCredit_1.LoanPenalty.findAll({ where: { loan_id: old._uuid }, transaction: t });
         const penaltyDue = (0, creditPenalty_1.penaltyState)(old, stored, payments, ledger, date, decimals).due;
         if (penaltyDue > 0)
             throw new glCore_1.GlError(`ຍັງມີຄ່າປັບຄ້າງ ${penaltyDue.toLocaleString("en-US")} — ຮັບຊຳລະ ຫຼື ຍົກເວັ້ນກ່ອນ`);
-        const pos = positionAt(old, stored, payments, date);
+        const pos = positionAt(old, stored, (0, loanController_1.paymentsOf)(payments), date);
         if (!(pos.outstanding > 0))
             throw new glCore_1.GlError("ບໍ່ມີຕົ້ນທຶນຄ້າງ");
         const capitalized = body.capitalize_interest ? (0, loanSchedule_1.roundTo)(pos.overdue_interest, decimals) : 0;
@@ -560,20 +549,20 @@ const closureOf = async (loan) => {
         loanCredit_1.LoanRestructure.findOne({ where: { new_loan_id: loan._uuid, status: ACTIVE } }),
         loanCredit_1.LoanRestructure.findOne({ where: { loan_id: loan._uuid, status: ACTIVE } }),
     ]);
-    const codes = new Map((await loan_1.default.findAll({
-        where: { _uuid: [from?.loan_id, into?.new_loan_id].filter(Boolean) }, attributes: ["_uuid", "loan_code"],
-    })).map((l) => [l._uuid, l.loan_code]));
-    const names = await (0, creditPenalty_1.userNames)([writeoff?.approved_by, from?.approved_by, into?.approved_by]);
+    const [loanOf, names] = await Promise.all([
+        (0, group_1.rowsById)(loan_1.default, [from?.loan_id, into?.new_loan_id], ["loan_code"]),
+        (0, users_1.userNames)([writeoff?.approved_by, from?.approved_by, into?.approved_by]),
+    ]);
     const present = (r, otherId) => r && {
-        _uuid: r._uuid, date: r.restructure_date, reason: r.reason, other_id: otherId, other_code: codes.get(Number(otherId)) ?? null,
+        _uuid: r._uuid, date: r.restructure_date, reason: r.reason, other_id: otherId, other_code: loanOf(otherId)?.loan_code ?? null,
         old_outstanding: num(r.old_outstanding), capitalized_interest: num(r.capitalized_interest), old_rate: Number(r.old_rate), new_rate: Number(r.new_rate),
-        old_term: r.old_term, new_term: r.new_term, by: names.get(Number(r.approved_by)) ?? null,
+        old_term: r.old_term, new_term: r.new_term, by: names(r.approved_by),
     };
     return {
         close_reason: loan.close_reason ? Number(loan.close_reason) : null,
         writeoff: writeoff && {
             _uuid: writeoff._uuid, date: writeoff.writeoff_date, principal: num(writeoff.principal), interest: num(writeoff.interest), penalty: num(writeoff.penalty),
-            recovered: num(writeoff.recovered_amount), reason: writeoff.reason, by: names.get(Number(writeoff.approved_by)) ?? null,
+            recovered: num(writeoff.recovered_amount), reason: writeoff.reason, by: names(writeoff.approved_by),
         },
         restructured_from: present(from, from?.loan_id),
         restructured_into: present(into, into?.new_loan_id),

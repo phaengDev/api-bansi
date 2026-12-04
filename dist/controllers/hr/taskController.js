@@ -22,6 +22,7 @@ const hrHelpers_1 = require("./hrHelpers");
 const notificationController_1 = require("./notificationController");
 const orgController_1 = require("./orgController");
 const workCalendar_1 = require("./workCalendar");
+const session_1 = require("../../queries/session");
 /**
  * ມອບໝາຍວຽກ:
  * - HR / ຫົວໜ້າ (ເວັບ): POST /task/fetch, GET /task/:id, POST /task/create, PUT /task/:id, PUT /task/status/:id,
@@ -838,8 +839,8 @@ const commentBody = (value) => String(value ?? "").trim().slice(0, MAX_COMMENT);
 /** POST /task/comment/:id { body, to?: [employee_id] } — :id = ວຽກ; ຜູ້ໃຊ້ເວັບຂຽນຄອມເມັນ; to = ແຈ້ງສະເພາະຄົນເຫຼົ່ານີ້ (ຫວ່າງ = ທຸກຄົນ); ຄືນຄອມເມັນທັງໝົດ */
 const createTaskComment = async (req, res) => {
     try {
-        const user = await userModel_1.default.findByPk(Number((0, bansiHelpers_1.actorOf)(req)), { attributes: ["user_uuid", "user_name", "employee_id", "status"] });
-        if (!user || Number(user.status) !== 1) {
+        const user = await (0, session_1.activeAccount)((0, bansiHelpers_1.actorOf)(req));
+        if (!user) {
             res.status(401).json({ message: "ບັນຊີຜູ້ໃຊ້ຖືກປິດໃຊ້ງານ" });
             return;
         }
@@ -932,15 +933,17 @@ const getMyTasks = async (req, res) => {
         }
         const mine = await taskParts_1.TaskAssignee.findAll({ where: { employee_id: self.employee._uuid }, attributes: ["task_id"], raw: true });
         const ids = mine.map((a) => Number(a.task_id));
-        const rows = ids.length
-            ? await task_1.default.findAll({
-                where: { _uuid: { [sequelize_1.Op.in]: ids }, archived: 0 },
-                include: [projectInclude, assigneeInclude, { model: taskParts_1.TaskItem, as: "items" }, fileInclude, commentCountInclude],
-                order: itemOrder,
-            })
-            : [];
+        const [rows, nudges] = await Promise.all([
+            ids.length
+                ? task_1.default.findAll({
+                    where: { _uuid: { [sequelize_1.Op.in]: ids }, archived: 0 },
+                    include: [projectInclude, assigneeInclude, { model: taskParts_1.TaskItem, as: "items" }, fileInclude, commentCountInclude],
+                    order: itemOrder,
+                })
+                : [],
+            nudgesFor(self.employee._uuid, ids),
+        ]);
         const today = (0, workCalendar_1.todayLao)();
-        const nudges = await nudgesFor(self.employee._uuid, ids);
         const data = (await withAssigners(rows.map((r) => present(r, today, false, true)))).map((d) => {
             const n = nudges.get(Number(d._uuid));
             const mine = d.assignees.find((a) => a.employee_id === self.employee._uuid);

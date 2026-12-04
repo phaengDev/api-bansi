@@ -73,6 +73,7 @@ const attendanceController_1 = require("./attendanceController");
 const advanceController_1 = require("./advanceController");
 const payrollController_1 = require("./payrollController");
 const tenant_1 = require("../../utils/tenant");
+const numbers_1 = require("../../queries/numbers");
 /**
  * ພະນັກງານ — ຂໍ້ມູນສ່ວນຕົວ, ວຽກ (ພະແນກ / ຕຳແໜ່ງ / ວັນເຂົ້າວຽກ / ເງິນເດືອນ), ທີ່ຢູ່, ຮູບ ແລະ ເອກະສານຄັດຕິດ.
  * ລາອອກ (work_status 2) = ປິດບັນຊີຜູ້ໃຊ້ທີ່ຜູກໄວ້ ແລະ ຍົກເລີກຄຳຮ້ອງທີ່ຍັງຄ້າງ (ລາພັກ, ແຈ້ງລືມສະແກນ, ເບີກເງິນທີ່ຍັງບໍ່ໄດ້ຈ່າຍ) ໃຫ້ອັດຕະໂນມັດ;
@@ -150,23 +151,18 @@ const linkedUsers = async (employeeIds) => {
     return new Map(rows.map((u) => [Number(u.employee_id), u]));
 };
 const findFull = async (id) => {
-    const row = await employee_1.default.findByPk(id, {
-        include: includeAll,
-        order: [[{ model: employeeDocument_1.default, as: "documents" }, "_uuid", "ASC"]],
-    });
-    return row && present(row, await linkedUsers([id]));
+    const [row, users] = await Promise.all([
+        employee_1.default.findByPk(id, {
+            include: includeAll,
+            order: [[{ model: employeeDocument_1.default, as: "documents" }, "_uuid", "ASC"]],
+        }),
+        linkedUsers([id]),
+    ]);
+    return row && present(row, users);
 };
 exports.findFull = findFull;
 /** ລະຫັດຕໍ່ໄປ EMP-0001, EMP-0002… (ເລກທ້າຍທີ່ໃຫຍ່ສຸດ + 1) */
-const nextCode = async () => {
-    const rows = await employee_1.default.findAll({
-        where: { emp_code: { [sequelize_1.Op.like]: `${CODE_PREFIX}%` } },
-        attributes: ["emp_code"],
-        raw: true,
-    });
-    const max = rows.reduce((m, r) => Math.max(m, Number(String(r.emp_code).slice(CODE_PREFIX.length)) || 0), 0);
-    return `${CODE_PREFIX}${String(max + 1).padStart(4, "0")}`;
-};
+const nextCode = () => (0, numbers_1.nextNumber)(employee_1.default, "emp_code", CODE_PREFIX, 4);
 /** GET /employee/fetch — ທຸກຄົນ (ລະຫັດນ້ອຍກ່ອນ) + ພະແນກ, ຕຳແໜ່ງ, ທີ່ຢູ່, ລາຍການເອກະສານ, ບັນຊີຜູ້ໃຊ້ */
 const getEmployees = async (_req, res) => {
     try {
@@ -188,12 +184,16 @@ exports.getEmployees = getEmployees;
 /** GET /employee/me — ຂໍ້ມູນຂອງຕົນເອງ (app ມືຖື, ບັນຊີຕ້ອງຜູກກັບພະນັກງານ) */
 const getMyEmployee = async (req, res) => {
     try {
-        const self = await (0, attendanceController_1.selfEmployee)(req);
+        // ໂປຣໄຟລ໌ເຕັມອ່ານພ້ອມກັບການກວດ (ສົ່ງອອກສະເພາະເມື່ອກວດຜ່ານ)
+        const [self, data] = await Promise.all([
+            (0, attendanceController_1.selfEmployee)(req),
+            (0, attendanceController_1.selfEmployeeId)(req).then((id) => (id ? (0, exports.findFull)(id) : null)),
+        ]);
         if ("code" in self) {
             res.status(self.code).json({ message: self.message });
             return;
         }
-        res.status(200).json({ data: await (0, exports.findFull)(self.employee._uuid) });
+        res.status(200).json({ data: Number(data?._uuid) === self.employee._uuid ? data : await (0, exports.findFull)(self.employee._uuid) });
     }
     catch (error) {
         (0, bansiHelpers_1.sendError)(res, error, "Error getting my employee profile");

@@ -36,7 +36,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.MOVEMENT_REJECTED = exports.MOVEMENT_PENDING = exports.MOVEMENT_CANCELLED = exports.MOVEMENT_APPROVED = exports.MOVEMENT_APPLIED = exports.pendingMovements = exports.downloadMovementFile = exports.cancelMovement = exports.rejectMovement = exports.approveMovement = exports.scheduleMovementApply = exports.applyDueMovements = exports.updateMovement = exports.createMovement = exports.getMovementCurrent = exports.getMovements = exports.approverUser = exports.movementTitle = exports.movementLines = exports.LOCKED_EMPLOYEE_FIELDS = exports.MOVEMENT_KINDS = void 0;
+exports.MOVEMENT_REJECTED = exports.MOVEMENT_PENDING = exports.MOVEMENT_CANCELLED = exports.MOVEMENT_APPROVED = exports.MOVEMENT_APPLIED = exports.pendingMovements = exports.downloadMovementFile = exports.cancelMovement = exports.rejectMovement = exports.approveMovement = exports.scheduleMovementApply = exports.applyDueMovements = exports.updateMovement = exports.createMovement = exports.getMovementCurrent = exports.getMovements = exports.approverUser = exports.movementTitle = exports.movementLines = exports.movementNames = exports.LOCKED_EMPLOYEE_FIELDS = exports.MOVEMENT_KINDS = void 0;
 const fs_1 = __importDefault(require("fs"));
 const path_1 = __importDefault(require("path"));
 const moment_1 = __importDefault(require("moment"));
@@ -63,6 +63,7 @@ const payCycle_1 = require("./payCycle");
 const movementTimeline_1 = require("./movementTimeline");
 const workCalendar_1 = require("./workCalendar");
 const tenantSchema_1 = require("../../utils/tenantSchema");
+const session_1 = require("../../queries/session");
 /**
  * ການເຄື່ອນໄຫວພະນັກງານ — HR ສະເໜີ (ເລື່ອນ/ຫຼຸດຕຳແໜ່ງ, ຍ້າຍພະແນກ/ສາຂາ, ປັບເງິນເດືອນ, ຜ່ານທົດລອງວຽກ, ຕໍ່ສັນຍາ …) →
  * ຜູ້ມີສິດ approve_movement ອະນຸມັດ (ເວັບ ຫຼື app) → ມີຜົນໃນວັນທີກຳນົດ: ຂໍ້ມູນພະນັກງານປ່ຽນ (ມື້ນີ້ ຫຼື ລະບົບປ່ຽນໃຫ້ເອງ
@@ -120,6 +121,8 @@ const namesOf = async (rows) => {
         user: new Map(people.map((u) => [Number(u.user_uuid), (0, approvers_1.fullName)(u.employee) || String(u.user_name)])),
     };
 };
+const movementNames = (rows) => namesOf(rows);
+exports.movementNames = movementNames;
 /** ຄ່າຂອງຊ່ອງເປັນຂໍ້ຄວາມ (ສາຂາ null = ສຳນັກງານໃຫຍ່) */
 const labelOf = (field, value, names) => {
     if (field === "salary")
@@ -157,8 +160,8 @@ const present = (row, names, showSalary) => {
     };
 };
 /** ສະຫຼຸບການປ່ຽນເປັນແຖວຂໍ້ຄວາມ (ແຈ້ງເຕືອນ / app ອະນຸມັດ) */
-const movementLines = async (row, showSalary = true) => {
-    const names = await namesOf([row]);
+const movementLines = async (row, showSalary = true, names) => {
+    names ?? (names = await namesOf([row]));
     const changes = present(row, names, showSalary).changes;
     return changes.map((c) => `${c.label}: ${c.from ?? "•••"} → ${c.to ?? "•••"}`);
 };
@@ -167,8 +170,8 @@ const movementTitle = (row) => `${KIND_NAMES[Number(row.kind)] ?? "ການເ�
 exports.movementTitle = movementTitle;
 /** ຜູ້ໃຊ້ທີ່ເອີ້ນ ມີສິດອະນຸມັດການເຄື່ອນໄຫວບໍ (ມີ = ແກ້ ພະແນກ/ຕຳແໜ່ງ/ສາຂາ/ເງິນເດືອນ ໃນຟອມພະນັກງານໂດຍກົງໄດ້ນຳ) */
 const approverUser = async (req) => {
-    const user = await userModel_1.default.findByPk(Number((0, bansiHelpers_1.actorOf)(req)), { attributes: ["user_uuid", "employee_id", "approve_movement", "status"] });
-    return user && Number(user.status) === 1 && Number(user.approve_movement) === 1 ? user : null;
+    const user = await (0, session_1.activeAccount)((0, bansiHelpers_1.actorOf)(req));
+    return user && Number(user.approve_movement) === 1 ? user : null;
 };
 exports.approverUser = approverUser;
 /** GET /movement/fetch?status=&employee_id= — ລາຍການ (ໃໝ່ສຸດກ່ອນ) + ສິດອະນຸມັດຂອງຂ້ອຍ + ຈຳນວນທີ່ລໍຖ້າ */

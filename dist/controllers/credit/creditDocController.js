@@ -12,7 +12,7 @@ const glCore_1 = require("../bansi/glCore");
 const bansiHelpers_1 = require("../bansi/bansiHelpers");
 const loanController_1 = require("../bansi/loanController");
 const hrHelpers_1 = require("../hr/hrHelpers");
-const creditPenalty_1 = require("./creditPenalty");
+const users_1 = require("../../queries/users");
 /**
  * ເອກະສານແນບ (tbl_loan_document) ຂອງ ລູກຄ້າ / ຄຳຮ້ອງ / ສັນຍາ / ຫຼັກຊັບ ແລະ ປະຫວັດການແຈ້ງເຕືອນ (tbl_loan_notice).
  * ໄຟລ໌ຢູ່ private/credit-docs (ບໍ່ເປີດສາທາລະນະ) — ດາວໂຫຼດຜ່ານ API ທີ່ກວດ token
@@ -31,14 +31,14 @@ const ownerOf = async (type, id) => {
 };
 const present = (rows, names) => rows.map((d) => ({
     _uuid: d._uuid, owner_type: d.owner_type, owner_id: d.owner_id, doc_type: d.doc_type, title: d.title, file_name: d.file_name,
-    mime: d.mime, size: d.size, expiry_date: d.expiry_date, createdAt: d.createdAt, by: names.get(Number(d.uploaded_by)) ?? null,
+    mime: d.mime, size: d.size, expiry_date: d.expiry_date, createdAt: d.createdAt, by: names(d.uploaded_by),
 }));
 /** GET /credit/document?owner_type&owner_id — ລາຍການເອກະສານ (ໃໝ່ສຸດກ່ອນ) */
 const getDocuments = async (req, res) => {
     try {
         const owner = await ownerOf(req.query.owner_type, req.query.owner_id);
         const rows = await loanCredit_1.LoanDocument.findAll({ where: { owner_type: owner.type, owner_id: owner.id }, order: [["_uuid", "DESC"]] });
-        res.status(200).json({ data: present(rows, await (0, creditPenalty_1.userNames)(rows.map((r) => r.uploaded_by))) });
+        res.status(200).json({ data: present(rows, await (0, users_1.userNames)(rows.map((r) => r.uploaded_by))) });
     }
     catch (error) {
         (0, loanController_1.fail)(res, error, "Error getting documents");

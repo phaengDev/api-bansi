@@ -1,11 +1,8 @@
 "use strict";
-var __importDefault = (this && this.__importDefault) || function (mod) {
-    return (mod && mod.__esModule) ? mod : { "default": mod };
-};
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.getAllMainMenus = exports.getMainMenus = exports.userAdminMenuId = exports.parseMenuAccess = exports.readMenuAccess = exports.menusBlockedForCompany = exports.USER_ADMIN_MENU_PATH = exports.ALWAYS_ON_PATHS = void 0;
-const mainMenuModel_1 = __importDefault(require("../models/mainMenuModel"));
-const userModel_1 = __importDefault(require("../models/userModel"));
+const menus_1 = require("../queries/menus");
+const session_1 = require("../queries/session");
 const tenant_1 = require("../utils/tenant");
 const plans_1 = require("../utils/plans");
 /**
@@ -28,18 +25,13 @@ exports.menusBlockedForCompany = menusBlockedForCompany;
  */
 const activeMenus = async () => {
     const blocked = await (0, exports.menusBlockedForCompany)();
-    const menus = await mainMenuModel_1.default.scope("withPassword").findAll({ where: { status: 1, types: 2 }, order: [["_uuid", "ASC"]] });
     const seen = new Set();
-    return menus.filter((menu) => {
-        if (blocked.has(menu.path) || seen.has(menu.path))
+    return (await (0, menus_1.menuRows)()).filter((menu) => {
+        if (Number(menu.status) !== 1 || blocked.has(menu.path) || seen.has(menu.path))
             return false;
         seen.add(menu.path);
         return true;
     });
-};
-const present = (menu) => {
-    const { password, ...rest } = menu.get({ plain: true });
-    return { ...rest, locked: !!password };
 };
 /** ຄ່າໃນຖານຂໍ້ມູນ → ລາຍການ _uuid; NULL / ອ່ານບໍ່ໄດ້ = null (ທຸກເມນູ) */
 const readMenuAccess = (value) => {
@@ -75,10 +67,7 @@ const parseMenuAccess = async (input) => {
 };
 exports.parseMenuAccess = parseMenuAccess;
 /** _uuid ຂອງເມນູ ຕັ້ງຄ່າຂໍ້ມູນພື້ນຖານ (null = ບໍ່ມີແຖວນີ້) */
-const userAdminMenuId = async () => {
-    const row = await mainMenuModel_1.default.findOne({ where: { types: 2, path: exports.USER_ADMIN_MENU_PATH }, attributes: ["_uuid"], order: [["_uuid", "ASC"]] });
-    return row ? Number(row._uuid) : null;
-};
+const userAdminMenuId = () => (0, menus_1.menuIdOf)(exports.USER_ADMIN_MENU_PATH);
 exports.userAdminMenuId = userAdminMenuId;
 /**
  * GET /menu/main — ເມນູທີ່ຜູ້ໃຊ້ຄົນນີ້ເຂົ້າໄດ້ (ຕາມ menu_access) ພ້ອມສະຖານະລັອກ.
@@ -86,10 +75,10 @@ exports.userAdminMenuId = userAdminMenuId;
  */
 const getMainMenus = async (req, res) => {
     try {
-        const user = await userModel_1.default.findByPk(Number(req.user?.sub), { attributes: ["user_uuid", "menu_access"] });
-        const allowed = (0, exports.readMenuAccess)(user?.menu_access);
-        const menus = await activeMenus();
-        const data = (allowed ? menus.filter((menu) => allowed.includes(Number(menu._uuid)) || exports.ALWAYS_ON_PATHS.includes(menu.path)) : menus).map(present);
+        const [user, menus] = await Promise.all([(0, session_1.activeAccount)(req.user?.sub), activeMenus()]);
+        // ບັນຊີຖືກປິດ / ລຶບ (token ຍັງບໍ່ໝົດອາຍຸ) = ບໍ່ມີເມນູ
+        const allowed = user ? (0, exports.readMenuAccess)(user.menu_access) : [];
+        const data = !user ? [] : allowed ? menus.filter((menu) => allowed.includes(Number(menu._uuid)) || exports.ALWAYS_ON_PATHS.includes(menu.path)) : menus;
         res.status(200).json({ data, all: !allowed });
     }
     catch (error) {
@@ -101,8 +90,7 @@ exports.getMainMenus = getMainMenus;
 /** GET /menu/all — ທຸກເມນູ (ຟອມຜູ້ໃຊ້ໃຊ້ຕິກສິດເຂົ້າເມນູ) */
 const getAllMainMenus = async (_req, res) => {
     try {
-        const menus = await activeMenus();
-        res.status(200).json({ data: menus.map(present) });
+        res.status(200).json({ data: await activeMenus() });
     }
     catch (error) {
         console.error("GET ALL MAIN MENUS ERROR:", error);

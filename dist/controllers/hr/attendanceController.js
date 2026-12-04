@@ -3,7 +3,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.deleteHoliday = exports.createHoliday = exports.getMyHolidays = exports.getHolidays = exports.deleteAttendance = exports.saveAttendance = exports.getEmployeeAttendance = exports.getMonthlyAttendance = exports.getDailyAttendance = exports.getMyAttendance = exports.scanAttendance = exports.selfEmployee = exports.presentAttendance = void 0;
+exports.deleteHoliday = exports.createHoliday = exports.getMyHolidays = exports.getHolidays = exports.deleteAttendance = exports.saveAttendance = exports.getEmployeeAttendance = exports.getMonthlyAttendance = exports.getDailyAttendance = exports.getMyAttendance = exports.scanAttendance = exports.selfEmployee = exports.selfEmployeeId = exports.presentAttendance = void 0;
 const crypto_1 = require("crypto");
 const moment_1 = __importDefault(require("moment"));
 const sequelize_1 = require("sequelize");
@@ -12,7 +12,6 @@ const employee_1 = __importDefault(require("../../models/employee"));
 const department_1 = __importDefault(require("../../models/department"));
 const position_1 = __importDefault(require("../../models/position"));
 const holiday_1 = __importDefault(require("../../models/holiday"));
-const userModel_1 = __importDefault(require("../../models/userModel"));
 const bansiHelpers_1 = require("../bansi/bansiHelpers");
 const payrollController_1 = require("./payrollController");
 const payCycle_1 = require("./payCycle");
@@ -25,6 +24,7 @@ const workCalendar_1 = require("./workCalendar");
 const workSchedule_1 = require("./workSchedule");
 const shift_1 = __importDefault(require("../../models/shift"));
 const branch_1 = __importDefault(require("../../models/branch"));
+const session_1 = require("../../queries/session");
 /**
  * ການເຂົ້າ-ອອກວຽກ:
  * - ພະນັກງານ (app ມືຖື): POST /attendance/scan ດ້ວຍພິກັດ GPS — ຕ້ອງຢູ່ໃນໄລຍະສະແກນຂອງບໍລິສັດ, ບັນຊີຜູ້ໃຊ້ຕ້ອງຜູກກັບພະນັກງານ;
@@ -138,24 +138,33 @@ const lockedMessage = (date) => `ວັນທີ ${(0, moment_1.default)(date).f
  * ພະນັກງານເຈົ້າຂອງ token (route ຂໍ້ມູນຂອງຕົນເອງ /…/me ແລະ /attendance/scan): token ຂອງ app ພະນັກງານ (sub = ພະນັກງານ)
  * ຫຼື ຜູ້ໃຊ້ລະບົບທີ່ຜູກກັບພະນັກງານ — ບັນຊີປິດ / ບໍ່ຜູກ / ລາອອກ = error
  */
-const selfEmployee = async (req) => {
+/** ລະຫັດພະນັກງານຂອງຄົນທີ່ເອີ້ນ ຈາກ token (app) ຫຼື ບັນຊີທີ່ຜູກ (ຈຳໄວ້) — ບໍ່ອ່ານແຖວພະນັກງານ; ບໍ່ຮູ້ = null */
+const selfEmployeeId = async (req) => {
+    const id = Number(req.user?.sub);
+    if (!Number.isInteger(id) || id <= 0)
+        return null;
+    if (req.user?.typ === auth_1.EMPLOYEE_TOKEN)
+        return id;
+    return Number((await (0, session_1.activeAccount)(id))?.employee_id) || null;
+};
+exports.selfEmployeeId = selfEmployeeId;
+/** ພະນັກງານຂອງຜູ້ເອີ້ນ (ຍັງເຮັດວຽກ) — include: ຕາຕະລາງທີ່ຕິດມາ (ຄ່າຕັ້ງຕົ້ນ ພະແນກ + ຕຳແໜ່ງ) */
+const selfEmployee = async (req, include = employeeInclude) => {
     const id = Number(req.user?.sub);
     // token ຂອງ app ພະນັກງານ (POST /app/login) — sub = ລະຫັດພະນັກງານໂດຍກົງ
     if (req.user?.typ === auth_1.EMPLOYEE_TOKEN) {
-        const employee = Number.isInteger(id) && id > 0 ? await employee_1.default.findByPk(id, { include: employeeInclude }) : null;
+        const employee = Number.isInteger(id) && id > 0 ? await employee_1.default.findByPk(id, { include }) : null;
         if (!employee || Number(employee.work_status) !== workCalendar_1.WORKING)
             return { code: 401, message: "ພະນັກງານນີ້ບໍ່ໄດ້ເຮັດວຽກຢູ່ແລ້ວ" };
         return { employee };
     }
     // token ຂອງຜູ້ໃຊ້ລະບົບ — ຕ້ອງຜູກກັບພະນັກງານ
-    const user = Number.isInteger(id) && id > 0
-        ? await userModel_1.default.findByPk(id, { attributes: ["user_uuid", "status", "employee_id"] })
-        : null;
-    if (!user || Number(user.status) !== 1)
+    const user = await (0, session_1.activeAccount)(id);
+    if (!user)
         return { code: 401, message: "ບັນຊີຜູ້ໃຊ້ຖືກປິດໃຊ້ງານ" };
     if (!user.employee_id)
         return { code: 400, message: "ບັນຊີນີ້ບໍ່ໄດ້ຜູກກັບພະນັກງານ — ຕິດຕໍ່ HR" };
-    const employee = await employee_1.default.findByPk(user.employee_id, { include: employeeInclude });
+    const employee = await employee_1.default.findByPk(user.employee_id, { include });
     if (!employee || Number(employee.work_status) !== workCalendar_1.WORKING)
         return { code: 400, message: "ພະນັກງານນີ້ບໍ່ໄດ້ເຮັດວຽກຢູ່ແລ້ວ" };
     return { employee };
@@ -349,16 +358,21 @@ const getMyAttendance = async (req, res) => {
         const period = workCalendar_1.PERIOD.test(month) ? month : (0, workCalendar_1.currentPeriod)();
         const { start, end, dates } = (0, workCalendar_1.monthOf)(period);
         const today = (0, workCalendar_1.todayLao)();
-        const [company, settings, rowsById, sched, active] = await Promise.all([
+        // ຈຸດສະແກນອ່ານພ້ອມກັບສ່ວນອື່ນ (ບໍລິສັດ + ເປີດສາຂາບໍ່ — ຈຳໄວ້)
+        const zonesOf = async () => {
+            const [company, { useBranches }] = await Promise.all([(0, workCalendar_1.findCompany)(), (0, workSchedule_1.hrFeatures)()]);
+            return company ? (0, workSchedule_1.scanZonesOf)(emp, company, useBranches) : null;
+        };
+        const [company, settings, rowsById, sched, active, zones] = await Promise.all([
             (0, workCalendar_1.findCompany)(),
             (0, payrollRules_1.loadPayrollSettings)(),
             (0, workCalendar_1.attendanceByEmployee)([employee._uuid], start, end),
             (0, workSchedule_1.loadSchedule)(start, end, [employee._uuid]),
             activeDayOf(employee, (0, workCalendar_1.nowLao)()),
+            zonesOf(),
         ]);
         const rows = rowsById.get(employee._uuid) ?? new Map();
         const { stats, states, plans } = (0, workSchedule_1.monthStatsOf)(emp, rows, dates, sched, today, settings.late_grace_minutes);
-        const zones = company ? await (0, workSchedule_1.scanZonesOf)(emp, company, sched.useBranches) : null;
         const zone = zones?.own ?? null;
         const { plan } = active;
         res.status(200).json({
@@ -417,15 +431,16 @@ const getDailyAttendance = async (req, res) => {
     try {
         const date = (0, bansiHelpers_1.toDateOnly)(req.body?.date) ?? (0, workCalendar_1.todayLao)();
         const today = (0, workCalendar_1.todayLao)();
-        const [settings, employees, sched] = await Promise.all([
+        const [settings, employees, sched, locked] = await Promise.all([
             (0, payrollRules_1.loadPayrollSettings)(),
             employee_1.default.findAll({ include: employeeInclude, order: [["emp_code", "ASC"]] }),
             (0, workSchedule_1.loadSchedule)(date, date),
+            paidPeriod(date),
         ]);
         const branch = branchFilterOf(req.body?.branch_id, sched);
         const workday = (0, workCalendar_1.isWorkday)(date, sched.base, sched.holidays);
         const staff = employees.filter((e) => (0, workCalendar_1.employedOn)(e, date) && inBranch(branch, e));
-        const rows = await (0, workCalendar_1.attendanceByEmployee)(staff.map((e) => e._uuid), date, date);
+        const [rows, lookups] = await Promise.all([(0, workCalendar_1.attendanceByEmployee)(staff.map((e) => e._uuid), date, date), lookupsOf(sched)]);
         const data = staff.map((e) => {
             const row = rows.get(e._uuid)?.get(date);
             const plan = (0, workSchedule_1.planOf)(sched, e, date);
@@ -445,8 +460,8 @@ const getDailyAttendance = async (req, res) => {
             break_start: sched.base.breakStart,
             break_end: sched.base.breakEnd,
             grace: settings.late_grace_minutes,
-            locked: await paidPeriod(date),
-            ...(await lookupsOf(sched)),
+            locked,
+            ...lookups,
             data,
             summary: { total: data.length, ...countStates(data.map((d) => d.state)) },
         });
@@ -464,20 +479,23 @@ const getMonthlyAttendance = async (req, res) => {
     try {
         const month = String(req.body?.month ?? "");
         // ເດືອນ = ຮອບເງິນເດືອນ (ວັນຕັດຮອບ — payCycle): ສິ່ງທີ່ HR ເຫັນ = ສິ່ງທີ່ຖືກຫັກ/ຈ່າຍ
-        const period = workCalendar_1.PERIOD.test(month) ? month : await (0, payCycle_1.currentPayrollPeriod)();
-        const { start, end, dates } = await (0, payCycle_1.cycleOf)(period);
-        const today = (0, workCalendar_1.todayLao)();
-        const [settings, employees, lockedOn, sched] = await Promise.all([
+        const cycle = async () => {
+            const period = workCalendar_1.PERIOD.test(month) ? month : await (0, payCycle_1.currentPayrollPeriod)();
+            const range = await (0, payCycle_1.cycleOf)(period);
+            return { period, ...range, sched: await (0, workSchedule_1.loadSchedule)(range.start, range.end) };
+        };
+        const [{ period, start, end, dates, sched }, settings, employees, lockedOn] = await Promise.all([
+            cycle(),
             (0, payrollRules_1.loadPayrollSettings)(),
             employee_1.default.findAll({ include: employeeInclude, order: [["emp_code", "ASC"]] }),
             (0, payCycle_1.lockedDateChecker)(),
-            (0, workSchedule_1.loadSchedule)(start, end),
         ]);
+        const today = (0, workCalendar_1.todayLao)();
         const lockedDates = dates.filter((d) => !!lockedOn(d));
         const locked = lockedDates.length === dates.length;
         const branch = branchFilterOf(req.body?.branch_id, sched);
         const staff = employees.filter((e) => dates.some((d) => (0, workCalendar_1.employedOn)(e, d)) && inBranch(branch, e));
-        const rows = await (0, workCalendar_1.attendanceByEmployee)(staff.map((e) => e._uuid), start, end);
+        const [rows, lookups] = await Promise.all([(0, workCalendar_1.attendanceByEmployee)(staff.map((e) => e._uuid), start, end), lookupsOf(sched)]);
         const data = staff.map((e) => {
             const { stats, states, plans } = (0, workSchedule_1.monthStatsOf)(e, rows.get(e._uuid) ?? new Map(), dates, sched, today, settings.late_grace_minutes);
             return {
@@ -499,7 +517,7 @@ const getMonthlyAttendance = async (req, res) => {
             break_end: sched.base.breakEnd,
             grace: settings.late_grace_minutes,
             locked,
-            ...(await lookupsOf(sched)),
+            ...lookups,
             days: dates.map((date) => ({ date, workday: (0, workCalendar_1.isWorkday)(date, sched.base, sched.holidays), holiday: sched.holidays.get(date) ?? null })),
             data,
         });
@@ -516,19 +534,25 @@ const getEmployeeAttendance = async (req, res) => {
     try {
         const employeeId = Number(req.body?.employee_id);
         const month = String(req.body?.month ?? "");
-        const period = workCalendar_1.PERIOD.test(month) ? month : await (0, payCycle_1.currentPayrollPeriod)();
-        const employee = Number.isInteger(employeeId) ? await employee_1.default.findByPk(employeeId, { include: employeeInclude }) : null;
+        const cycle = async () => {
+            const period = workCalendar_1.PERIOD.test(month) ? month : await (0, payCycle_1.currentPayrollPeriod)();
+            const range = await (0, payCycle_1.cycleOf)(period);
+            return { period, ...range, sched: await (0, workSchedule_1.loadSchedule)(range.start, range.end, [employeeId]) };
+        };
+        const [employee, { period, start, end, dates, sched }] = await Promise.all([
+            Number.isInteger(employeeId) ? employee_1.default.findByPk(employeeId, { include: employeeInclude }) : null,
+            cycle(),
+        ]);
         if (!employee) {
             res.status(404).json({ message: "ບໍ່ພົບພະນັກງານ" });
             return;
         }
-        const { start, end, dates } = await (0, payCycle_1.cycleOf)(period);
         const today = (0, workCalendar_1.todayLao)();
-        const [settings, rowsById, lockedOn, sched] = await Promise.all([
+        const [settings, rowsById, lockedOn, lookups] = await Promise.all([
             (0, payrollRules_1.loadPayrollSettings)(),
             (0, workCalendar_1.attendanceByEmployee)([employeeId], start, end),
             (0, payCycle_1.lockedDateChecker)(),
-            (0, workSchedule_1.loadSchedule)(start, end, [employeeId]),
+            lookupsOf(sched),
         ]);
         const locked = dates.every((d) => !!lockedOn(d));
         const rows = rowsById.get(employeeId) ?? new Map();
@@ -545,7 +569,7 @@ const getEmployeeAttendance = async (req, res) => {
             break_start: base.breakStart,
             break_end: base.breakEnd,
             grace: settings.late_grace_minutes,
-            ...(await lookupsOf(sched)),
+            ...lookups,
             days: dates.map((date, i) => ({
                 date,
                 workday: plans[i].workday,

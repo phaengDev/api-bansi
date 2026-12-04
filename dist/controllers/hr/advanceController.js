@@ -36,7 +36,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.advancePendingCounts = exports.advanceBalanceOf = exports.closeAdvancesOfResigned = exports.AdvanceMismatch = exports.reversePayrollRepayments = exports.notifyAdvancesSettled = exports.applyPayrollRepayments = exports.deleteAdvanceRepayment = exports.rejectAdvanceRepayment = exports.confirmAdvanceRepayment = exports.repayAdvance = exports.updateAdvanceSchedule = exports.unpayAdvance = exports.payAdvance = exports.cancelAdvance = exports.rejectAdvance = exports.approveAdvance = exports.createAdvance = exports.getAdvance = exports.getAdvances = exports.cancelMyAdvance = exports.createMyAdvance = exports.getMyAdvances = void 0;
+exports.advancePendingCounts = exports.advanceBalances = exports.advanceBalanceOf = exports.closeAdvancesOfResigned = exports.AdvanceMismatch = exports.reversePayrollRepayments = exports.notifyAdvancesSettled = exports.applyPayrollRepayments = exports.deleteAdvanceRepayment = exports.rejectAdvanceRepayment = exports.confirmAdvanceRepayment = exports.repayAdvance = exports.updateAdvanceSchedule = exports.unpayAdvance = exports.payAdvance = exports.cancelAdvance = exports.rejectAdvance = exports.approveAdvance = exports.createAdvance = exports.getAdvance = exports.getAdvances = exports.cancelMyAdvance = exports.createMyAdvance = exports.getMyAdvances = void 0;
 const approvers_1 = require("./approvers");
 const moment_1 = __importDefault(require("moment"));
 const sequelize_1 = require("sequelize");
@@ -192,7 +192,7 @@ const getMyAdvances = async (req, res) => {
             return;
         }
         const { employee } = self;
-        const [rows, settings, startPeriod] = await Promise.all([
+        const [rows, settings, startPeriod, exposure] = await Promise.all([
             salaryAdvance_1.default.findAll({
                 where: { employee_id: employee._uuid },
                 include: [repaymentInclude],
@@ -200,13 +200,13 @@ const getMyAdvances = async (req, res) => {
             }),
             (0, payrollRules_1.loadPayrollSettings)(),
             openPeriodFrom(),
+            exposureOf(employee._uuid),
         ]);
         // ເງິນສົດທີ່ HR ບັນທຶກວ່າຮັບຄືນ ແຕ່ບັນຊີຍັງບໍ່ຢືນຢັນ — ຍັງບໍ່ສະແດງໃຫ້ພະນັກງານ
         const data = rows.map(present).map((r) => ({
             ...r, repayments: r.repayments?.filter((p) => Number(p.status ?? salaryAdvanceRepayment_1.REPAY_CONFIRMED) !== salaryAdvanceRepayment_1.REPAY_PENDING),
         }));
         const limit = limitOf(employee.basic_salary, settings.advance_max_percent);
-        const exposure = await exposureOf(employee._uuid);
         res.status(200).json({
             data,
             balance: data.filter((r) => Number(r.status) === payrollRules_1.ADVANCE_ACTIVE).reduce((sum, r) => sum + r.balance, 0),
@@ -942,11 +942,20 @@ const closeAdvancesOfResigned = async (employeeId) => {
 };
 exports.closeAdvancesOfResigned = closeAdvancesOfResigned;
 /** ຍອດເບີກຄ້າງຂອງຄົນ (ຈ່າຍເງິນແລ້ວ ຍັງຄືນບໍ່ຄົບ) */
-const advanceBalanceOf = async (employeeId) => {
-    const rows = await salaryAdvance_1.default.findAll({ where: { employee_id: employeeId, status: payrollRules_1.ADVANCE_ACTIVE }, attributes: ["amount", "repaid"], raw: true });
-    return rows.reduce((sum, r) => sum + leftOf(r), 0);
-};
+const advanceBalanceOf = async (employeeId) => (await (0, exports.advanceBalances)([employeeId]))(employeeId);
 exports.advanceBalanceOf = advanceBalanceOf;
+/** ຍອດເບີກທີ່ຍັງຄ້າງ ຂອງຫຼາຍຄົນໃນ query ດຽວ — ຄືນຟັງຊັນ ພະນັກງານ → ຍອດ */
+const advanceBalances = async (employeeIds) => {
+    const ids = [...new Set(employeeIds.map(Number).filter(Boolean))];
+    const rows = ids.length
+        ? await salaryAdvance_1.default.findAll({ where: { employee_id: ids, status: payrollRules_1.ADVANCE_ACTIVE }, attributes: ["employee_id", "amount", "repaid"], raw: true })
+        : [];
+    const owed = new Map();
+    for (const r of rows)
+        owed.set(Number(r.employee_id), (owed.get(Number(r.employee_id)) ?? 0) + leftOf(r));
+    return (employeeId) => owed.get(Number(employeeId)) ?? 0;
+};
+exports.advanceBalances = advanceBalances;
 /** ຄຳຂໍທີ່ລໍຖ້າ / ລາຍການທີ່ອະນຸມັດລໍຖ້າຈ່າຍ — ໜ້າ desktop ຂອງ HR */
 const advancePendingCounts = async () => {
     const [pending, approved] = await Promise.all([

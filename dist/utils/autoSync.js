@@ -6,6 +6,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.runAutoSync = exports.autoSync = void 0;
 const sequelize_1 = require("sequelize");
 const database_1 = __importDefault(require("../config/database"));
+const schemaInfo_1 = require("./schemaInfo");
 const registry = [];
 const autoSync = (model, options = {}) => {
     registry.push({ model, options });
@@ -32,15 +33,18 @@ const modelColumns = (model) => Object.entries(model.getAttributes())
     const { references, onDelete, onUpdate, ...rest } = attr;
     return { field: (attr.field ?? key), attr: rest };
 });
-const syncTable = async (model, { rename = {} }) => {
+const isBaseTable = (tables, table) => tables.get(table.toLowerCase()) === "BASE TABLE";
+/** known = ຖັນທີ່ອ່ານລ່ວງໜ້າ (SHOW CREATE TABLE) ຂອງຕາຕະລາງນີ້ — ບໍ່ມີ = ອ່ານເອງ */
+const syncTable = async (model, { rename = {} }, tables, known) => {
     const qi = database_1.default.getQueryInterface();
     const table = model.tableName;
     const fields = modelColumns(model);
     const log = (change) => console.log(`🛠️  ${table}: ${change}`);
-    if (!(await qi.tableExists(table))) {
+    if (!isBaseTable(tables, table)) {
         await qi.createTable(table, Object.fromEntries(fields.map(({ field, attr }) => [field, attr])), {
             charset: "utf8mb4",
         });
+        tables.set(table.toLowerCase(), "BASE TABLE");
         log("created");
         // ດັດຊະນີທີ່ປະກາດໃນ model (indexes) — ສ້າງພ້ອມຕາຕະລາງໃໝ່ເທົ່ານັ້ນ (ຕາຕະລາງເກົ່າບໍ່ແຕະ)
         for (const index of model.options.indexes ?? []) {
@@ -48,7 +52,7 @@ const syncTable = async (model, { rename = {} }) => {
         }
         return;
     }
-    let columns = await readColumns(table);
+    let columns = await (known ?? readColumns(table));
     for (const [from, to] of Object.entries(rename)) {
         const definition = columns.get(from);
         if (!definition || columns.has(to))
@@ -101,9 +105,25 @@ const runAutoSync = async () => {
         console.warn(`⚠️  autoSync ຮອງຮັບສະເພາະ MySQL/MariaDB — ຂ້າມ (${database_1.default.getDialect()})`);
         return;
     }
+    // ຕາຕະລາງທີ່ມີໃນ DB (query ດຽວ) + ໂຄງສ້າງຂອງແຕ່ລະຕາຕະລາງອ່ານລ່ວງໜ້າພ້ອມກັນ (ຄັ້ງລະ 8) — ການປ່ຽນແປງຍັງເຮັດທີລະຕາຕະລາງຄືເກົ່າ
+    const tables = await (0, schemaInfo_1.tablesInDb)();
+    const limit = (0, schemaInfo_1.limiter)(8);
+    const ahead = new Map();
+    for (const { model } of registry) {
+        const table = model.tableName;
+        if (!isBaseTable(tables, table) || ahead.has(table))
+            continue;
+        const columns = limit(() => readColumns(table));
+        // error ສະແດງຕອນ sync ຕາຕະລາງນັ້ນ (ຄືເກົ່າ) — ບໍ່ໃຫ້ເປັນ unhandled rejection ລະຫວ່າງລໍ
+        columns.catch(() => undefined);
+        ahead.set(table, columns);
+    }
     for (const { model, options } of registry) {
         try {
-            await syncTable(model, options);
+            // model ທີສອງຂອງຕາຕະລາງດຽວກັນ ອ່ານໃໝ່ (ອັນທຳອິດອາດປ່ຽນຖັນແລ້ວ)
+            const known = ahead.get(model.tableName);
+            ahead.delete(model.tableName);
+            await syncTable(model, options, tables, known);
         }
         catch (error) {
             console.error(`❌ autoSync ${model.tableName}:`, error?.parent?.sqlMessage ?? error);

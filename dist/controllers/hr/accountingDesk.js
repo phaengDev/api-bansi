@@ -40,7 +40,6 @@ exports.getAdvanceRepayments = exports.getPaidAdvances = exports.getPaidPayrolls
 const sequelize_1 = require("sequelize");
 const userModel_1 = __importDefault(require("../../models/userModel"));
 const employee_1 = __importDefault(require("../../models/employee"));
-const mainMenuModel_1 = __importDefault(require("../../models/mainMenuModel"));
 const payroll_1 = __importStar(require("../../models/payroll"));
 const salaryAdvance_1 = __importDefault(require("../../models/salaryAdvance"));
 const salaryAdvanceRepayment_1 = __importStar(require("../../models/salaryAdvanceRepayment"));
@@ -51,6 +50,7 @@ const workCalendar_1 = require("./workCalendar");
 const approvers_1 = require("./approvers");
 const bansiHelpers_1 = require("../bansi/bansiHelpers");
 const payments_1 = require("../../queries/hr/payments");
+const menus_1 = require("../../queries/menus");
 const users_1 = require("../../queries/users");
 /**
  * ໂຕະບັນຊີ — ວຽກເງິນທີ່ HR ສົ່ງມາໃຫ້ບັນຊີຈ່າຍ / ຮັບ (ຫຼັກ: HR ບໍ່ແຕະເງິນ):
@@ -63,16 +63,18 @@ const ADVANCE_APPROVED = 2;
 const accountingEmployeeIds = async () => {
     if ((await (0, menuController_1.menusBlockedForCompany)()).has(accountingAccess_1.ACCOUNTING_MENU_PATH))
         return [];
-    const menu = await mainMenuModel_1.default.findOne({ where: { types: 2, path: accountingAccess_1.ACCOUNTING_MENU_PATH }, attributes: ["_uuid"], order: [["_uuid", "ASC"]] });
-    const users = await userModel_1.default.findAll({
-        where: { status: 1, employee_id: { [sequelize_1.Op.ne]: null } },
-        attributes: ["employee_id", "menu_access"],
-        include: [{ model: employee_1.default, as: "employee", attributes: ["_uuid"], where: { work_status: workCalendar_1.WORKING }, required: true }],
-    });
+    const [menuId, users] = await Promise.all([
+        (0, menus_1.menuIdOf)(accountingAccess_1.ACCOUNTING_MENU_PATH),
+        userModel_1.default.findAll({
+            where: { status: 1, employee_id: { [sequelize_1.Op.ne]: null } },
+            attributes: ["employee_id", "menu_access"],
+            include: [{ model: employee_1.default, as: "employee", attributes: ["_uuid"], where: { work_status: workCalendar_1.WORKING }, required: true }],
+        }),
+    ]);
     return [...new Set(users
             .filter((u) => {
             const allowed = (0, menuController_1.readMenuAccess)(u.menu_access);
-            return !allowed || !menu || allowed.includes(Number(menu._uuid));
+            return !allowed || menuId === null || allowed.includes(menuId);
         })
             .map((u) => Number(u.employee_id)))];
 };

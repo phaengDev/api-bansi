@@ -36,7 +36,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.getContract = exports.getContracts = exports.updateRepayment = exports.undoDisbursement = exports.disburseApplication = exports.previewApplication = exports.deleteApplication = exports.routeApplication = exports.cancelApplication = exports.decideApplication = exports.updateApplication = exports.createApplication = exports.getApplication = exports.getApplications = exports.deleteCollateral = exports.updateCollateral = exports.createCollateral = exports.deleteCustomer = exports.updateCustomer = exports.createCustomer = exports.getCustomer = exports.getCustomers = exports.contractsWithSummary = exports.saveClassRules = exports.updateProduct = exports.createProduct = exports.getProducts = exports.APP = exports.userNames = void 0;
+exports.getContract = exports.getContracts = exports.updateRepayment = exports.undoDisbursement = exports.disburseApplication = exports.previewApplication = exports.deleteApplication = exports.routeApplication = exports.cancelApplication = exports.decideApplication = exports.updateApplication = exports.createApplication = exports.getApplication = exports.getApplications = exports.deleteCollateral = exports.updateCollateral = exports.createCollateral = exports.deleteCustomer = exports.updateCustomer = exports.createCustomer = exports.getCustomer = exports.getCustomers = exports.contractsWithSummary = exports.saveClassRules = exports.updateProduct = exports.createProduct = exports.getProducts = exports.APP = void 0;
 const sequelize_1 = require("sequelize");
 const moment_1 = __importDefault(require("moment"));
 const database_1 = __importDefault(require("../../config/database"));
@@ -45,7 +45,7 @@ const loanCredit_1 = require("../../models/loanCredit");
 const bankModel_1 = __importDefault(require("../../models/bankModel"));
 const loanTimeline_1 = require("../../utils/loanTimeline");
 const userModel_1 = __importDefault(require("../../models/userModel"));
-const mainMenuModel_1 = __importDefault(require("../../models/mainMenuModel"));
+const menus_1 = require("../../queries/menus");
 const menuController_1 = require("../menuController");
 const creditRouting_1 = require("./creditRouting");
 const employee_1 = __importDefault(require("../../models/employee"));
@@ -54,9 +54,14 @@ const bansiHelpers_1 = require("../bansi/bansiHelpers");
 const journalHelpers_1 = require("../bansi/journalHelpers");
 const hrHelpers_1 = require("../hr/hrHelpers");
 const loanController_1 = require("../bansi/loanController");
+const currencies_1 = require("../../queries/currencies");
 const loanSchedule_1 = require("../../utils/loanSchedule");
 const creditPenalty_1 = require("./creditPenalty");
-Object.defineProperty(exports, "userNames", { enumerable: true, get: function () { return creditPenalty_1.userNames; } });
+const group_1 = require("../../queries/group");
+const numbers_1 = require("../../queries/numbers");
+const loans_1 = require("../../queries/credit/loans");
+const names_1 = require("../../queries/credit/names");
+const users_1 = require("../../queries/users");
 const riskController_1 = require("./riskController");
 /**
  * ລະບົບສິນເຊື່ອ (sql/credit_system.sql): ຜະລິດຕະພັນ, ລູກຄ້າ (KYC), ຫຼັກຊັບ, ຄຳຮ້ອງ → ອະນຸມັດ (ຫຼາຍຂັ້ນ, maker-checker) → ປ່ອຍກູ້.
@@ -99,12 +104,6 @@ const FREQ_MONTHS = [1, 3, 6, 12];
 const FREQ_DAYS = [1, 7, 14];
 /** ຍອດຜ່ອນຕໍ່ເດືອນຂອງຍອດຕໍ່ງວດ — ໃຊ້ຄິດອັດຕາສ່ວນໜີ້ຕໍ່ລາຍຮັບ */
 const monthlyOf = (payment, months, days) => (days ? (payment * 30) / days : payment / Math.max(1, months));
-/** ລຳດັບເລກທີ ເຊັ່ນ APP-000001 / CUS-000001 / COL-000001 */
-const nextNumber = async (model, field, prefix, t) => {
-    const rows = await model.findAll({ attributes: [field], where: { [field]: { [sequelize_1.Op.like]: `${prefix}%` } }, raw: true, transaction: t });
-    const max = rows.reduce((n, r) => Math.max(n, Number(String(r[field]).slice(prefix.length)) || 0), 0);
-    return `${prefix}${String(max + 1).padStart(6, "0")}`;
-};
 // ================= ຜະລິດຕະພັນ
 const presentProduct = (p) => ({
     ...p.get({ plain: true }),
@@ -154,7 +153,7 @@ const parseProduct = async (body, current) => {
         product_code: code, name_la: name, name_en: text(pick("name_en"), 150),
         product_kind: [1, 2, 3].includes(Number(pick("product_kind"))) ? Number(pick("product_kind")) : 1,
         borrower_type: [1, 2, 3].includes(Number(pick("borrower_type"))) ? Number(pick("borrower_type")) : 3,
-        currency_id: Number(pick("currency_id")) || (await (0, loanController_1.baseCurrencyId)()),
+        currency_id: Number(pick("currency_id")) || (await (0, currencies_1.baseCurrencyId)()),
         min_amount: minAmount, max_amount: maxAmount, min_term: minTerm, max_term: maxTerm,
         annual_rate: annual, method, day_basis: Number(pick("day_basis")) === 2 ? 2 : 1,
         frequency_months: days ? 1 : months, frequency_days: days,
@@ -293,37 +292,33 @@ const assertUniqueId = async (idNo, exceptId) => {
 const contractsWithSummary = async (where) => {
     const [loans, currencies] = await Promise.all([
         loan_1.default.findAll({ where: { direction: loanController_1.LENT, customer_id: { [sequelize_1.Op.ne]: null }, ...where }, order: [["_uuid", "DESC"]] }),
-        (0, loanController_1.currencyMap)(),
+        (0, currencies_1.currencyMap)(),
     ]);
     if (!loans.length)
         return [];
     const ids = loans.map((l) => l._uuid);
     const today = (0, journalHelpers_1.todayLao)();
-    const [installments, payments, products, customers, ledger] = await Promise.all([
-        loan_1.LoanInstallment.findAll({ where: { loan_id: ids }, order: [["loan_id", "ASC"], ["no", "ASC"]] }),
-        loan_1.LoanPayment.findAll({ where: { loan_id: ids, status: ACTIVE } }),
-        loanCredit_1.LoanProduct.findAll({ attributes: ["_uuid", "product_code", "name_la"], raw: true }),
-        loanCredit_1.LoanCustomer.findAll({ where: { _uuid: [...new Set(loans.map((l) => l.customer_id))] }, attributes: ["_uuid", "customer_code", "full_name", "phone"], raw: true }),
-        loanCredit_1.LoanPenalty.findAll({ where: { loan_id: ids } }),
+    const [installments, payments, penalties, look] = await Promise.all([
+        (0, loans_1.installmentsByLoan)(ids), (0, loans_1.paymentsByLoan)(ids), (0, loans_1.penaltiesByLoan)(ids),
+        (0, names_1.creditNames)({ customers: loans.map((l) => l.customer_id), products: loans.map((l) => l.product_id) }),
     ]);
     return loans.map((loan) => {
-        const stored = installments.filter((r) => r.loan_id === loan._uuid).map((r) => ({
-            no: r.no, due_date: String(r.due_date), principal: num(r.principal), interest: num(r.interest), settled: Number(r.settled) === 1,
-        }));
-        const paid = payments.filter((p) => p.loan_id === loan._uuid);
+        const stored = installments(loan._uuid);
+        const paid = payments(loan._uuid);
+        const ledger = penalties(loan._uuid);
         const special = (0, creditPenalty_1.closedSpecially)(loan);
-        const raw = (0, loanController_1.summarize)(loan, stored, (0, loanController_1.paymentsOf)(paid)).summary;
+        const raw = (0, loanController_1.summarize)(loan, stored, paid).summary;
         const summary = special ? (0, creditPenalty_1.specialSummary)(raw) : raw;
-        const product = products.find((p) => p._uuid === loan.product_id);
-        const customer = customers.find((c) => c._uuid === loan.customer_id);
-        const penalty = (0, creditPenalty_1.penaltyState)(loan, stored, paid, ledger.filter((x) => x.loan_id === loan._uuid), today, (0, loanSchedule_1.decimalsOf)(currencies.get(Number(loan.currency_id))?.name));
+        const product = look.product(loan.product_id);
+        const customer = look.customer(loan.customer_id);
+        const penalty = (0, creditPenalty_1.penaltyState)(loan, stored, paid, ledger, today, (0, loanSchedule_1.decimalsOf)(currencies.get(Number(loan.currency_id))?.name));
         const daysOverdue = summary.closed ? 0 : penalty.days_overdue;
         return {
             ...(0, loanController_1.presentLoan)(loan, currencies), ...summary, upfront_fee: num(loan.upfront_fee),
             paid_penalty: (0, glCore_1.round2)(paid.reduce((n, p) => n + num(p.penalty), 0)),
             penalty_due: special ? 0 : penalty.due, days_overdue: daysOverdue, aging: (0, creditPenalty_1.agingOf)(daysOverdue),
             /** ຄຳຂໍຍົກເວັ້ນຄ່າປັບທີ່ລໍຄົນທີສອງອະນຸມັດ */
-            waive_pending: (0, glCore_1.round2)(ledger.filter((x) => x.loan_id === loan._uuid && Number(x.status) === creditPenalty_1.PENALTY_WAIVE_PENDING).reduce((n, x) => n + num(x.waived_amount), 0)),
+            waive_pending: (0, glCore_1.round2)(ledger.filter((x) => Number(x.status) === creditPenalty_1.PENALTY_WAIVE_PENDING).reduce((n, x) => n + num(x.waived_amount), 0)),
             /** ຍອດຕົ້ນທຶນທີ່ຕັດເປັນໜີ້ສູນ / ຍ້າຍໄປສັນຍາໃໝ່ (ສະແດງໃນລາຍການ) */
             closed_balance: special ? raw.outstanding : 0,
             product: product ? { _uuid: product._uuid, code: product.product_code, name: product.name_la } : null,
@@ -340,19 +335,22 @@ const getCustomers = async (_req, res) => {
             (0, exports.contractsWithSummary)({}),
             loanCredit_1.LoanApplication.findAll({ where: { status: [exports.APP.DRAFT, exports.APP.PENDING, exports.APP.APPROVED] }, attributes: ["customer_id"], raw: true }),
         ]);
+        const loansOf = (0, group_1.rowsBy)(loans, (l) => l.customer_id);
+        const pendingOf = (0, group_1.rowsBy)(pending, (a) => a.customer_id);
         res.status(200).json({
             data: customers.map((c) => {
-                const open = loans.filter((l) => l.customer_id === c._uuid && !l.closed);
+                const mine = loansOf(c._uuid);
+                const open = mine.filter((l) => !l.closed);
                 return {
                     ...c.get({ plain: true }), monthly_income: num(c.monthly_income), monthly_expense: num(c.monthly_expense), credit_limit: num(c.credit_limit),
-                    loans: loans.filter((l) => l.customer_id === c._uuid).length,
+                    loans: mine.length,
                     active_loans: open.length,
                     outstanding: (0, glCore_1.round2)(open.reduce((n, l) => n + l.outstanding, 0)),
                     overdue: open.filter((l) => l.overdue_count > 0).length,
-                    pending: pending.filter((a) => a.customer_id === c._uuid).length,
+                    pending: pendingOf(c._uuid).length,
                 };
             }),
-            next_code: await nextNumber(loanCredit_1.LoanCustomer, "customer_code", "CUS-"),
+            next_code: await (0, numbers_1.nextNumber)(loanCredit_1.LoanCustomer, "customer_code", "CUS-"),
         });
     }
     catch (error) {
@@ -392,7 +390,7 @@ const createCustomer = async (req, res) => {
     try {
         const input = parseCustomer(req.body ?? {});
         await assertUniqueId(input.id_no);
-        const code = String(req.body?.customer_code ?? "").trim().slice(0, 30) || (await nextNumber(loanCredit_1.LoanCustomer, "customer_code", "CUS-"));
+        const code = String(req.body?.customer_code ?? "").trim().slice(0, 30) || (await (0, numbers_1.nextNumber)(loanCredit_1.LoanCustomer, "customer_code", "CUS-"));
         if (await loanCredit_1.LoanCustomer.count({ where: { customer_code: code } }))
             throw new glCore_1.GlError(`ລະຫັດ ${code} ມີແລ້ວ`);
         const row = await loanCredit_1.LoanCustomer.create({ ...input, customer_code: code, created_by: Number((0, bansiHelpers_1.actorOf)(req)) || null });
@@ -457,17 +455,16 @@ const parseCollateral = (body, current) => {
 };
 /** ຫຼັກຊັບທີ່ຜູກກັບສັນຍາທີ່ຍັງບໍ່ປິດ ຫຼື ຄຳຮ້ອງທີ່ຍັງດຳເນີນ = ສົ່ງຄືນ / ລຶບ ບໍ່ໄດ້ */
 const collateralInUse = async (c) => {
-    if (c.loan_id) {
-        const loan = await loan_1.default.findByPk(c.loan_id);
-        if (loan) {
-            const { summary } = (0, loanController_1.summarize)(loan, await (0, loanController_1.installmentsOf)(loan._uuid), (0, loanController_1.paymentsOf)(await loan_1.LoanPayment.findAll({ where: { loan_id: loan._uuid, status: ACTIVE } })));
-            if (!summary.closed && !loan.closed_date)
-                return `ສັນຍາ ${loan.loan_code} ຍັງຈ່າຍບໍ່ຄົບ`;
-        }
-    }
-    if (c.application_id && (await loanCredit_1.LoanApplication.count({ where: { _uuid: c.application_id, status: [exports.APP.DRAFT, exports.APP.PENDING, exports.APP.APPROVED] } }))) {
+    const [loan, stored, payments, openApplication] = await Promise.all([
+        c.loan_id ? loan_1.default.findByPk(c.loan_id) : null,
+        c.loan_id ? (0, loanController_1.installmentsOf)(c.loan_id) : [],
+        c.loan_id ? loan_1.LoanPayment.findAll({ where: { loan_id: c.loan_id, status: ACTIVE }, attributes: ["pay_date", "principal", "interest", "fee"], raw: true }) : [],
+        c.application_id ? loanCredit_1.LoanApplication.count({ where: { _uuid: c.application_id, status: [exports.APP.DRAFT, exports.APP.PENDING, exports.APP.APPROVED] } }) : 0,
+    ]);
+    if (loan && !loan.closed_date && !(0, loanController_1.summarize)(loan, stored, (0, loanController_1.paymentsOf)(payments)).summary.closed)
+        return `ສັນຍາ ${loan.loan_code} ຍັງຈ່າຍບໍ່ຄົບ`;
+    if (openApplication)
         return "ຜູກກັບຄຳຮ້ອງທີ່ຍັງດຳເນີນຢູ່";
-    }
     return null;
 };
 /** POST /credit/collateral { customer_id, … } */
@@ -478,7 +475,7 @@ const createCollateral = async (req, res) => {
             throw new glCore_1.GlError("ບໍ່ພົບລູກຄ້າ");
         const row = await loanCredit_1.LoanCollateral.create({
             ...parseCollateral(req.body ?? {}), customer_id: customer._uuid, status: HELD,
-            collateral_code: await nextNumber(loanCredit_1.LoanCollateral, "collateral_code", "COL-"),
+            collateral_code: await (0, numbers_1.nextNumber)(loanCredit_1.LoanCollateral, "collateral_code", "COL-"),
         });
         res.status(200).json({ message: "Successfully created collateral", data: row });
     }
@@ -552,50 +549,53 @@ const scheduleOf = (amount, term, product, rate, decimals, start, firstDue) => {
     const peak = Math.max(...rows.map((r) => r.payment));
     return { rows, terms, monthly: (0, loanSchedule_1.roundTo)(monthlyOf(peak, months, days), decimals) };
 };
-/**
- * ກວດຄຳຮ້ອງຕາມຜະລິດຕະພັນ ແລະ ລູກຄ້າ: ປະເພດຜູ້ກູ້, ວົງເງິນ / ງວດ, ບັນຊີດຳ, ວົງເງິນຂອງລູກຄ້າ, ຫຼັກຊັບ + LTV,
- * ຜູ້ຄ້ຳ, ອັດຕາສ່ວນໜີ້ຕໍ່ລາຍຮັບ. strict = ຕອນສົ່ງພິຈາລະນາ / ອະນຸມັດ (ຮ່າງເກັບໄດ້ເຖິງຍັງບໍ່ຄົບ)
- */
-const checkApplication = async (app, strict, t) => {
-    const customer = await loanCredit_1.LoanCustomer.findByPk(app.customer_id, { transaction: t });
+const checkApplication = async (app, strict, t, known = {}) => {
+    const [customer, product] = await Promise.all([
+        known.customer !== undefined ? known.customer : loanCredit_1.LoanCustomer.findByPk(app.customer_id, { transaction: t }),
+        known.product !== undefined ? known.product : loanCredit_1.LoanProduct.findByPk(app.product_id, { transaction: t }),
+    ]);
     if (!customer || Number(customer.status) !== 1)
         throw new glCore_1.GlError("ກະລຸນາເລືອກລູກຄ້າ (ໃຊ້ງານຢູ່)");
     if (Number(customer.blacklisted) === 1)
         throw new glCore_1.GlError(`${customer.full_name} ຢູ່ໃນບັນຊີດຳ — ${customer.blacklist_reason ?? ""}`.trim());
-    const product = await loanCredit_1.LoanProduct.findByPk(app.product_id, { transaction: t });
     if (!product)
         throw new glCore_1.GlError("ກະລຸນາເລືອກຜະລິດຕະພັນ");
     if (Number(product.borrower_type) !== 3 && Number(product.borrower_type) !== Number(customer.customer_type)) {
         throw new glCore_1.GlError(`${product.name_la} ສຳລັບ${Number(product.borrower_type) === 1 ? "ບຸກຄົນ" : "ນິຕິບຸກຄົນ"}ເທົ່ານັ້ນ`);
     }
-    const decimals = await (0, loanController_1.currencyDecimals)(product.currency_id, t);
+    const decimals = await (0, currencies_1.currencyDecimals)(product.currency_id);
     const issues = [];
     if (!(app.amount >= num(product.min_amount) && app.amount <= num(product.max_amount))) {
         issues.push(`ວົງເງິນຂອງ ${product.name_la}: ${num(product.min_amount).toLocaleString("en-US")} – ${num(product.max_amount).toLocaleString("en-US")}`);
     }
     if (!(app.term >= product.min_term && app.term <= product.max_term))
         issues.push(`ຈຳນວນງວດຂອງ ${product.name_la}: ${product.min_term} – ${product.max_term}`);
+    const [contracts, collaterals] = await Promise.all([
+        num(customer.credit_limit) > 0 ? (0, exports.contractsWithSummary)({ customer_id: customer._uuid }) : [],
+        !app.collateralIds.length ? []
+            : known.collaterals ? known.collaterals.filter((c) => app.collateralIds.includes(c._uuid) && c.customer_id === customer._uuid && Number(c.status) === HELD)
+                : loanCredit_1.LoanCollateral.findAll({ where: { _uuid: app.collateralIds, customer_id: customer._uuid, status: HELD }, transaction: t }),
+    ]);
     // ວົງເງິນຂອງລູກຄ້າ = ຍອດຄ້າງຂອງສັນຍາທີ່ຍັງເປີດ + ຍອດນີ້
     if (num(customer.credit_limit) > 0) {
-        const open = (await (0, exports.contractsWithSummary)({ customer_id: customer._uuid })).filter((l) => !l.closed);
+        const open = contracts.filter((l) => !l.closed);
         const exposure = (0, glCore_1.round2)(open.reduce((n, l) => n + l.outstanding, 0) + app.amount);
         if (exposure > num(customer.credit_limit) + 0.004) {
             issues.push(`ເກີນວົງເງິນຂອງລູກຄ້າ (${num(customer.credit_limit).toLocaleString("en-US")}) — ລວມຍອດຄ້າງ ${exposure.toLocaleString("en-US")}`);
         }
     }
-    const collaterals = app.collateralIds.length
-        ? await loanCredit_1.LoanCollateral.findAll({ where: { _uuid: app.collateralIds, customer_id: customer._uuid, status: HELD }, transaction: t })
-        : [];
     if (collaterals.length !== app.collateralIds.length)
         throw new glCore_1.GlError("ຫຼັກຊັບທີ່ເລືອກບໍ່ແມ່ນຂອງລູກຄ້າຄົນນີ້ ຫຼື ສົ່ງຄືນແລ້ວ");
-    for (const c of collaterals) {
+    const busy = await Promise.all(collaterals.map(async (c) => {
         if (c.application_id && c.application_id !== app.applicationId
             && (await loanCredit_1.LoanApplication.count({ where: { _uuid: c.application_id, status: [exports.APP.DRAFT, exports.APP.PENDING, exports.APP.APPROVED] }, transaction: t }))) {
-            throw new glCore_1.GlError(`ຫຼັກຊັບ "${c.description}" ໃຊ້ຄ້ຳຄຳຮ້ອງອື່ນຢູ່`);
+            return `ຫຼັກຊັບ "${c.description}" ໃຊ້ຄ້ຳຄຳຮ້ອງອື່ນຢູ່`;
         }
-        if (c.loan_id && (await collateralInUse(c)))
-            throw new glCore_1.GlError(`ຫຼັກຊັບ "${c.description}" ຍັງຄ້ຳສັນຍາອື່ນຢູ່`);
-    }
+        return c.loan_id && (await collateralInUse(c)) ? `ຫຼັກຊັບ "${c.description}" ຍັງຄ້ຳສັນຍາອື່ນຢູ່` : null;
+    }));
+    const taken = busy.find(Boolean);
+    if (taken)
+        throw new glCore_1.GlError(taken);
     const collateralValue = (0, glCore_1.round2)(collaterals.reduce((n, c) => n + num(c.appraised_value), 0));
     if (Number(product.require_collateral) === 1 && !collaterals.length)
         issues.push(`${product.name_la} ຕ້ອງມີຫຼັກຊັບຄ້ຳປະກັນ`);
@@ -627,25 +627,29 @@ const presentApplication = (a, extra = {}) => ({
 /** GET /credit/application — ທຸກຄຳຮ້ອງ (ລູກຄ້າ, ຜະລິດຕະພັນ, ຂັ້ນອະນຸມັດ) */
 const getApplications = async (_req, res) => {
     try {
-        const [apps, customers, products, loans] = await Promise.all([
+        const [apps, loans, next_no] = await Promise.all([
             loanCredit_1.LoanApplication.findAll({ order: [["_uuid", "DESC"]] }),
-            loanCredit_1.LoanCustomer.findAll({ attributes: ["_uuid", "customer_code", "full_name", "phone"], raw: true }),
-            loanCredit_1.LoanProduct.findAll({ attributes: ["_uuid", "product_code", "name_la", "approval_levels"], raw: true }),
-            loan_1.default.findAll({ where: { application_id: { [sequelize_1.Op.ne]: null } }, attributes: ["_uuid", "loan_code", "application_id"], raw: true }),
+            loan_1.default.findAll({ where: { application_id: { [sequelize_1.Op.ne]: null } }, attributes: ["loan_code", "application_id"], raw: true }),
+            (0, numbers_1.nextNumber)(loanCredit_1.LoanApplication, "application_no", "APP-"),
         ]);
-        const assignees = await (0, creditPenalty_1.userNames)(apps.filter((a) => Number(a.status) === exports.APP.PENDING).map((a) => a.assigned_to));
+        const [{ customer: customerOf }, productOf, assignees] = await Promise.all([
+            (0, names_1.creditNames)({ customers: apps.map((a) => a.customer_id) }),
+            (0, group_1.rowsById)(loanCredit_1.LoanProduct, apps.map((a) => a.product_id), ["product_code", "name_la", "approval_levels"]),
+            (0, users_1.userNames)(apps.filter((a) => Number(a.status) === exports.APP.PENDING).map((a) => a.assigned_to)),
+        ]);
+        const loanOf = (0, group_1.firstBy)(loans, (l) => l.application_id);
         res.status(200).json({
             data: apps.map((a) => {
-                const c = customers.find((x) => x._uuid === a.customer_id);
-                const p = products.find((x) => x._uuid === a.product_id);
+                const c = customerOf(a.customer_id);
+                const p = productOf(a.product_id);
                 return presentApplication(a, {
                     customer: c ? { _uuid: c._uuid, code: c.customer_code, name: c.full_name, phone: c.phone } : null,
                     product: p ? { _uuid: p._uuid, code: p.product_code, name: p.name_la, approval_levels: p.approval_levels } : null,
-                    loan_code: loans.find((l) => l.application_id === a._uuid)?.loan_code ?? null,
-                    assigned_name: a.assigned_to ? assignees.get(Number(a.assigned_to)) ?? null : null,
+                    loan_code: loanOf(a._uuid)?.loan_code ?? null,
+                    assigned_name: assignees(a.assigned_to),
                 });
             }),
-            next_no: await nextNumber(loanCredit_1.LoanApplication, "application_no", "APP-"),
+            next_no,
         });
     }
     catch (error) {
@@ -663,15 +667,15 @@ const nextApprovers = async (a, approvals) => {
         Number(a.created_by) || 0,
         ...approvals.filter((x) => Number(x.decision) === DECISION.APPROVE && Number(x.level) <= Number(a.approval_level)).map((x) => Number(x.approver_id)),
     ]);
-    const [menu, users] = await Promise.all([
-        mainMenuModel_1.default.findOne({ where: { types: 2, path: "/credit/applications" }, attributes: ["_uuid"] }),
+    const [menuId, users] = await Promise.all([
+        (0, menus_1.menuIdOf)("/credit/applications"),
         userModel_1.default.findAll({ where: { status: 1, updates: 1 }, attributes: ["user_uuid", "user_name", "menu_access"], order: [["user_name", "ASC"]] }),
     ]);
     return users
         .filter((u) => !excluded.has(Number(u.user_uuid)))
         .filter((u) => {
         const allowed = (0, menuController_1.readMenuAccess)(u.menu_access);
-        return !allowed || !menu || allowed.includes(Number(menu._uuid));
+        return !allowed || !menuId || allowed.includes(menuId);
     })
         .map((u) => ({ _uuid: Number(u.user_uuid), name: u.user_name }));
 };
@@ -686,29 +690,24 @@ const getApplication = async (req, res) => {
             loanCredit_1.LoanCollateral.findAll({ where: { application_id: a._uuid } }),
             loanCredit_1.LoanGuarantor.findAll({ where: { application_id: a._uuid } }),
             loanCredit_1.LoanApproval.findAll({ where: { application_id: a._uuid }, order: [["_uuid", "ASC"]] }),
-            (0, loanController_1.currencyMap)(),
-        ]);
-        const users = await (0, creditPenalty_1.userNames)([
-            ...approvals.map((x) => x.approver_id), ...approvals.map((x) => x.forward_to), a.created_by, a.assigned_to, a.assigned_by,
+            (0, currencies_1.currencyMap)(),
         ]);
         const pending = Number(a.status) === exports.APP.PENDING;
         const lastForward = [...approvals].reverse().find((x) => Number(x.decision) === creditRouting_1.FORWARD);
         const amount = a.approved_amount !== null ? num(a.approved_amount) : num(a.requested_amount);
         const term = a.approved_term ?? a.requested_term;
         const rate = a.approved_rate !== null ? Number(a.approved_rate) : Number(a.annual_rate);
-        let check = null;
-        try {
-            check = await checkApplication({
+        const [users, check, loan, approvers] = await Promise.all([
+            (0, users_1.userNames)([...approvals.map((x) => x.approver_id), ...approvals.map((x) => x.forward_to), a.created_by, a.assigned_to, a.assigned_by]),
+            checkApplication({
                 customer_id: a.customer_id, product_id: a.product_id, amount, term, rate,
                 collateralIds: collaterals.filter((c) => Number(c.status) === HELD).map((c) => c._uuid), guarantors: guarantors.length, applicationId: a._uuid,
-            }, false);
-        }
-        catch (e) {
-            check = { issues: [e.message] };
-        }
-        const schedule = product ? scheduleOf(amount, term, product, rate, await (0, loanController_1.currencyDecimals)(product.currency_id), (0, journalHelpers_1.todayLao)()) : null;
+            }, false, undefined, { customer, product, collaterals }).catch((e) => ({ issues: [e.message] })),
+            a.loan_id ? loan_1.default.findByPk(a.loan_id, { attributes: ["_uuid", "loan_code"] }) : null,
+            pending && !a.assigned_to ? nextApprovers(a, approvals) : null,
+        ]);
+        const schedule = product ? scheduleOf(amount, term, product, rate, await (0, currencies_1.currencyDecimals)(product.currency_id), (0, journalHelpers_1.todayLao)()) : null;
         const currency = product?.currency_id ? currencies.get(Number(product.currency_id)) : null;
-        const loan = a.loan_id ? await loan_1.default.findByPk(a.loan_id, { attributes: ["_uuid", "loan_code"] }) : null;
         res.status(200).json({
             data: presentApplication(a, {
                 customer: customer && { ...customer.get({ plain: true }), monthly_income: num(customer.monthly_income), monthly_expense: num(customer.monthly_expense), credit_limit: num(customer.credit_limit) },
@@ -718,19 +717,19 @@ const getApplication = async (req, res) => {
                 guarantors: guarantors.map((g) => ({ ...g.get({ plain: true }), monthly_income: num(g.monthly_income), guarantee_amount: num(g.guarantee_amount) })),
                 approvals: approvals.map((x) => ({
                     ...x.get({ plain: true }), approved_amount: x.approved_amount === null ? null : num(x.approved_amount),
-                    approved_rate: x.approved_rate === null ? null : Number(x.approved_rate), approver_name: users.get(Number(x.approver_id)) ?? null,
-                    forward_name: x.forward_to ? users.get(Number(x.forward_to)) ?? null : null,
+                    approved_rate: x.approved_rate === null ? null : Number(x.approved_rate), approver_name: users(x.approver_id),
+                    forward_name: x.forward_to ? users(x.forward_to) : null,
                 })),
-                created_by_name: users.get(Number(a.created_by)) ?? null,
+                created_by_name: users(a.created_by),
                 // ລໍໃຜ: ສົ່ງໃຫ້ຄົນໃດຄົນໜຶ່ງ (assigned) ຫຼື ຄຳຮ້ອງເກົ່າທີ່ບໍ່ໄດ້ກຳນົດ → ທຸກຄົນທີ່ມີສິດ (approvers)
                 assigned: pending && a.assigned_to ? {
-                    to: Number(a.assigned_to), to_name: users.get(Number(a.assigned_to)) ?? null, by: Number(a.assigned_by) || null,
-                    by_name: users.get(Number(a.assigned_by)) ?? null, at: a.assigned_at, mode: lastForward ? Number(lastForward.forward_mode) || null : null,
+                    to: Number(a.assigned_to), to_name: users(a.assigned_to), by: Number(a.assigned_by) || null,
+                    by_name: users(a.assigned_by), at: a.assigned_at, mode: lastForward ? Number(lastForward.forward_mode) || null : null,
                 } : null,
-                approvers: pending && !a.assigned_to ? await nextApprovers(a, approvals) : null,
+                approvers,
                 check: { issues: check?.issues ?? [], ltv: check?.ltv ?? null, debt_ratio: check?.debtRatio ?? null, monthly: check?.monthly ?? null, collateral_value: check?.collateralValue ?? 0 },
                 schedule: schedule?.rows ?? [],
-                fee: product ? feeOf(product, amount, await (0, loanController_1.currencyDecimals)(product.currency_id)) : 0,
+                fee: product ? feeOf(product, amount, await (0, currencies_1.currencyDecimals)(product.currency_id)) : 0,
                 loan: loan && { _uuid: loan._uuid, loan_code: loan.loan_code },
             }),
         });
@@ -784,7 +783,7 @@ const createApplication = async (req, res) => {
         const submit = !!body.submit;
         const check = await checkApplication({ ...values, amount: values.requested_amount, term: values.requested_term, rate, collateralIds, guarantors: guarantors.length }, submit, t);
         const row = await loanCredit_1.LoanApplication.create({
-            ...values, annual_rate: rate, application_no: await nextNumber(loanCredit_1.LoanApplication, "application_no", "APP-", t),
+            ...values, annual_rate: rate, application_no: await (0, numbers_1.nextNumber)(loanCredit_1.LoanApplication, "application_no", "APP-", 6, t),
             currency_id: product.currency_id, method: product.method, frequency_months: product.frequency_months, frequency_days: product.frequency_days,
             debt_ratio: check.debtRatio, status: submit ? exports.APP.PENDING : exports.APP.DRAFT, created_by: Number((0, bansiHelpers_1.actorOf)(req)) || null,
         }, { transaction: t });
@@ -862,7 +861,7 @@ const decideApplication = async (req, res) => {
         if (actorId && actorId === Number(row.created_by))
             throw new glCore_1.GlError("ຄົນສ້າງຄຳຮ້ອງ ພິຈາລະນາຄຳຮ້ອງຂອງຕົນເອງບໍ່ໄດ້ (maker-checker)");
         if (row.assigned_to && Number(row.assigned_to) !== actorId) {
-            const who = (await (0, creditPenalty_1.userNames)([row.assigned_to])).get(Number(row.assigned_to));
+            const who = (await (0, users_1.userNames)(row.assigned_to))(row.assigned_to);
             throw new glCore_1.GlError(`ຄຳຮ້ອງນີ້ສົ່ງໃຫ້ ${who ?? "ຄົນອື່ນ"} ພິຈາລະນາ — ຜູ້ສົ່ງປ່ຽນຜູ້ພິຈາລະນາໄດ້`);
         }
         const decision = Number(req.body?.decision);
@@ -1020,7 +1019,7 @@ const previewApplication = async (req, res) => {
         const product = await loanCredit_1.LoanProduct.findByPk(Number(req.body?.product_id));
         if (!product)
             throw new glCore_1.GlError("ກະລຸນາເລືອກຜະລິດຕະພັນ");
-        const decimals = await (0, loanController_1.currencyDecimals)(product.currency_id);
+        const decimals = await (0, currencies_1.currencyDecimals)(product.currency_id);
         const amount = (0, loanSchedule_1.roundTo)(Number(req.body?.amount) || 0, decimals);
         const rate = req.body?.annual_rate !== undefined && req.body.annual_rate !== "" ? Number(req.body.annual_rate) : Number(product.annual_rate);
         const { rows, monthly } = scheduleOf(amount, Math.round(Number(req.body?.term) || 0), product, rate, decimals, (0, bansiHelpers_1.toDateOnly)(req.body?.start_date) ?? (0, journalHelpers_1.todayLao)());
@@ -1067,10 +1066,10 @@ const disburseApplication = async (req, res) => {
         const treasuryId = Number(req.body?.treasury_account_id);
         if (!treasuryId)
             throw new glCore_1.GlError("ກະລຸນາເລືອກບັນຊີທີ່ຈ່າຍເງິນ");
-        const currencyId = Number(app.currency_id) || (await (0, loanController_1.baseCurrencyId)(t));
+        const currencyId = Number(app.currency_id) || (await (0, currencies_1.baseCurrencyId)());
         if ((await (0, loanController_1.treasuryCurrencyId)(treasuryId, t)) !== Number(currencyId))
             throw new glCore_1.GlError("ບັນຊີເງິນຄັງຕ້ອງເປັນສະກຸນດຽວກັບສັນຍາ");
-        const decimals = await (0, loanController_1.currencyDecimals)(currencyId, t);
+        const decimals = await (0, currencies_1.currencyDecimals)(currencyId);
         const amount = num(app.approved_amount);
         const term = Number(app.approved_term);
         const rate = Number(app.approved_rate);
@@ -1180,38 +1179,40 @@ const getContract = async (req, res) => {
         const loan = await loan_1.default.findByPk(Number(req.params.id));
         if (!loan || !loan.customer_id)
             throw new glCore_1.GlError("ບໍ່ພົບສັນຍາສິນເຊື່ອ");
-        const [currencies, customer, product, collaterals, guarantors, payments, officer] = await Promise.all([
-            (0, loanController_1.currencyMap)(),
+        const id = loan._uuid;
+        const [currencies, customer, product, collaterals, guarantors, payments, officer, stored, app, ledger, logs, notices, reschedules, bank, accruals, closure] = await Promise.all([
+            (0, currencies_1.currencyMap)(),
             loanCredit_1.LoanCustomer.findByPk(loan.customer_id, { include: [hrHelpers_1.districtInclude] }),
             loan.product_id ? loanCredit_1.LoanProduct.findByPk(loan.product_id) : null,
-            loanCredit_1.LoanCollateral.findAll({ where: { loan_id: loan._uuid } }),
-            loanCredit_1.LoanGuarantor.findAll({ where: { loan_id: loan._uuid } }),
-            loan_1.LoanPayment.findAll({ where: { loan_id: loan._uuid }, order: [["pay_date", "DESC"], ["_uuid", "DESC"]] }),
+            loanCredit_1.LoanCollateral.findAll({ where: { loan_id: id } }),
+            loanCredit_1.LoanGuarantor.findAll({ where: { loan_id: id } }),
+            loan_1.LoanPayment.findAll({ where: { loan_id: id }, order: [["pay_date", "DESC"], ["_uuid", "DESC"]] }),
             loan.officer_id ? employee_1.default.findByPk(loan.officer_id, { attributes: ["_uuid", "first_name", "last_name"] }) : null,
+            (0, loanController_1.installmentsOf)(id),
+            loan.application_id ? loanCredit_1.LoanApplication.findByPk(loan.application_id, { attributes: ["_uuid", "application_no"] }) : null,
+            loanCredit_1.LoanPenalty.findAll({ where: { loan_id: id }, order: [["_uuid", "DESC"]] }),
+            loanCredit_1.LoanCollection.findAll({ where: { loan_id: id }, order: [["contact_date", "DESC"], ["_uuid", "DESC"]] }),
+            loanCredit_1.LoanNotice.findAll({ where: { loan_id: id }, order: [["sent_at", "DESC"], ["_uuid", "DESC"]] }),
+            loanCredit_1.LoanReschedule.findAll({ where: { loan_id: id, status: ACTIVE }, order: [["_uuid", "ASC"]] }),
+            loan.repay_bank_id ? bankModel_1.default.findByPk(loan.repay_bank_id, { attributes: ["_uuid", "abbr", "name_la", "name_en"] }) : null,
+            loan_1.LoanAccrual.count({ where: { loan_id: id } }),
+            (0, riskController_1.closureOf)(loan),
         ]);
-        const stored = await (0, loanController_1.installmentsOf)(loan._uuid);
         const active = payments.filter((p) => Number(p.status) === ACTIVE);
         const special = (0, creditPenalty_1.closedSpecially)(loan);
         const base = (0, loanController_1.summarize)(loan, stored, (0, loanController_1.paymentsOf)(active));
         const summary = special ? (0, creditPenalty_1.specialSummary)(base.summary) : base.summary;
         // ປິດແບບພິເສດ: ງວດທີ່ຍັງຄ້າງ = ປິດ (ບໍ່ສະແດງເປັນກາຍກຳນົດ)
         const rows = special ? base.rows.map((r) => (["overdue", "partial", "upcoming"].includes(r.state) ? { ...r, state: "closed" } : r)) : base.rows;
-        const app = loan.application_id ? await loanCredit_1.LoanApplication.findByPk(loan.application_id, { attributes: ["_uuid", "application_no"] }) : null;
-        const { treasury, payments: paymentRows } = await (0, loanController_1.presentPayments)(loan, payments);
-        const [ledger, logs, notices] = await Promise.all([
-            loanCredit_1.LoanPenalty.findAll({ where: { loan_id: loan._uuid }, order: [["_uuid", "DESC"]] }),
-            loanCredit_1.LoanCollection.findAll({ where: { loan_id: loan._uuid }, order: [["contact_date", "DESC"], ["_uuid", "DESC"]] }),
-            loanCredit_1.LoanNotice.findAll({ where: { loan_id: loan._uuid }, order: [["sent_at", "DESC"], ["_uuid", "DESC"]] }),
+        const [{ treasury, payments: paymentRows }, names, nextContract] = await Promise.all([
+            (0, loanController_1.presentPayments)(loan, payments),
+            (0, users_1.userNames)([...ledger.map((x) => x.waived_by), ...ledger.map((x) => x.requested_by), ...logs.map((x) => x.created_by)]),
+            // ສັນຍາໃໝ່ທີ່ຍົກຍອດໄປ (ປັບໂຄງສ້າງ)
+            closure.restructured_into?.other_id ? progressOf(Number(closure.restructured_into.other_id)) : null,
         ]);
         const decimals = (0, loanSchedule_1.decimalsOf)(currencies.get(Number(loan.currency_id))?.name);
         const penalty = (0, creditPenalty_1.penaltyState)(loan, stored, active, ledger, (0, journalHelpers_1.todayLao)(), decimals);
-        // ປະຫວັດການຈ່າຍແຕ່ລະງວດ + ການຄິດຕາຕະລາງໃໝ່ (ຈ່າຍຕົ້ນທຶນລ່ວງໜ້າ) + ສັນຍາໃໝ່ທີ່ຍົກຍອດໄປ
-        const closure = await (0, riskController_1.closureOf)(loan);
-        const [reschedules, bank, nextContract] = await Promise.all([
-            loanCredit_1.LoanReschedule.findAll({ where: { loan_id: loan._uuid, status: ACTIVE }, order: [["_uuid", "ASC"]] }),
-            loan.repay_bank_id ? bankModel_1.default.findByPk(loan.repay_bank_id, { attributes: ["_uuid", "abbr", "name_la", "name_en"] }) : null,
-            closure.restructured_into?.other_id ? progressOf(Number(closure.restructured_into.other_id)) : null,
-        ]);
+        // ປະຫວັດການຈ່າຍແຕ່ລະງວດ + ການຄິດຕາຕະລາງໃໝ່ (ຈ່າຍຕົ້ນທຶນລ່ວງໜ້າ)
         const payDate = new Map(active.map((p) => [p._uuid, String(p.pay_date)]));
         const interestOf = (json) => (0, glCore_1.round2)(JSON.parse(json).reduce((n, r) => n + num(r.interest), 0));
         const lastDueOf = (json) => JSON.parse(json).map((r) => String(r.due_date)).sort().pop() ?? null;
@@ -1221,7 +1222,6 @@ const getContract = async (req, res) => {
             term_before: r.term_before, term_after: r.term_after,
             interest_before: interestOf(r.before_json), interest_after: i + 1 < reschedules.length ? interestOf(reschedules[i + 1].before_json) : currentInterest,
         }));
-        const names = await (0, creditPenalty_1.userNames)([...ledger.map((x) => x.waived_by), ...ledger.map((x) => x.requested_by), ...logs.map((x) => x.created_by)]);
         // ຍອດຄົງເຫຼືອຫຼັງແຕ່ລະການຊຳລະ (ໃບຮັບເງິນ) — ຕາມລຳດັບວັນທີ
         let balance = num(loan.principal) - stored.filter((r) => r.settled).reduce((n, r) => n + r.principal, 0);
         const after = new Map();
@@ -1252,13 +1252,13 @@ const getContract = async (req, res) => {
                     const rows = ledger.filter((x) => Number(x.status) === creditPenalty_1.PENALTY_WAIVE_PENDING);
                     return rows.length ? {
                         amount: (0, glCore_1.round2)(rows.reduce((n, x) => n + num(x.waived_amount), 0)), reason: rows[0].waive_reason,
-                        requested_by: Number(rows[0].requested_by) || null, by: names.get(Number(rows[0].requested_by)) ?? null, at: rows[0].createdAt,
+                        requested_by: Number(rows[0].requested_by) || null, by: names(rows[0].requested_by), at: rows[0].createdAt,
                     } : null;
                 })(),
                 waivers: ledger.filter((x) => Number(x.status) === creditPenalty_1.PENALTY_WAIVED).map((x) => ({
-                    _uuid: x._uuid, installment_no: x.installment_no, date: x.calc_date, amount: num(x.waived_amount), reason: x.waive_reason, by: names.get(Number(x.waived_by)) ?? null,
+                    _uuid: x._uuid, installment_no: x.installment_no, date: x.calc_date, amount: num(x.waived_amount), reason: x.waive_reason, by: names(x.waived_by),
                 })),
-                collections: logs.map((x) => ({ ...x.get({ plain: true }), promise_amount: num(x.promise_amount), by: names.get(Number(x.created_by)) ?? null })),
+                collections: logs.map((x) => ({ ...x.get({ plain: true }), promise_amount: num(x.promise_amount), by: names(x.created_by) })),
                 notices: notices.map((x) => x.get({ plain: true })),
                 customer: customer && { ...customer.get({ plain: true }), monthly_income: num(customer.monthly_income) },
                 product: product && presentProduct(product),
@@ -1268,7 +1268,7 @@ const getContract = async (req, res) => {
                 guarantors: guarantors.map((g) => ({ ...g.get({ plain: true }), monthly_income: num(g.monthly_income) })),
                 schedule: rows,
                 payments: paymentRows.map((p) => ({ ...p, balance_after: after.get(p._uuid) ?? null })),
-                locked: active.length > 0 || (await loan_1.LoanAccrual.count({ where: { loan_id: loan._uuid } })) > 0,
+                locked: active.length > 0 || accruals > 0,
             },
         });
     }
