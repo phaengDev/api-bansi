@@ -926,15 +926,17 @@ export const getMyTasks = async (req: Request, res: Response) => {
     }
     const mine = await TaskAssignee.findAll({ where: { employee_id: self.employee._uuid }, attributes: ["task_id"], raw: true });
     const ids = mine.map((a: any) => Number(a.task_id));
-    const rows = ids.length
-      ? await Task.findAll({
-        where: { _uuid: { [Op.in]: ids }, archived: 0 },
-        include: [projectInclude, assigneeInclude, { model: TaskItem, as: "items" }, fileInclude, commentCountInclude],
-        order: itemOrder,
-      })
-      : [];
+    const [rows, nudges] = await Promise.all([
+      ids.length
+        ? Task.findAll({
+          where: { _uuid: { [Op.in]: ids }, archived: 0 },
+          include: [projectInclude, assigneeInclude, { model: TaskItem, as: "items" }, fileInclude, commentCountInclude],
+          order: itemOrder,
+        })
+        : [],
+      nudgesFor(self.employee._uuid, ids),
+    ]);
     const today = todayLao();
-    const nudges = await nudgesFor(self.employee._uuid, ids);
     const data = (await withAssigners(rows.map((r) => present(r, today, false, true)))).map((d: any) => {
       const n = nudges.get(Number(d._uuid));
       const mine = d.assignees.find((a: any) => a.employee_id === self.employee._uuid);

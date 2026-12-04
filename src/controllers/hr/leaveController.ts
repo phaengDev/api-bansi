@@ -26,6 +26,7 @@ import {
 } from "./workCalendar";
 import { loadSchedule, workdaysFor } from "./workSchedule";
 import { accountOfEmployee } from "../../queries/session";
+import { groupBy } from "../../queries/group";
 
 /**
  * ຄຳຂໍລາພັກ:
@@ -243,8 +244,8 @@ const daysInYear = async (row: LeaveRequest, year: string, t?: Transaction) => {
 };
 
 /** ມື້ຂອງປະເພດໃນປີ: used = ອະນຸມັດແລ້ວ, pending = ລໍຖ້າ — exceptId = ຄຳຂໍທີ່ກຳລັງກວດ (ບໍ່ນັບຕົວເອງ) */
-const usageOf = async (employeeId: number, typeId: number, year: string, exceptId?: number, t?: Transaction) => {
-  const rows = await LeaveRequest.findAll({
+const usageOf = async (employeeId: number, typeId: number, year: string, exceptId?: number, t?: Transaction) =>
+  usageIn(await LeaveRequest.findAll({
     where: {
       employee_id: employeeId,
       leave_type_id: typeId,
@@ -253,14 +254,17 @@ const usageOf = async (employeeId: number, typeId: number, year: string, exceptI
       ...(exceptId ? { _uuid: { [Op.ne]: exceptId } } : {}),
     },
     transaction: t,
-  });
+  }), year, t);
+
+/** ມື້ທີ່ໃຊ້ / ລໍຖ້າ ຂອງຄຳຂໍເຫຼົ່ານີ້ (ອະນຸມັດ ຫຼື ລໍຖ້າ, ທັບປີ) ໃນປີ */
+const usageIn = async (rows: LeaveRequest[], year: string, t?: Transaction) => {
+  const days = await Promise.all(rows.map((row) => daysInYear(row, year, t)));
   let used = 0;
   let pending = 0;
-  for (const row of rows) {
-    const days = await daysInYear(row, year, t);
-    if (Number(row.status) === APPROVED) used += days;
-    else pending += days;
-  }
+  rows.forEach((row, i) => {
+    if (Number(row.status) === APPROVED) used += days[i];
+    else pending += days[i];
+  });
   return { used, pending };
 };
 
@@ -273,8 +277,13 @@ const limitsOf = async (employeeId: number, year: string, t?: Transaction) => {
     LeaveQuota.findAll({ where: { employee_id: employeeId }, attributes: ["leave_type_id", "days"], raw: true, transaction: t }),
     Employee.findByPk(employeeId, { attributes: ["start_date"], raw: true, transaction: t }),
   ]);
+  return limitsFrom(quotas, employee?.start_date, year);
+};
+
+/** ສິດຕໍ່ປີຂອງແຕ່ລະປະເພດ ຈາກສິດທີ່ HR ຕັ້ງສະເພາະ (quotas) ແລະ ວັນເລີ່ມວຽກ */
+const limitsFrom = (quotas: { leave_type_id: unknown; days: unknown }[], startDate: unknown, year: string) => {
   const own = new Map(quotas.map((q) => [Number(q.leave_type_id), Number(q.days)]));
-  const start = String(employee?.start_date ?? "");
+  const start = String(startDate ?? "");
   const months = start.slice(0, 4) === year ? 13 - Number(start.slice(5, 7)) : 12;
   return (type: LeaveType) => {
     const custom = own.has(type._uuid);
@@ -313,16 +322,44 @@ const quotaError = async (employeeId: number, type: LeaveType | null, dates: str
  * max_per_year = ສິດຂອງຄົນນີ້ປີນີ້ (ຕັ້ງສະເພາະ / ຕາມເດືອນ — ຊື່ເກົ່າ ໃຫ້ app / ເວັບເດີມໃຊ້ໄດ້),
  * full_per_year = ສິດເຕັມປີ, default_per_year = ຂອງປະເພດ, custom = HR ຕັ້ງສະເພາະ, prorated = ປີເລີ່ມວຽກ (ຕາມເດືອນ)
  */
-export const balancesOf = async (employeeId: number, year: string, exceptId?: number) => {
-  const [all, limitOf, person] = await Promise.all([
+export const balancesOf = async (employeeId: number, year: string, exceptId?: number) =>
+  (await leaveBalances([{ employeeId, year }]))(employeeId, year, exceptId);
+
+/**
+ * ສິດວັນລາຂອງຫຼາຍຄົນ / ຫຼາຍປີ (ໜ້າອະນຸມັດ: ທຸກຄຳຂໍທີ່ລໍຖ້າ) — ອ່ານ DB ເທື່ອດຽວຕໍ່ຕາຕະລາງ ແລ້ວຄິດຕໍ່ຄົນ:
+ * ຄືນຟັງຊັນ (ພະນັກງານ, ປີ, ຄຳຂໍທີ່ບໍ່ນັບ) → ລາຍການແບບ balancesOf. asks = ຄົນ + ປີ ທີ່ຈະຖາມ
+ */
+export const leaveBalances = async (asks: { employeeId: number; year: string }[]) => {
+  const ids = [...new Set(asks.map((a) => Number(a.employeeId)))];
+  const years = asks.map((a) => a.year).sort();
+  const [all, quotas, people, requests] = ids.length ? await Promise.all([
     LeaveType.findAll({ where: { status: 1 }, order: TYPE_ORDER }),
-    limitsOf(employeeId, year),
-    Employee.findByPk(employeeId, { attributes: ["gender"], raw: true }) as Promise<any>,
-  ]);
-  // ສະເພາະປະເພດທີ່ເພດຂອງຄົນນີ້ລາໄດ້ (app, ຟອມອະນຸມັດ, ສິດວັນລາ)
-  const types = all.filter((type) => fitsGender(type, person?.gender));
-  return Promise.all(types.map(async (type) => {
-    const { used, pending } = await usageOf(employeeId, type._uuid, year, exceptId);
+    LeaveQuota.findAll({ where: { employee_id: ids }, attributes: ["employee_id", "leave_type_id", "days"], raw: true }),
+    Employee.findAll({ where: { _uuid: ids }, attributes: ["_uuid", "gender", "start_date"], raw: true }) as Promise<any[]>,
+    LeaveRequest.findAll({
+      where: {
+        employee_id: ids, status: { [Op.in]: [PENDING, APPROVED] },
+        start_date: { [Op.lte]: `${years[years.length - 1]}-12-31` }, end_date: { [Op.gte]: `${years[0]}-01-01` },
+      },
+    }),
+  ]) : [[], [], [], []];
+  const quotasOf = groupBy(quotas, (q) => Number(q.employee_id));
+  const personOf = new Map(people.map((p) => [Number(p._uuid), p]));
+  const requestsOf = groupBy(requests, (r) => Number(r.employee_id));
+  return (employeeId: number, year: string, exceptId?: number) => {
+    const person = personOf.get(Number(employeeId));
+    const limitOf = limitsFrom(quotasOf.get(Number(employeeId)) ?? [], person?.start_date, year);
+    const inYear = (requestsOf.get(Number(employeeId)) ?? []).filter((r) =>
+      String(r.start_date) <= `${year}-12-31` && String(r.end_date) >= `${year}-01-01` && (!exceptId || r._uuid !== exceptId));
+    const byType = groupBy(inYear, (r) => Number(r.leave_type_id));
+    // ສະເພາະປະເພດທີ່ເພດຂອງຄົນນີ້ລາໄດ້ (app, ຟອມອະນຸມັດ, ສິດວັນລາ)
+    return balanceRows(all.filter((type) => fitsGender(type, person?.gender)), limitOf, (type) => usageIn(byType.get(type._uuid) ?? [], year));
+  };
+};
+
+const balanceRows = (types: LeaveType[], limitOf: ReturnType<typeof limitsFrom>, usage: (type: LeaveType) => Promise<{ used: number; pending: number }>) =>
+  Promise.all(types.map(async (type) => {
+    const { used, pending } = await usage(type);
     const { full, limit, custom, prorated } = limitOf(type);
     return {
       _uuid: type._uuid,
@@ -340,7 +377,6 @@ export const balancesOf = async (employeeId: number, year: string, exceptId?: nu
       remaining: limit === null ? null : Math.max(0, limit - used - pending),
     };
   }));
-};
 
 /** GET /leave/quota/:id?year= (:id = ພະນັກງານ) — ສິດແຕ່ລະປະເພດຂອງຄົນນີ້ (ຂອງປະເພດ / ຕັ້ງສະເພາະ / ຕາມເດືອນ) + ໃຊ້ / ລໍຖ້າ / ເຫຼືອ */
 export const getLeaveQuota = async (req: Request<{ id: string }>, res: Response) => {

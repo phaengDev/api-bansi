@@ -54,16 +54,19 @@ const lockedRanges = async (t?: Transaction) =>
 
 /** ຮອບຂອງໃບເງິນເດືອນ period — ເບິ່ງຄຳອະທິບາຍເທິງສຸດ */
 export const cycleOf = async (period: string, t?: Transaction, cutoff?: number): Promise<Cycle> => {
-  const row: any = await Payroll.findOne({ where: { period }, attributes: ["period", "status", "start_date", "end_date"], raw: true, transaction: t });
+  // ໃບຂອງເດືອນ, ວັນຕັດຮອບ ແລະ ໃບເດືອນກ່ອນທີ່ລັອກ ອ່ານພ້ອມກັນ (ໃບນີ້ສົ່ງ/ຈ່າຍແລ້ວ = ບໍ່ໃຊ້ສອງອັນຫຼັງ)
+  const [row, cut, prev]: [any, number, any] = await Promise.all([
+    Payroll.findOne({ where: { period }, attributes: ["period", "status", "start_date", "end_date"], raw: true, transaction: t }),
+    cutoff ?? loadCutoff(t),
+    Payroll.findOne({
+      where: { period: prevPeriod(period), status: PAYROLL_LOCKED }, attributes: ["period", "start_date", "end_date"], raw: true, transaction: t,
+    }),
+  ]);
   if (row && Number(row.status) !== PAYROLL_DRAFT) {
     const { start, end } = rangeOf(row);
     return { start, end, dates: datesBetween(start, end) };
   }
-  const cut = cutoff ?? (await loadCutoff(t));
   const end = cycleEndOf(period, cut);
-  const prev: any = await Payroll.findOne({
-    where: { period: prevPeriod(period), status: PAYROLL_LOCKED }, attributes: ["period", "start_date", "end_date"], raw: true, transaction: t,
-  });
   const formulaStart = addDays(cycleEndOf(prevPeriod(period), cut), 1);
   const start = prev ? addDays(rangeOf(prev).end, 1) : formulaStart;
   // ກັນກໍລະນີແປກ (ຮອບກ່ອນສິ້ນສຸດຫຼັງວັນສິ້ນຮອບນີ້) — ຢ່າງໜ້ອຍ 1 ມື້

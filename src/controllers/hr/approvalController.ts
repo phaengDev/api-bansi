@@ -11,13 +11,13 @@ import AttendanceRequest from "../../models/attendanceRequest";
 import Attendance from "../../models/attendance";
 import SalaryAdvance from "../../models/salaryAdvance";
 import EmployeeMovement from "../../models/employeeMovement";
-import { approveMovement, movementLines, movementTitle, rejectMovement } from "./movementController";
+import { approveMovement, movementLines, movementNames, movementTitle, rejectMovement } from "./movementController";
 import { decodeId, sendError } from "../bansi/bansiHelpers";
-import { selfEmployee } from "./attendanceController";
+import { selfEmployee, selfEmployeeId } from "./attendanceController";
 import { profileUrl } from "./hrHelpers";
-import { LEAD_APPROVED, LEAD_REJECTED, LEAD_WAITING, approveLeave, balancesOf, decideLeaveAsLead, leadInclude, leaveFileInclude, rejectLeave } from "./leaveController";
+import { LEAD_APPROVED, LEAD_REJECTED, LEAD_WAITING, approveLeave, decideLeaveAsLead, leadInclude, leaveBalances, leaveFileInclude, rejectLeave } from "./leaveController";
 import { approveCorrection, rejectCorrection } from "./correctionController";
-import { advanceBalanceOf, approveAdvance, rejectAdvance } from "./advanceController";
+import { advanceBalances, approveAdvance, rejectAdvance } from "./advanceController";
 import { APPROVAL_FLAGS, ApprovalKind, fullName } from "./approvers";
 import { WORKING } from "./workCalendar";
 import { accountOfEmployee } from "../../queries/session";
@@ -73,17 +73,18 @@ const clock = (value: Date | null | undefined) => (value ? moment(value).utcOffs
 const times = (inText: string | null, outText: string | null) =>
   inText && outText ? `${inText} – ${outText}` : inText ? `ເຂົ້າ ${inText}` : outText ? `ອອກ ${outText}` : "—";
 
-/** ສິດຂອງຄົນທີ່ເອີ້ນ (ພະນັກງານ + ບັນຊີຜູ້ໃຊ້ທີ່ຜູກ) */
+/** ສິດຂອງຄົນທີ່ເອີ້ນ (ພະນັກງານ + ບັນຊີຜູ້ໃຊ້ທີ່ຜູກ) — ພະນັກງານ ແລະ ທີມ ອ່ານພ້ອມກັນ (ລະຫັດພະນັກງານຮູ້ຈາກ token / ບັນຊີ) */
 const approverOf = async (req: Request) => {
-  const self = await selfEmployee(req);
+  const known = await selfEmployeeId(req);
+  // ຫົວໜ້າທີມ: ມີລູກທີມ ຫຼື ມີຄຳຂໍທີ່ເຄີຍລໍຕົນ (ປ່ຽນໂຄງຮ່າງພາຍຫຼັງກໍ່ຍັງເຫັນ)
+  const [self, user, member, asked] = await Promise.all([
+    selfEmployee(req),
+    known ? accountOfEmployee(known) : null,
+    known ? Employee.findOne({ where: { reports_to_id: known, work_status: WORKING }, attributes: ["_uuid"] }) : null,
+    known ? LeaveRequest.findOne({ where: { lead_id: known }, attributes: ["_uuid"] }) : null,
+  ]);
   if ("code" in self) return self;
   const me = Number(self.employee._uuid);
-  // ຫົວໜ້າທີມ: ມີລູກທີມ ຫຼື ມີຄຳຂໍທີ່ເຄີຍລໍຕົນ (ປ່ຽນໂຄງຮ່າງພາຍຫຼັງກໍ່ຍັງເຫັນ)
-  const [user, member, asked] = await Promise.all([
-    accountOfEmployee(me),
-    Employee.findOne({ where: { reports_to_id: me, work_status: WORKING }, attributes: ["_uuid"] }),
-    LeaveRequest.findOne({ where: { lead_id: me }, attributes: ["_uuid"] }),
-  ]);
   const rights = Object.fromEntries(HR_KINDS.map((k) => [k, !!user && Number(user[APPROVAL_FLAGS[k]]) === 1])) as Record<Kind, boolean>;
   rights.team = !!member || !!asked;
   return { me, user, rights };
@@ -105,14 +106,38 @@ const reviewerNames = async (ids: number[]) => {
   return new Map(users.map((u: any) => [Number(u.user_uuid), fullName(u.employee) || u.user_name]));
 };
 
-/** ຄຳຂໍ → ຮູບແບບດຽວກັນສຳລັບ app: ຫົວຂໍ້, ລາຍລະອຽດ (lines), ຄຳເຕືອນ (warn), ເຫດຜົນ, ຜົນການຕັດສິນ */
+/** ຂັ້ນຫົວໜ້າທີມ: "ລໍຖ້າ" = ລໍຕົນ; ອະນຸມັດແລ້ວ = ສົ່ງຕໍ່ HR */
+const isPending = (kind: Kind, r: any) => (kind === "team" ? Number(r.status) === PENDING && Number(r.lead_status) === LEAD_WAITING : Number(r.status) === PENDING);
+
+/** ສະແກນຂອງມື້ທີ່ຂໍແກ້ (ພະນັກງານ|ວັນທີ → ແຖວ) — query ດຽວສຳລັບທຸກຄຳຂໍ */
+const scansOf = async (rows: any[]) => {
+  const scans = rows.length ? await Attendance.findAll({
+    where: { [Op.or]: rows.map((r) => ({ employee_id: r.employee_id, work_date: r.work_date })) }, attributes: ["employee_id", "work_date", "check_in", "check_out"],
+  }) : [];
+  const byDay = new Map<string, Attendance>();
+  for (const scan of scans) if (!byDay.has(`${scan.employee_id}|${scan.work_date}`)) byDay.set(`${scan.employee_id}|${scan.work_date}`, scan);
+  return (r: any) => byDay.get(`${r.employee_id}|${r.work_date}`) ?? null;
+};
+
+/**
+ * ຄຳຂໍ → ຮູບແບບດຽວກັນສຳລັບ app: ຫົວຂໍ້, ລາຍລະອຽດ (lines), ຄຳເຕືອນ (warn), ເຫດຜົນ, ຜົນການຕັດສິນ.
+ * ຂໍ້ມູນເສີມ (ສິດວັນລາ, ສະແກນ, ເບີກຄ້າງ, ຊື່ໃນການເຄື່ອນໄຫວ) ອ່ານເທື່ອດຽວສຳລັບທຸກແຖວ
+ */
 const itemsOf = async (kind: Kind, rows: any[]) => {
-  const reviewers = await reviewerNames(rows.map((r) => Number(r.reviewedbyid) || 0));
+  const waiting = rows.filter((row) => isPending(kind, row));
+  const leaveLike = kind === "leave" || kind === "team";
+  const asked = waiting.filter((r) => leaveLike && r.leave_type_id);
+  const [reviewers, balances, scanOf, owedOf, names] = await Promise.all([
+    reviewerNames(rows.map((r) => Number(r.reviewedbyid) || 0)),
+    asked.length ? leaveBalances(asked.map((r) => ({ employeeId: r.employee_id, year: String(r.start_date).slice(0, 4) }))) : null,
+    kind === "correction" ? scansOf(waiting) : null,
+    kind === "advance" ? advanceBalances(waiting.map((r) => r.employee_id)) : null,
+    kind === "movement" ? movementNames(rows) : null,
+  ]);
   return Promise.all(rows.map(async (row) => {
     const r: any = row.get({ plain: true });
     const e = r.employee ?? {};
-    // ຂັ້ນຫົວໜ້າທີມ: "ລໍຖ້າ" = ລໍຕົນ; ອະນຸມັດແລ້ວ = ສົ່ງຕໍ່ HR
-    const pending = kind === "team" ? Number(r.status) === PENDING && Number(r.lead_status) === LEAD_WAITING : Number(r.status) === PENDING;
+    const pending = isPending(kind, r);
     const lines: string[] = [];
     const warn: string[] = [];
     let title = "";
@@ -121,7 +146,7 @@ const itemsOf = async (kind: Kind, rows: any[]) => {
       lines.push(`${day(r.start_date)} – ${day(r.end_date)} · ${r.days} ມື້`);
       if (pending && r.leave_type_id) {
         // ສິດທີ່ເຫຼືອຂອງປະເພດນີ້ (ບໍ່ນັບຄຳຂໍນີ້) — ໃຫ້ຜູ້ອະນຸມັດເຫັນກ່ອນຕັດສິນ
-        const balance = (await balancesOf(r.employee_id, String(r.start_date).slice(0, 4), r._uuid)).find((b) => b._uuid === r.leave_type_id);
+        const balance = (await balances!(r.employee_id, String(r.start_date).slice(0, 4), r._uuid)).find((b) => b._uuid === r.leave_type_id);
         if (balance && balance.remaining !== null) {
           lines.push(`ສິດ${balance.name}ເຫຼືອ ${balance.remaining} ມື້`);
           if (Number(r.days) > balance.remaining) warn.push(`ເກີນສິດ ${Number(r.days) - balance.remaining} ມື້ — ອະນຸມັດແລ້ວຈະເປັນ ${balance.paid ? "ໄດ້ເງິນເດືອນຕາມປະເພດ" : "ບໍ່ໄດ້ເງິນເດືອນ"}`);
@@ -140,13 +165,13 @@ const itemsOf = async (kind: Kind, rows: any[]) => {
       title = `ລືມສະແກນ ${day(r.work_date)}`;
       lines.push(`ຂໍ: ${times(r.check_in, r.check_out)}`);
       if (pending) {
-        const scan = await Attendance.findOne({ where: { employee_id: r.employee_id, work_date: r.work_date }, attributes: ["check_in", "check_out"] });
+        const scan = scanOf!(r);
         lines.push(`ສະແກນໄວ້: ${times(clock(scan?.check_in), clock(scan?.check_out))}`);
       }
     } else if (kind === "movement") {
       // ຜູ້ມີສິດອະນຸມັດເຫັນເງິນເດືອນທີ່ຈະປ່ຽນ (ຕ້ອງໃຊ້ຕັດສິນ)
       title = movementTitle(row);
-      lines.push(...(await movementLines(row)));
+      lines.push(...(await movementLines(row, true, names!)));
       if (r.decision_no) lines.push(`ເລກທີ: ${r.decision_no}`);
       if (!pending && Number(r.status) === 2) lines.push("ອະນຸມັດແລ້ວ — ລໍວັນມີຜົນ");
     } else {
@@ -154,7 +179,7 @@ const itemsOf = async (kind: Kind, rows: any[]) => {
       lines.push(`ຜ່ອນ ${r.installments} ເດືອນ · ຫັກ ${kip(r.monthly_deduction)}/ເດືອນ · ເລີ່ມ ${period(r.start_period)}`);
       if (pending) {
         lines.push(`ເງິນເດືອນພື້ນຖານ ${kip(e.basic_salary)}`);
-        const owed = await advanceBalanceOf(r.employee_id);
+        const owed = owedOf!(r.employee_id);
         if (owed > 0) warn.push(`ຍັງຄ້າງເບີກເກົ່າ ${kip(owed)}`);
       } else if (ADVANCE_STATES[Number(r.status)]) {
         lines.push(ADVANCE_STATES[Number(r.status)]);

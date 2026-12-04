@@ -19,6 +19,7 @@ import { todayLao } from "./journalHelpers";
 import { companySql } from "../../utils/tenant";
 import { baseCurrencyId, currencyDecimals, currencyMap } from "../../queries/currencies";
 import { installmentsByLoan, paymentsByLoan } from "../../queries/credit/loans";
+import { rowsById } from "../../queries/group";
 import { nextNumber } from "../../queries/numbers";
 import { undoPrepay } from "../credit/creditPrepay";
 import {
@@ -315,22 +316,24 @@ export const paymentsOf = (rows: { pay_date: string; principal: unknown; interes
  * GET /loan/:id ແລະ GET /credit/contract/:id. treasury = ບັນຊີທີ່ຮັບ/ຈ່າຍເງິນກູ້ຕອນເລີ່ມ
  */
 export const presentPayments = async (loan: Loan, payments: LoanPayment[]) => {
-  const treasuries = new Map(((await TreasuryAccount.findAll({
-    where: { _uuid: [...new Set([...payments.map((p) => p.treasury_account_id), loan.treasury_account_id].filter(Boolean) as number[])] },
-    attributes: ["_uuid", "acountName", "account_code"], raw: true,
-  })) as any[]).map((a) => [Number(a._uuid), a]));
-  const entries = new Map(((await JournalEntry.findAll({
-    where: { source_type: "LOAN_PAYMENT", source_id: payments.map((p) => String(p._uuid)), reversal_of: null },
-    attributes: ["source_id", "entry_number"], raw: true,
-  })) as any[]).map((e) => [String(e.source_id), e.entry_number]));
+  const [treasuryOf, posted] = await Promise.all([
+    rowsById<{ _uuid: number; acountName: string; account_code: string | null }>(
+      TreasuryAccount, [...payments.map((p) => p.treasury_account_id), loan.treasury_account_id], ["acountName", "account_code"],
+    ),
+    payments.length ? JournalEntry.findAll({
+      where: { source_type: "LOAN_PAYMENT", source_id: payments.map((p) => String(p._uuid)), reversal_of: null },
+      attributes: ["source_id", "entry_number"], raw: true,
+    }) : [],
+  ]);
+  const entries = new Map(posted.map((e) => [String(e.source_id), e.entry_number]));
   return {
-    treasury: loan.treasury_account_id ? treasuries.get(Number(loan.treasury_account_id)) ?? null : null,
+    treasury: treasuryOf(loan.treasury_account_id),
     payments: payments.map((p) => {
       const amounts = { principal: num(p.principal), interest: num(p.interest), fee: num(p.fee), penalty: num(p.penalty) };
       return {
         ...p.get({ plain: true }), ...amounts,
         total: round2(amounts.principal + amounts.interest + amounts.fee + amounts.penalty),
-        treasury: treasuries.get(Number(p.treasury_account_id)) ?? null,
+        treasury: treasuryOf(p.treasury_account_id),
         entry_number: entries.get(String(p._uuid)) ?? null,
       };
     }),
@@ -356,15 +359,15 @@ export const getLoan = async (req: Request<{ id: string }>, res: Response) => {
   try {
     const loan = await Loan.findByPk(Number(req.params.id));
     if (!loan) throw new GlError("ບໍ່ພົບເງິນກູ້");
-    const [stored, payments, currencies] = await Promise.all([
+    const [stored, payments, currencies, accruals] = await Promise.all([
       installmentsOf(loan._uuid),
       LoanPayment.findAll({ where: { loan_id: loan._uuid }, order: [["pay_date", "DESC"], ["_uuid", "DESC"]] }),
       currencyMap(),
+      LoanAccrual.count({ where: { loan_id: loan._uuid } }),
     ]);
     const active = payments.filter((p) => Number(p.status) === ACTIVE);
     const { rows, summary } = summarize(loan, stored, paymentsOf(active));
     const { treasury, payments: paymentRows } = await presentPayments(loan, payments);
-    const accruals = await LoanAccrual.count({ where: { loan_id: loan._uuid } });
     res.status(200).json({
       data: {
         ...presentLoan(loan, currencies),

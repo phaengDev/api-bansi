@@ -86,6 +86,9 @@ const namesOf = async (rows: EmployeeMovement[]) => {
   };
 };
 type Names = Awaited<ReturnType<typeof namesOf>>;
+/** ຊື່ (ພະແນກ, ຕຳແໜ່ງ, ສາຂາ, ປະເພດ, ຜູ້ໃຊ້) ຂອງຫຼາຍການເຄື່ອນໄຫວ — ອ່ານເທື່ອດຽວແລ້ວສົ່ງໃຫ້ movementLines */
+export type MovementNames = Names;
+export const movementNames = (rows: EmployeeMovement[]) => namesOf(rows);
 
 /** ຄ່າຂອງຊ່ອງເປັນຂໍ້ຄວາມ (ສາຂາ null = ສຳນັກງານໃຫຍ່) */
 const labelOf = (field: MovementField, value: unknown, names: Names) => {
@@ -122,8 +125,8 @@ const present = (row: EmployeeMovement, names: Names, showSalary: boolean) => {
 };
 
 /** ສະຫຼຸບການປ່ຽນເປັນແຖວຂໍ້ຄວາມ (ແຈ້ງເຕືອນ / app ອະນຸມັດ) */
-export const movementLines = async (row: EmployeeMovement, showSalary = true) => {
-  const names = await namesOf([row]);
+export const movementLines = async (row: EmployeeMovement, showSalary = true, names?: MovementNames) => {
+  names ??= await namesOf([row]);
   const changes: { label: string; from: string | null; to: string | null }[] = present(row, names, showSalary).changes;
   return changes.map((c) => `${c.label}: ${c.from ?? "•••"} → ${c.to ?? "•••"}`);
 };

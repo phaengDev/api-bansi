@@ -169,7 +169,7 @@ export const getMyAdvances = async (req: Request, res: Response) => {
       return;
     }
     const { employee } = self;
-    const [rows, settings, startPeriod] = await Promise.all([
+    const [rows, settings, startPeriod, exposure] = await Promise.all([
       SalaryAdvance.findAll({
         where: { employee_id: employee._uuid },
         include: [repaymentInclude],
@@ -177,13 +177,13 @@ export const getMyAdvances = async (req: Request, res: Response) => {
       }),
       loadPayrollSettings(),
       openPeriodFrom(),
+      exposureOf(employee._uuid),
     ]);
     // ເງິນສົດທີ່ HR ບັນທຶກວ່າຮັບຄືນ ແຕ່ບັນຊີຍັງບໍ່ຢືນຢັນ — ຍັງບໍ່ສະແດງໃຫ້ພະນັກງານ
     const data = rows.map(present).map((r: any) => ({
       ...r, repayments: r.repayments?.filter((p: any) => Number(p.status ?? REPAY_CONFIRMED) !== REPAY_PENDING),
     }));
     const limit = limitOf(employee.basic_salary, settings.advance_max_percent);
-    const exposure = await exposureOf(employee._uuid);
     res.status(200).json({
       data,
       balance: data.filter((r) => Number(r.status) === ADVANCE_ACTIVE).reduce((sum, r) => sum + r.balance, 0),
@@ -869,9 +869,17 @@ export const closeAdvancesOfResigned = async (employeeId: number) => {
 };
 
 /** ຍອດເບີກຄ້າງຂອງຄົນ (ຈ່າຍເງິນແລ້ວ ຍັງຄືນບໍ່ຄົບ) */
-export const advanceBalanceOf = async (employeeId: number) => {
-  const rows = await SalaryAdvance.findAll({ where: { employee_id: employeeId, status: ADVANCE_ACTIVE }, attributes: ["amount", "repaid"], raw: true });
-  return rows.reduce((sum: number, r: any) => sum + leftOf(r), 0);
+export const advanceBalanceOf = async (employeeId: number) => (await advanceBalances([employeeId]))(employeeId);
+
+/** ຍອດເບີກທີ່ຍັງຄ້າງ ຂອງຫຼາຍຄົນໃນ query ດຽວ — ຄືນຟັງຊັນ ພະນັກງານ → ຍອດ */
+export const advanceBalances = async (employeeIds: number[]) => {
+  const ids = [...new Set(employeeIds.map(Number).filter(Boolean))];
+  const rows = ids.length
+    ? await SalaryAdvance.findAll({ where: { employee_id: ids, status: ADVANCE_ACTIVE }, attributes: ["employee_id", "amount", "repaid"], raw: true })
+    : [];
+  const owed = new Map<number, number>();
+  for (const r of rows) owed.set(Number(r.employee_id), (owed.get(Number(r.employee_id)) ?? 0) + leftOf(r));
+  return (employeeId: number) => owed.get(Number(employeeId)) ?? 0;
 };
 
 /** ຄຳຂໍທີ່ລໍຖ້າ / ລາຍການທີ່ອະນຸມັດລໍຖ້າຈ່າຍ — ໜ້າ desktop ຂອງ HR */

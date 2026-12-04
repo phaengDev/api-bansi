@@ -85,9 +85,11 @@ export type ScheduleEmployee = EmploymentRef & { _uuid: number; branch_id?: numb
  * ໂຫຼດທຸກຢ່າງທີ່ຕ້ອງໃຊ້ຄິດເວລາເຮັດວຽກໃນຊ່ວງ start–end — employeeIds = ຕາຕະລາງກະສະເພາະຄົນເຫຼົ່ານີ້ (null = ທຸກຄົນ)
  */
 export const loadSchedule = async (start: string, end: string, employeeIds: number[] | null = null, t?: Transaction): Promise<Schedule> => {
-  const [company, features, holidays] = await Promise.all([findCompany(t), hrFeatures(t), holidaysBetween(start, end, t)]);
+  // ຕັ້ງຄ່າ (ຈຳໄວ້ ເມື່ອບໍ່ມີ transaction) ກ່ອນ — ແລ້ວວັນພັກ / ສາຂາ / ກະ / ຕາຕະລາງກະ ອ່ານພ້ອມກັນ
+  const [company, features] = await Promise.all([findCompany(t), hrFeatures(t)]);
   const base = workRulesOf(company);
-  const [branches, shifts, roster, branchMoves] = await Promise.all([
+  const [holidays, branches, shifts, roster, branchMoves] = await Promise.all([
+    holidaysBetween(start, end, t),
     features.useBranches
       ? Branch.findAll({ attributes: ["_uuid", "work_start", "work_end", "break_start", "break_end", "days_off"], transaction: t })
       : Promise.resolve([] as Branch[]),

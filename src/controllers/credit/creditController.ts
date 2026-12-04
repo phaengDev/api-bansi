@@ -400,16 +400,14 @@ const parseCollateral = (body: any, current?: LoanCollateral) => {
 
 /** ຫຼັກຊັບທີ່ຜູກກັບສັນຍາທີ່ຍັງບໍ່ປິດ ຫຼື ຄຳຮ້ອງທີ່ຍັງດຳເນີນ = ສົ່ງຄືນ / ລຶບ ບໍ່ໄດ້ */
 const collateralInUse = async (c: LoanCollateral) => {
-  if (c.loan_id) {
-    const loan = await Loan.findByPk(c.loan_id);
-    if (loan) {
-      const { summary } = summarize(loan, await installmentsOf(loan._uuid), paymentsOf(await LoanPayment.findAll({ where: { loan_id: loan._uuid, status: ACTIVE } })));
-      if (!summary.closed && !loan.closed_date) return `ສັນຍາ ${loan.loan_code} ຍັງຈ່າຍບໍ່ຄົບ`;
-    }
-  }
-  if (c.application_id && (await LoanApplication.count({ where: { _uuid: c.application_id, status: [APP.DRAFT, APP.PENDING, APP.APPROVED] } }))) {
-    return "ຜູກກັບຄຳຮ້ອງທີ່ຍັງດຳເນີນຢູ່";
-  }
+  const [loan, stored, payments, openApplication] = await Promise.all([
+    c.loan_id ? Loan.findByPk(c.loan_id) : null,
+    c.loan_id ? installmentsOf(c.loan_id) : [],
+    c.loan_id ? LoanPayment.findAll({ where: { loan_id: c.loan_id, status: ACTIVE }, attributes: ["pay_date", "principal", "interest", "fee"], raw: true }) : [],
+    c.application_id ? LoanApplication.count({ where: { _uuid: c.application_id, status: [APP.DRAFT, APP.PENDING, APP.APPROVED] } }) : 0,
+  ]);
+  if (loan && !loan.closed_date && !summarize(loan, stored, paymentsOf(payments)).summary.closed) return `ສັນຍາ ${loan.loan_code} ຍັງຈ່າຍບໍ່ຄົບ`;
+  if (openApplication) return "ຜູກກັບຄຳຮ້ອງທີ່ຍັງດຳເນີນຢູ່";
   return null;
 };
 
@@ -499,11 +497,19 @@ const scheduleOf = (amount: number, term: number, product: LoanProduct, rate: nu
  * ກວດຄຳຮ້ອງຕາມຜະລິດຕະພັນ ແລະ ລູກຄ້າ: ປະເພດຜູ້ກູ້, ວົງເງິນ / ງວດ, ບັນຊີດຳ, ວົງເງິນຂອງລູກຄ້າ, ຫຼັກຊັບ + LTV,
  * ຜູ້ຄ້ຳ, ອັດຕາສ່ວນໜີ້ຕໍ່ລາຍຮັບ. strict = ຕອນສົ່ງພິຈາລະນາ / ອະນຸມັດ (ຮ່າງເກັບໄດ້ເຖິງຍັງບໍ່ຄົບ)
  */
-const checkApplication = async (app: { customer_id: number; product_id: number; amount: number; term: number; rate: number; collateralIds: number[]; guarantors: number; applicationId?: number }, strict: boolean, t?: Transaction) => {
-  const customer = await LoanCustomer.findByPk(app.customer_id, { transaction: t });
+/** ແຖວທີ່ຜູ້ເອີ້ນອ່ານມາແລ້ວ (ໜ້າລາຍລະອຽດຄຳຮ້ອງ) — ບໍ່ຕ້ອງອ່ານຊ້ຳ; collaterals = ຫຼັກຊັບຂອງຄຳຮ້ອງ (ກັ່ນ id / ລູກຄ້າ / ສະຖານະ ຄືເກົ່າ) */
+type Known = { customer?: LoanCustomer | null; product?: LoanProduct | null; collaterals?: LoanCollateral[] };
+
+const checkApplication = async (
+  app: { customer_id: number; product_id: number; amount: number; term: number; rate: number; collateralIds: number[]; guarantors: number; applicationId?: number },
+  strict: boolean, t?: Transaction, known: Known = {},
+) => {
+  const [customer, product] = await Promise.all([
+    known.customer !== undefined ? known.customer : LoanCustomer.findByPk(app.customer_id, { transaction: t }),
+    known.product !== undefined ? known.product : LoanProduct.findByPk(app.product_id, { transaction: t }),
+  ]);
   if (!customer || Number(customer.status) !== 1) throw new GlError("ກະລຸນາເລືອກລູກຄ້າ (ໃຊ້ງານຢູ່)");
   if (Number(customer.blacklisted) === 1) throw new GlError(`${customer.full_name} ຢູ່ໃນບັນຊີດຳ — ${customer.blacklist_reason ?? ""}`.trim());
-  const product = await LoanProduct.findByPk(app.product_id, { transaction: t });
   if (!product) throw new GlError("ກະລຸນາເລືອກຜະລິດຕະພັນ");
   if (Number(product.borrower_type) !== 3 && Number(product.borrower_type) !== Number(customer.customer_type)) {
     throw new GlError(`${product.name_la} ສຳລັບ${Number(product.borrower_type) === 1 ? "ບຸກຄົນ" : "ນິຕິບຸກຄົນ"}ເທົ່ານັ້ນ`);
@@ -514,25 +520,30 @@ const checkApplication = async (app: { customer_id: number; product_id: number; 
     issues.push(`ວົງເງິນຂອງ ${product.name_la}: ${num(product.min_amount).toLocaleString("en-US")} – ${num(product.max_amount).toLocaleString("en-US")}`);
   }
   if (!(app.term >= product.min_term && app.term <= product.max_term)) issues.push(`ຈຳນວນງວດຂອງ ${product.name_la}: ${product.min_term} – ${product.max_term}`);
+  const [contracts, collaterals] = await Promise.all([
+    num(customer.credit_limit) > 0 ? contractsWithSummary({ customer_id: customer._uuid }) : [],
+    !app.collateralIds.length ? []
+      : known.collaterals ? known.collaterals.filter((c) => app.collateralIds.includes(c._uuid) && c.customer_id === customer._uuid && Number(c.status) === HELD)
+        : LoanCollateral.findAll({ where: { _uuid: app.collateralIds, customer_id: customer._uuid, status: HELD }, transaction: t }),
+  ]);
   // ວົງເງິນຂອງລູກຄ້າ = ຍອດຄ້າງຂອງສັນຍາທີ່ຍັງເປີດ + ຍອດນີ້
   if (num(customer.credit_limit) > 0) {
-    const open = (await contractsWithSummary({ customer_id: customer._uuid })).filter((l: any) => !l.closed);
+    const open = contracts.filter((l: any) => !l.closed);
     const exposure = round2(open.reduce((n: number, l: any) => n + l.outstanding, 0) + app.amount);
     if (exposure > num(customer.credit_limit) + 0.004) {
       issues.push(`ເກີນວົງເງິນຂອງລູກຄ້າ (${num(customer.credit_limit).toLocaleString("en-US")}) — ລວມຍອດຄ້າງ ${exposure.toLocaleString("en-US")}`);
     }
   }
-  const collaterals = app.collateralIds.length
-    ? await LoanCollateral.findAll({ where: { _uuid: app.collateralIds, customer_id: customer._uuid, status: HELD }, transaction: t })
-    : [];
   if (collaterals.length !== app.collateralIds.length) throw new GlError("ຫຼັກຊັບທີ່ເລືອກບໍ່ແມ່ນຂອງລູກຄ້າຄົນນີ້ ຫຼື ສົ່ງຄືນແລ້ວ");
-  for (const c of collaterals) {
+  const busy = await Promise.all(collaterals.map(async (c) => {
     if (c.application_id && c.application_id !== app.applicationId
       && (await LoanApplication.count({ where: { _uuid: c.application_id, status: [APP.DRAFT, APP.PENDING, APP.APPROVED] }, transaction: t }))) {
-      throw new GlError(`ຫຼັກຊັບ "${c.description}" ໃຊ້ຄ້ຳຄຳຮ້ອງອື່ນຢູ່`);
+      return `ຫຼັກຊັບ "${c.description}" ໃຊ້ຄ້ຳຄຳຮ້ອງອື່ນຢູ່`;
     }
-    if (c.loan_id && (await collateralInUse(c))) throw new GlError(`ຫຼັກຊັບ "${c.description}" ຍັງຄ້ຳສັນຍາອື່ນຢູ່`);
-  }
+    return c.loan_id && (await collateralInUse(c)) ? `ຫຼັກຊັບ "${c.description}" ຍັງຄ້ຳສັນຍາອື່ນຢູ່` : null;
+  }));
+  const taken = busy.find(Boolean);
+  if (taken) throw new GlError(taken);
   const collateralValue = round2(collaterals.reduce((n, c) => n + num(c.appraised_value), 0));
   if (Number(product.require_collateral) === 1 && !collaterals.length) issues.push(`${product.name_la} ຕ້ອງມີຫຼັກຊັບຄ້ຳປະກັນ`);
   const ltv = collateralValue > 0 ? round2((app.amount / collateralValue) * 100) : null;
@@ -627,26 +638,22 @@ export const getApplication = async (req: Request<{ id: string }>, res: Response
       LoanApproval.findAll({ where: { application_id: a._uuid }, order: [["_uuid", "ASC"]] }),
       currencyMap(),
     ]);
-    const users = await userNames([
-      ...approvals.map((x) => x.approver_id), ...approvals.map((x) => x.forward_to), a.created_by, a.assigned_to, a.assigned_by,
-    ]);
     const pending = Number(a.status) === APP.PENDING;
     const lastForward = [...approvals].reverse().find((x) => Number(x.decision) === FORWARD);
     const amount = a.approved_amount !== null ? num(a.approved_amount) : num(a.requested_amount);
     const term = a.approved_term ?? a.requested_term;
     const rate = a.approved_rate !== null ? Number(a.approved_rate) : Number(a.annual_rate);
-    let check: any = null;
-    try {
-      check = await checkApplication({
+    const [users, check, loan, approvers]: [Awaited<ReturnType<typeof userNames>>, any, Loan | null, Awaited<ReturnType<typeof nextApprovers>> | null] = await Promise.all([
+      userNames([...approvals.map((x) => x.approver_id), ...approvals.map((x) => x.forward_to), a.created_by, a.assigned_to, a.assigned_by]),
+      checkApplication({
         customer_id: a.customer_id, product_id: a.product_id, amount, term, rate,
         collateralIds: collaterals.filter((c) => Number(c.status) === HELD).map((c) => c._uuid), guarantors: guarantors.length, applicationId: a._uuid,
-      }, false);
-    } catch (e) {
-      check = { issues: [(e as Error).message] };
-    }
+      }, false, undefined, { customer, product, collaterals }).catch((e) => ({ issues: [(e as Error).message] })),
+      a.loan_id ? Loan.findByPk(a.loan_id, { attributes: ["_uuid", "loan_code"] }) : null,
+      pending && !a.assigned_to ? nextApprovers(a, approvals) : null,
+    ]);
     const schedule = product ? scheduleOf(amount, term, product, rate, await currencyDecimals(product.currency_id), todayLao()) : null;
     const currency = product?.currency_id ? currencies.get(Number(product.currency_id)) : null;
-    const loan = a.loan_id ? await Loan.findByPk(a.loan_id, { attributes: ["_uuid", "loan_code"] }) : null;
     res.status(200).json({
       data: presentApplication(a, {
         customer: customer && { ...customer.get({ plain: true }), monthly_income: num(customer.monthly_income), monthly_expense: num(customer.monthly_expense), credit_limit: num(customer.credit_limit) },
@@ -665,7 +672,7 @@ export const getApplication = async (req: Request<{ id: string }>, res: Response
           to: Number(a.assigned_to), to_name: users(a.assigned_to), by: Number(a.assigned_by) || null,
           by_name: users(a.assigned_by), at: a.assigned_at, mode: lastForward ? Number(lastForward.forward_mode) || null : null,
         } : null,
-        approvers: pending && !a.assigned_to ? await nextApprovers(a, approvals) : null,
+        approvers,
         check: { issues: check?.issues ?? [], ltv: check?.ltv ?? null, debt_ratio: check?.debtRatio ?? null, monthly: check?.monthly ?? null, collateral_value: check?.collateralValue ?? 0 },
         schedule: schedule?.rows ?? [],
         fee: product ? feeOf(product, amount, await currencyDecimals(product.currency_id)) : 0,
@@ -1066,38 +1073,40 @@ export const getContract = async (req: Request<{ id: string }>, res: Response) =
   try {
     const loan = await Loan.findByPk(Number(req.params.id));
     if (!loan || !loan.customer_id) throw new GlError("ບໍ່ພົບສັນຍາສິນເຊື່ອ");
-    const [currencies, customer, product, collaterals, guarantors, payments, officer] = await Promise.all([
+    const id = loan._uuid;
+    const [currencies, customer, product, collaterals, guarantors, payments, officer, stored, app, ledger, logs, notices, reschedules, bank, accruals, closure] = await Promise.all([
       currencyMap(),
       LoanCustomer.findByPk(loan.customer_id, { include: [districtInclude] }),
       loan.product_id ? LoanProduct.findByPk(loan.product_id) : null,
-      LoanCollateral.findAll({ where: { loan_id: loan._uuid } }),
-      LoanGuarantor.findAll({ where: { loan_id: loan._uuid } }),
-      LoanPayment.findAll({ where: { loan_id: loan._uuid }, order: [["pay_date", "DESC"], ["_uuid", "DESC"]] }),
+      LoanCollateral.findAll({ where: { loan_id: id } }),
+      LoanGuarantor.findAll({ where: { loan_id: id } }),
+      LoanPayment.findAll({ where: { loan_id: id }, order: [["pay_date", "DESC"], ["_uuid", "DESC"]] }),
       loan.officer_id ? Employee.findByPk(loan.officer_id, { attributes: ["_uuid", "first_name", "last_name"] }) : null,
+      installmentsOf(id),
+      loan.application_id ? LoanApplication.findByPk(loan.application_id, { attributes: ["_uuid", "application_no"] }) : null,
+      LoanPenalty.findAll({ where: { loan_id: id }, order: [["_uuid", "DESC"]] }),
+      LoanCollection.findAll({ where: { loan_id: id }, order: [["contact_date", "DESC"], ["_uuid", "DESC"]] }),
+      LoanNotice.findAll({ where: { loan_id: id }, order: [["sent_at", "DESC"], ["_uuid", "DESC"]] }),
+      LoanReschedule.findAll({ where: { loan_id: id, status: ACTIVE }, order: [["_uuid", "ASC"]] }),
+      loan.repay_bank_id ? Banks.findByPk(loan.repay_bank_id, { attributes: ["_uuid", "abbr", "name_la", "name_en"] }) : null,
+      LoanAccrual.count({ where: { loan_id: id } }),
+      closureOf(loan),
     ]);
-    const stored = await installmentsOf(loan._uuid);
     const active = payments.filter((p) => Number(p.status) === ACTIVE);
     const special = closedSpecially(loan);
     const base = summarize(loan, stored, paymentsOf(active));
     const summary = special ? specialSummary(base.summary) : base.summary;
     // ປິດແບບພິເສດ: ງວດທີ່ຍັງຄ້າງ = ປິດ (ບໍ່ສະແດງເປັນກາຍກຳນົດ)
     const rows = special ? base.rows.map((r) => (["overdue", "partial", "upcoming"].includes(r.state) ? { ...r, state: "closed" } : r)) : base.rows;
-    const app = loan.application_id ? await LoanApplication.findByPk(loan.application_id, { attributes: ["_uuid", "application_no"] }) : null;
-    const { treasury, payments: paymentRows } = await presentPayments(loan, payments);
-    const [ledger, logs, notices] = await Promise.all([
-      LoanPenalty.findAll({ where: { loan_id: loan._uuid }, order: [["_uuid", "DESC"]] }),
-      LoanCollection.findAll({ where: { loan_id: loan._uuid }, order: [["contact_date", "DESC"], ["_uuid", "DESC"]] }),
-      LoanNotice.findAll({ where: { loan_id: loan._uuid }, order: [["sent_at", "DESC"], ["_uuid", "DESC"]] }),
+    const [{ treasury, payments: paymentRows }, names, nextContract] = await Promise.all([
+      presentPayments(loan, payments),
+      userNames([...ledger.map((x) => x.waived_by), ...ledger.map((x) => x.requested_by), ...logs.map((x) => x.created_by)]),
+      // ສັນຍາໃໝ່ທີ່ຍົກຍອດໄປ (ປັບໂຄງສ້າງ)
+      closure.restructured_into?.other_id ? progressOf(Number(closure.restructured_into.other_id)) : null,
     ]);
     const decimals = decimalsOf(currencies.get(Number(loan.currency_id))?.name);
     const penalty = penaltyState(loan, stored, active, ledger, todayLao(), decimals);
-    // ປະຫວັດການຈ່າຍແຕ່ລະງວດ + ການຄິດຕາຕະລາງໃໝ່ (ຈ່າຍຕົ້ນທຶນລ່ວງໜ້າ) + ສັນຍາໃໝ່ທີ່ຍົກຍອດໄປ
-    const closure = await closureOf(loan);
-    const [reschedules, bank, nextContract] = await Promise.all([
-      LoanReschedule.findAll({ where: { loan_id: loan._uuid, status: ACTIVE }, order: [["_uuid", "ASC"]] }),
-      loan.repay_bank_id ? Banks.findByPk(loan.repay_bank_id, { attributes: ["_uuid", "abbr", "name_la", "name_en"] }) : null,
-      closure.restructured_into?.other_id ? progressOf(Number(closure.restructured_into.other_id)) : null,
-    ]);
+    // ປະຫວັດການຈ່າຍແຕ່ລະງວດ + ການຄິດຕາຕະລາງໃໝ່ (ຈ່າຍຕົ້ນທຶນລ່ວງໜ້າ)
     const payDate = new Map(active.map((p) => [p._uuid, String(p.pay_date)]));
     const interestOf = (json: string) => round2((JSON.parse(json) as { interest: unknown }[]).reduce((n, r) => n + num(r.interest), 0));
     const lastDueOf = (json: string) => (JSON.parse(json) as { due_date: unknown }[]).map((r) => String(r.due_date)).sort().pop() ?? null;
@@ -1107,7 +1116,6 @@ export const getContract = async (req: Request<{ id: string }>, res: Response) =
       term_before: r.term_before, term_after: r.term_after,
       interest_before: interestOf(r.before_json), interest_after: i + 1 < reschedules.length ? interestOf(reschedules[i + 1].before_json) : currentInterest,
     }));
-    const names = await userNames([...ledger.map((x) => x.waived_by), ...ledger.map((x) => x.requested_by), ...logs.map((x) => x.created_by)]);
     // ຍອດຄົງເຫຼືອຫຼັງແຕ່ລະການຊຳລະ (ໃບຮັບເງິນ) — ຕາມລຳດັບວັນທີ
     let balance = num(loan.principal) - stored.filter((r) => r.settled).reduce((n, r) => n + r.principal, 0);
     const after = new Map<number, number>();
@@ -1154,7 +1162,7 @@ export const getContract = async (req: Request<{ id: string }>, res: Response) =
         guarantors: guarantors.map((g) => ({ ...g.get({ plain: true }), monthly_income: num(g.monthly_income) })),
         schedule: rows,
         payments: paymentRows.map((p) => ({ ...p, balance_after: after.get(p._uuid) ?? null })),
-        locked: active.length > 0 || (await LoanAccrual.count({ where: { loan_id: loan._uuid } })) > 0,
+        locked: active.length > 0 || accruals > 0,
       },
     });
   } catch (error) {

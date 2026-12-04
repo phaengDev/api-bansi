@@ -34,7 +34,7 @@ import {
   APP_PHONE, DEFAULT_APP_PASSWORD, DOCUMENT_DIR, PROFILE_FOLDER, districtInclude, originalNameOf, phoneDigits, profileUrl,
   removeQuietly,
 } from "./hrHelpers";
-import { selfEmployee } from "./attendanceController";
+import { selfEmployee, selfEmployeeId } from "./attendanceController";
 import { advanceBalanceOf, closeAdvancesOfResigned } from "./advanceController";
 import { syncDraftPayrolls } from "./payrollController";
 import { runAsSystem } from "../../utils/tenant";
@@ -122,11 +122,14 @@ const linkedUsers = async (employeeIds?: number[]) => {
 };
 
 export const findFull = async (id: number) => {
-  const row = await Employee.findByPk(id, {
-    include: includeAll,
-    order: [[{ model: EmployeeDocument, as: "documents" }, "_uuid", "ASC"]],
-  });
-  return row && present(row, await linkedUsers([id]));
+  const [row, users] = await Promise.all([
+    Employee.findByPk(id, {
+      include: includeAll,
+      order: [[{ model: EmployeeDocument, as: "documents" }, "_uuid", "ASC"]],
+    }),
+    linkedUsers([id]),
+  ]);
+  return row && present(row, users);
 };
 
 /** ລະຫັດຕໍ່ໄປ EMP-0001, EMP-0002… (ເລກທ້າຍທີ່ໃຫຍ່ສຸດ + 1) */
@@ -152,12 +155,16 @@ export const getEmployees = async (_req: Request, res: Response) => {
 /** GET /employee/me — ຂໍ້ມູນຂອງຕົນເອງ (app ມືຖື, ບັນຊີຕ້ອງຜູກກັບພະນັກງານ) */
 export const getMyEmployee = async (req: Request, res: Response) => {
   try {
-    const self = await selfEmployee(req);
+    // ໂປຣໄຟລ໌ເຕັມອ່ານພ້ອມກັບການກວດ (ສົ່ງອອກສະເພາະເມື່ອກວດຜ່ານ)
+    const [self, data] = await Promise.all([
+      selfEmployee(req),
+      selfEmployeeId(req).then((id) => (id ? findFull(id) : null)),
+    ]);
     if ("code" in self) {
       res.status(self.code).json({ message: self.message });
       return;
     }
-    res.status(200).json({ data: await findFull(self.employee._uuid) });
+    res.status(200).json({ data: Number(data?._uuid) === self.employee._uuid ? data : await findFull(self.employee._uuid) });
   } catch (error) {
     sendError(res, error, "Error getting my employee profile");
   }

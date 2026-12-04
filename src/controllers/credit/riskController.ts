@@ -481,12 +481,12 @@ export const closureOf = async (loan: Loan) => {
     LoanRestructure.findOne({ where: { new_loan_id: loan._uuid, status: ACTIVE } }),
     LoanRestructure.findOne({ where: { loan_id: loan._uuid, status: ACTIVE } }),
   ]);
-  const codes = new Map((await Loan.findAll({
-    where: { _uuid: [from?.loan_id, into?.new_loan_id].filter(Boolean) as number[] }, attributes: ["_uuid", "loan_code"],
-  })).map((l) => [l._uuid, l.loan_code]));
-  const names = await userNames([writeoff?.approved_by, from?.approved_by, into?.approved_by]);
+  const [loanOf, names] = await Promise.all([
+    rowsById<{ loan_code: string }>(Loan, [from?.loan_id, into?.new_loan_id], ["loan_code"]),
+    userNames([writeoff?.approved_by, from?.approved_by, into?.approved_by]),
+  ]);
   const present = (r: LoanRestructure | null, otherId: number | null | undefined) => r && {
-    _uuid: r._uuid, date: r.restructure_date, reason: r.reason, other_id: otherId, other_code: codes.get(Number(otherId)) ?? null,
+    _uuid: r._uuid, date: r.restructure_date, reason: r.reason, other_id: otherId, other_code: loanOf(otherId)?.loan_code ?? null,
     old_outstanding: num(r.old_outstanding), capitalized_interest: num(r.capitalized_interest), old_rate: Number(r.old_rate), new_rate: Number(r.new_rate),
     old_term: r.old_term, new_term: r.new_term, by: names(r.approved_by),
   };
