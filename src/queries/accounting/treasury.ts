@@ -1,7 +1,7 @@
 import { QueryTypes, type Transaction } from "sequelize";
 import sequelize from "../../config/database";
 import { CASH_CLASS_CODE } from "../../controllers/bansi/journalHelpers";
-import { round2 } from "../../controllers/bansi/glCore";
+import { round2 } from "../../utils/money";
 import { companySql } from "../../utils/tenant";
 
 export type Treasury = {

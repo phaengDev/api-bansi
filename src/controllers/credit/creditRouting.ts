@@ -3,7 +3,7 @@ import { Op, Transaction } from "sequelize";
 import Users from "../../models/userModel";
 import Employee from "../../models/employee";
 import Position from "../../models/position";
-import MainMenu from "../../models/mainMenuModel";
+import { menuIdOf } from "../../queries/menus";
 import { LoanApplication, LoanApproval, LoanProduct } from "../../models/loanCredit";
 import { readMenuAccess } from "../menuController";
 import { notify } from "../hr/notificationController";
@@ -33,15 +33,15 @@ const fullName = (e: { first_name?: string | null; last_name?: string | null } |
 
 /** ຜູ້ໃຊ້ທີ່ພິຈາລະນາຄຳຮ້ອງໄດ້: ເປີດໃຊ້, ມີສິດແກ້ໄຂ, ເຂົ້າເມນູ ຄຳຮ້ອງຂໍກູ້ ໄດ້ (menu_access) — ພ້ອມພະນັກງານ / ຕຳແໜ່ງ */
 const loadPeople = async (t?: Transaction) => {
-  const [menu, users] = await Promise.all([
-    MainMenu.findOne({ where: { types: 2, path: "/credit/applications" }, attributes: ["_uuid"], transaction: t }),
+  const [menuId, users, employees] = await Promise.all([
+    menuIdOf("/credit/applications"),
     Users.findAll({ where: { status: 1 }, attributes: ["user_uuid", "user_name", "menu_access", "employee_id", "updates", "credit_approve_limit"], order: [["user_name", "ASC"]], transaction: t }),
+    Employee.findAll({
+      attributes: ["_uuid", "first_name", "last_name", "reports_to_id", "position_id", "status"],
+      include: [{ model: Position, as: "position", attributes: ["position_name", "level"] }],
+      transaction: t,
+    }),
   ]);
-  const employees = await Employee.findAll({
-    attributes: ["_uuid", "first_name", "last_name", "reports_to_id", "position_id", "status"],
-    include: [{ model: Position, as: "position", attributes: ["position_name", "level"] }],
-    transaction: t,
-  });
   const byId = new Map(employees.map((e) => [Number(e._uuid), e]));
   const people: (Person & { canDecide: boolean })[] = users.map((u) => {
     const e = u.employee_id ? byId.get(Number(u.employee_id)) : undefined;
@@ -51,7 +51,7 @@ const loadPeople = async (t?: Transaction) => {
       _uuid: Number(u.user_uuid), name: u.user_name, employee_id: e ? Number(e._uuid) : null, employee: fullName(e),
       position: pos?.position_name ?? null, level: pos?.level === null || pos?.level === undefined ? null : Number(pos.level),
       limit: u.credit_approve_limit === null || u.credit_approve_limit === undefined ? null : Number(u.credit_approve_limit),
-      canDecide: Number(u.updates) === 1 && (!allowed || !menu || allowed.includes(Number(menu._uuid))),
+      canDecide: Number(u.updates) === 1 && (!allowed || !menuId || allowed.includes(menuId)),
     };
   });
   /** ສາຍງານຂຶ້ນໄປຈາກພະນັກງານຄົນໜຶ່ງ (ບໍ່ລວມຕົນເອງ) — ກັນວົງວຽນ */

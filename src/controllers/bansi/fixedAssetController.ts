@@ -10,6 +10,7 @@ import {
 } from "./glCore";
 import { actorOf, sendError, toDateOnly } from "./bansiHelpers";
 import { companySql } from "../../utils/tenant";
+import { nextNumber } from "../../queries/numbers";
 
 /**
  * ຊັບສົມບັດຄົງທີ່ (IFRS for SMEs ພາກ 17, ກົດໝາຍບັນຊີ ມາດຕາ 23 ຂໍ້ 3): ທະບຽນ, ຄ່າຫຼຸ້ຍຫ້ຽນແບບເສັ້ນຊື່ລາຍເດືອນ,
@@ -87,11 +88,7 @@ const assertAccount = async (id: number | null, groups: number[], label: string)
   }
 };
 
-const nextCode = async () => {
-  const rows: any[] = await FixedAsset.findAll({ attributes: ["asset_code"], where: { asset_code: { [Op.like]: "FA-%" } }, raw: true });
-  const max = rows.reduce((n, r) => Math.max(n, Number(String(r.asset_code).replace(/^FA-/, "")) || 0), 0);
-  return `FA-${String(max + 1).padStart(4, "0")}`;
-};
+const nextCode = () => nextNumber(FixedAsset, "asset_code", "FA-", 4);
 
 /** ກວດ ແລະ ແປງຂໍ້ມູນຈາກຟອມ */
 const parseInput = async (body: any, current?: FixedAsset) => {

@@ -38,6 +38,7 @@ import { selfEmployee } from "./attendanceController";
 import { advanceBalanceOf, closeAdvancesOfResigned } from "./advanceController";
 import { syncDraftPayrolls } from "./payrollController";
 import { runAsSystem } from "../../utils/tenant";
+import { nextNumber } from "../../queries/numbers";
 
 /**
  * ພະນັກງານ — ຂໍ້ມູນສ່ວນຕົວ, ວຽກ (ພະແນກ / ຕຳແໜ່ງ / ວັນເຂົ້າວຽກ / ເງິນເດືອນ), ທີ່ຢູ່, ຮູບ ແລະ ເອກະສານຄັດຕິດ.
@@ -129,15 +130,7 @@ export const findFull = async (id: number) => {
 };
 
 /** ລະຫັດຕໍ່ໄປ EMP-0001, EMP-0002… (ເລກທ້າຍທີ່ໃຫຍ່ສຸດ + 1) */
-const nextCode = async () => {
-  const rows: any[] = await Employee.findAll({
-    where: { emp_code: { [Op.like]: `${CODE_PREFIX}%` } },
-    attributes: ["emp_code"],
-    raw: true,
-  });
-  const max = rows.reduce((m, r) => Math.max(m, Number(String(r.emp_code).slice(CODE_PREFIX.length)) || 0), 0);
-  return `${CODE_PREFIX}${String(max + 1).padStart(4, "0")}`;
-};
+const nextCode = () => nextNumber(Employee, "emp_code", CODE_PREFIX, 4);
 
 /** GET /employee/fetch — ທຸກຄົນ (ລະຫັດນ້ອຍກ່ອນ) + ພະແນກ, ຕຳແໜ່ງ, ທີ່ຢູ່, ລາຍການເອກະສານ, ບັນຊີຜູ້ໃຊ້ */
 export const getEmployees = async (_req: Request, res: Response) => {

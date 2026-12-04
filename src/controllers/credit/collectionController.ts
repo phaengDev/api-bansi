@@ -3,7 +3,7 @@ import { Op, Transaction } from "sequelize";
 import moment from "moment";
 import sequelize from "../../config/database";
 import Loan, { LoanInstallment, LoanPayment } from "../../models/loan";
-import { LoanCollection, LoanCustomer, LoanNotice, LoanPenalty, LoanProduct, LoanRestructure } from "../../models/loanCredit";
+import { LoanCollection, LoanNotice, LoanPenalty, LoanProduct, LoanRestructure } from "../../models/loanCredit";
 import { GlError, glReady, round2 } from "../bansi/glCore";
 import { actorOf, toDateOnly } from "../bansi/bansiHelpers";
 import { todayLao } from "../bansi/journalHelpers";
@@ -14,7 +14,11 @@ import { roundTo } from "../../utils/loanSchedule";
 import { spreadOldestFirst, splitAmount } from "../../utils/loanPenalty";
 import { AGING, closedSpecially, PENALTY_PAID, PENALTY_WAIVED, PENALTY_WAIVE_PENDING, PENALTY_WAIVE_REJECTED, penaltyState } from "./creditPenalty";
 import AccountSetting from "../../models/accountSetting";
-import { contractsWithSummary, userNames } from "./creditController";
+import { contractsWithSummary } from "./creditController";
+import { firstBy, groupBy, rowsBy } from "../../queries/group";
+import { installmentsByLoan, paymentsByLoan } from "../../queries/credit/loans";
+import { creditNames } from "../../queries/credit/names";
+import { userNames } from "../../queries/users";
 import { applyPrepay, planPrepay, regularPart, type PrepayMode } from "./creditPrepay";
 
 /**
@@ -286,17 +290,22 @@ export const getCollections = async (_req: Request, res: Response) => {
     if (!(await glReady())) throw new GlError("ຍັງບໍ່ໄດ້ເປີດໃຊ້ລະບົບບັນຊີຄູ່");
     const contracts = (await contractsWithSummary({})).filter((c: any) => !c.closed || c.penalty_due > 0);
     const ids = contracts.map((c: any) => c._uuid);
-    const logs = ids.length ? await LoanCollection.findAll({ where: { loan_id: ids }, order: [["contact_date", "DESC"], ["_uuid", "DESC"]] }) : [];
-    const notices = ids.length ? await LoanNotice.findAll({ where: { loan_id: ids }, order: [["sent_at", "DESC"], ["_uuid", "DESC"]], attributes: ["loan_id", "sent_at", "channel", "notice_type"] }) : [];
-    const names = await userNames(logs.map((l) => l.created_by));
+    const [logs, notices] = ids.length ? await Promise.all([
+      LoanCollection.findAll({ where: { loan_id: ids }, order: [["contact_date", "DESC"], ["_uuid", "DESC"]], raw: true }),
+      LoanNotice.findAll({ where: { loan_id: ids }, order: [["sent_at", "DESC"], ["_uuid", "DESC"]], attributes: ["loan_id", "sent_at"], raw: true }),
+    ]) : [[], []];
+    const logsOf = rowsBy(logs, (l) => l.loan_id);
+    const noticeOf = firstBy(notices, (n) => n.loan_id);
+    const names = await userNames([...groupBy(logs, (l) => l.loan_id).values()].map(([last]) => last.created_by));
     res.status(200).json({
       data: contracts.map((c: any) => {
-        const last = logs.find((l) => l.loan_id === c._uuid);
+        const mine = logsOf(c._uuid);
+        const [last] = mine;
         return {
           ...c,
-          last_contact: last ? { ...last.get({ plain: true }), promise_amount: num(last.promise_amount), by: names.get(Number(last.created_by)) ?? null } : null,
-          contacts: logs.filter((l) => l.loan_id === c._uuid).length,
-          last_notice: notices.find((n) => n.loan_id === c._uuid)?.sent_at ?? null,
+          last_contact: last ? { ...last, promise_amount: num(last.promise_amount), by: names(last.created_by) } : null,
+          contacts: mine.length,
+          last_notice: noticeOf(c._uuid)?.sent_at ?? null,
         };
       }),
       today: todayLao(),
@@ -318,28 +327,22 @@ export const getDueCalendar = async (req: Request, res: Response) => {
     const month = /^\d{4}-(0[1-9]|1[0-2])$/.test(String(req.query.month ?? "")) ? String(req.query.month) : today.slice(0, 7);
     const from = `${month}-01`;
     const to = moment(from).endOf("month").format("YYYY-MM-DD");
-    const due = await LoanInstallment.findAll({ where: { due_date: { [Op.between]: [from, to] } }, attributes: ["loan_id"], raw: true });
-    const ids = [...new Set(due.map((d: any) => Number(d.loan_id)))];
+    const due = await LoanInstallment.findAll({ where: { due_date: { [Op.between]: [from, to] } }, attributes: ["loan_id"], group: ["loan_id"], raw: true });
+    const ids = due.map((d) => Number(d.loan_id));
     const loans = ids.length ? await Loan.findAll({ where: { _uuid: ids, direction: LENT, customer_id: { [Op.ne]: null } } }) : [];
     if (!loans.length) {
       res.status(200).json({ data: [], month, today });
       return;
     }
     const loanIds = loans.map((l) => l._uuid);
-    const [installments, payments, customers, currencies] = await Promise.all([
-      LoanInstallment.findAll({ where: { loan_id: loanIds }, order: [["loan_id", "ASC"], ["no", "ASC"]] }),
-      LoanPayment.findAll({ where: { loan_id: loanIds, status: ACTIVE } }),
-      LoanCustomer.findAll({ where: { _uuid: [...new Set(loans.map((l) => Number(l.customer_id)))] }, attributes: ["_uuid", "full_name", "phone"], raw: true }),
-      currencyMap(),
+    const [installments, payments, look, currencies] = await Promise.all([
+      installmentsByLoan(loanIds), paymentsByLoan(loanIds), creditNames({ customers: loans.map((l) => l.customer_id) }), currencyMap(),
     ]);
     const data = loans.flatMap((loan) => {
-      const stored = installments.filter((x) => x.loan_id === loan._uuid).map((x) => ({
-        no: x.no, due_date: String(x.due_date), principal: num(x.principal), interest: num(x.interest), settled: Number(x.settled) === 1,
-      }));
       const special = closedSpecially(loan);
-      const customer: any = customers.find((c: any) => Number(c._uuid) === Number(loan.customer_id));
+      const customer = look.customer(loan.customer_id);
       const currency = currencies.get(Number(loan.currency_id));
-      return summarize(loan, stored, paymentsOf(payments.filter((p) => p.loan_id === loan._uuid))).rows
+      return summarize(loan, installments(loan._uuid), payments(loan._uuid)).rows
         .filter((row) => row.due_date >= from && row.due_date <= to)
         .filter((row) => (special ? row.state === "paid" : ["paid", "partial", "overdue", "upcoming"].includes(row.state)))
         .map((row) => ({

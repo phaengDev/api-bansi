@@ -11,6 +11,7 @@ import ExchangeRate from "../../models/exchangeRate";
 import Currency from "../../models/currencyModel";
 import { issueDocNumber } from "./docNumberingController";
 import { companySql } from "../../utils/tenant";
+import { round2 } from "../../utils/money";
 import { isBaseCurrencyId } from "../../queries/currencies";
 
 /**
@@ -92,7 +93,7 @@ export const replyGlError = (res: { status: (code: number) => { json: (body: unk
   return true;
 };
 
-export const round2 = (n: number) => Math.round((Number(n) || 0) * 100) / 100;
+export { round2 };
 const fmtDate = (date: string) => moment(date).format("DD/MM/YYYY");
 
 // ---- ຕາຕະລາງພ້ອມບໍ່ (ກວດເທື່ອດຽວ; ຍັງບໍ່ພ້ອມກໍ່ກວດຄືນທຸກ 60 ວິນາທີ) ----

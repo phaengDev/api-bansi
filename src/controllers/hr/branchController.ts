@@ -10,6 +10,7 @@ import { newToken, qrPayload } from "./companyController";
 import { syncDraftPayrolls } from "./payrollController";
 import { WORKING } from "./workCalendar";
 import { failed, parseBreak, parseDaysOff, parseHours, parseLocation, parseRadius } from "./workInput";
+import { nextNumber } from "../../queries/numbers";
 
 /**
  * ສາຂາ (tbl_branch) — HR ເພີ່ມ / ແກ້ / ປິດ ເອງ: ລະຫັດ, ຊື່, ເບີໂທ, ທີ່ຢູ່, ຈຸດສະແກນ (ພິກັດ + ໄລຍະ + QR ຂອງສາຂາ)
@@ -72,11 +73,7 @@ export const getBranchOptions = async (_req: Request, res: Response) => {
 };
 
 /** ລະຫັດສາຂາຖັດໄປ BR-01, BR-02 … */
-const nextCode = async () => {
-  const rows = await Branch.findAll({ attributes: ["branch_code"], raw: true });
-  const top = rows.reduce((n, r: any) => Math.max(n, Number(String(r.branch_code).match(/^BR-(\d+)$/)?.[1]) || 0), 0);
-  return `BR-${String(top + 1).padStart(2, "0")}`;
-};
+const nextCode = () => nextNumber(Branch, "branch_code", "BR-", 2);
 
 const parseInput = async (body: any, existing: Branch | null): Promise<Record<string, unknown> | { error: string }> => {
   const name = text(body.name, 150);

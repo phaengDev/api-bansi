@@ -7,7 +7,7 @@ import { GlError } from "../bansi/glCore";
 import { actorOf, toDateOnly } from "../bansi/bansiHelpers";
 import { fail } from "../bansi/loanController";
 import { CREDIT_DOC_DIR, originalNameOf, removeQuietly } from "../hr/hrHelpers";
-import { userNames } from "./creditPenalty";
+import { userNames } from "../../queries/users";
 
 /**
  * ເອກະສານແນບ (tbl_loan_document) ຂອງ ລູກຄ້າ / ຄຳຮ້ອງ / ສັນຍາ / ຫຼັກຊັບ ແລະ ປະຫວັດການແຈ້ງເຕືອນ (tbl_loan_notice).
@@ -26,9 +26,9 @@ const ownerOf = async (type: unknown, id: unknown) => {
   return { type: String(type), id: Number(row._uuid) };
 };
 
-const present = (rows: LoanDocument[], names: Map<number, string>) => rows.map((d) => ({
+const present = (rows: LoanDocument[], names: Awaited<ReturnType<typeof userNames>>) => rows.map((d) => ({
   _uuid: d._uuid, owner_type: d.owner_type, owner_id: d.owner_id, doc_type: d.doc_type, title: d.title, file_name: d.file_name,
-  mime: d.mime, size: d.size, expiry_date: d.expiry_date, createdAt: d.createdAt, by: names.get(Number(d.uploaded_by)) ?? null,
+  mime: d.mime, size: d.size, expiry_date: d.expiry_date, createdAt: d.createdAt, by: names(d.uploaded_by),
 }));
 
 /** GET /credit/document?owner_type&owner_id — ລາຍການເອກະສານ (ໃໝ່ສຸດກ່ອນ) */

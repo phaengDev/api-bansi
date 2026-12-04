@@ -9,7 +9,7 @@ import {
 import Banks from "../../models/bankModel";
 import { timelineOf } from "../../utils/loanTimeline";
 import Users from "../../models/userModel";
-import MainMenu from "../../models/mainMenuModel";
+import { menuIdOf } from "../../queries/menus";
 import { readMenuAccess } from "../menuController";
 import { FORWARD, assignRoute, lakOf, notifyAssignee, resolveRoute } from "./creditRouting";
 import Employee from "../../models/employee";
@@ -23,9 +23,12 @@ import {
 } from "../bansi/loanController";
 import { baseCurrencyId, currencyDecimals, currencyMap } from "../../queries/currencies";
 import { buildSchedule, decimalsOf, roundTo, termsError } from "../../utils/loanSchedule";
-import { PENALTY_WAIVED, PENALTY_WAIVE_PENDING, agingOf, closedSpecially, penaltyState, specialSummary, userNames } from "./creditPenalty";
-
-export { userNames };
+import { PENALTY_WAIVED, PENALTY_WAIVE_PENDING, agingOf, closedSpecially, penaltyState, specialSummary } from "./creditPenalty";
+import { firstBy, rowsBy, rowsById } from "../../queries/group";
+import { nextNumber } from "../../queries/numbers";
+import { installmentsByLoan, paymentsByLoan, penaltiesByLoan } from "../../queries/credit/loans";
+import { creditNames } from "../../queries/credit/names";
+import { userNames } from "../../queries/users";
 import { closureOf } from "./riskController";
 
 /**
@@ -71,13 +74,6 @@ const FREQ_DAYS = [1, 7, 14];
 
 /** ຍອດຜ່ອນຕໍ່ເດືອນຂອງຍອດຕໍ່ງວດ — ໃຊ້ຄິດອັດຕາສ່ວນໜີ້ຕໍ່ລາຍຮັບ */
 const monthlyOf = (payment: number, months: number, days: number | null) => (days ? (payment * 30) / days : payment / Math.max(1, months));
-
-/** ລຳດັບເລກທີ ເຊັ່ນ APP-000001 / CUS-000001 / COL-000001 */
-const nextNumber = async (model: any, field: string, prefix: string, t?: Transaction) => {
-  const rows: any[] = await model.findAll({ attributes: [field], where: { [field]: { [Op.like]: `${prefix}%` } }, raw: true, transaction: t });
-  const max = rows.reduce((n, r) => Math.max(n, Number(String(r[field]).slice(prefix.length)) || 0), 0);
-  return `${prefix}${String(max + 1).padStart(6, "0")}`;
-};
 
 // ================= ຜະລິດຕະພັນ
 
@@ -256,31 +252,27 @@ export const contractsWithSummary = async (where: Record<string, unknown>) => {
   if (!loans.length) return [];
   const ids = loans.map((l) => l._uuid);
   const today = todayLao();
-  const [installments, payments, products, customers, ledger] = await Promise.all([
-    LoanInstallment.findAll({ where: { loan_id: ids }, order: [["loan_id", "ASC"], ["no", "ASC"]] }),
-    LoanPayment.findAll({ where: { loan_id: ids, status: ACTIVE } }),
-    LoanProduct.findAll({ attributes: ["_uuid", "product_code", "name_la"], raw: true }),
-    LoanCustomer.findAll({ where: { _uuid: [...new Set(loans.map((l) => l.customer_id))] as number[] }, attributes: ["_uuid", "customer_code", "full_name", "phone"], raw: true }),
-    LoanPenalty.findAll({ where: { loan_id: ids } }),
+  const [installments, payments, penalties, look] = await Promise.all([
+    installmentsByLoan(ids), paymentsByLoan(ids), penaltiesByLoan(ids),
+    creditNames({ customers: loans.map((l) => l.customer_id), products: loans.map((l) => l.product_id) }),
   ]);
   return loans.map((loan) => {
-    const stored = installments.filter((r) => r.loan_id === loan._uuid).map((r) => ({
-      no: r.no, due_date: String(r.due_date), principal: num(r.principal), interest: num(r.interest), settled: Number(r.settled) === 1,
-    }));
-    const paid = payments.filter((p) => p.loan_id === loan._uuid);
+    const stored = installments(loan._uuid);
+    const paid = payments(loan._uuid);
+    const ledger = penalties(loan._uuid);
     const special = closedSpecially(loan);
-    const raw = summarize(loan, stored, paymentsOf(paid)).summary;
+    const raw = summarize(loan, stored, paid).summary;
     const summary = special ? specialSummary(raw) : raw;
-    const product: any = products.find((p: any) => p._uuid === loan.product_id);
-    const customer: any = customers.find((c: any) => c._uuid === loan.customer_id);
-    const penalty = penaltyState(loan, stored, paid, ledger.filter((x) => x.loan_id === loan._uuid), today, decimalsOf(currencies.get(Number(loan.currency_id))?.name));
+    const product = look.product(loan.product_id);
+    const customer = look.customer(loan.customer_id);
+    const penalty = penaltyState(loan, stored, paid, ledger, today, decimalsOf(currencies.get(Number(loan.currency_id))?.name));
     const daysOverdue = summary.closed ? 0 : penalty.days_overdue;
     return {
       ...presentLoan(loan, currencies), ...summary, upfront_fee: num(loan.upfront_fee),
       paid_penalty: round2(paid.reduce((n, p) => n + num(p.penalty), 0)),
       penalty_due: special ? 0 : penalty.due, days_overdue: daysOverdue, aging: agingOf(daysOverdue),
       /** ຄຳຂໍຍົກເວັ້ນຄ່າປັບທີ່ລໍຄົນທີສອງອະນຸມັດ */
-      waive_pending: round2(ledger.filter((x) => x.loan_id === loan._uuid && Number(x.status) === PENALTY_WAIVE_PENDING).reduce((n, x) => n + num(x.waived_amount), 0)),
+      waive_pending: round2(ledger.filter((x) => Number(x.status) === PENALTY_WAIVE_PENDING).reduce((n, x) => n + num(x.waived_amount), 0)),
       /** ຍອດຕົ້ນທຶນທີ່ຕັດເປັນໜີ້ສູນ / ຍ້າຍໄປສັນຍາໃໝ່ (ສະແດງໃນລາຍການ) */
       closed_balance: special ? raw.outstanding : 0,
       product: product ? { _uuid: product._uuid, code: product.product_code, name: product.name_la } : null,
@@ -297,16 +289,19 @@ export const getCustomers = async (_req: Request, res: Response) => {
       contractsWithSummary({}),
       LoanApplication.findAll({ where: { status: [APP.DRAFT, APP.PENDING, APP.APPROVED] }, attributes: ["customer_id"], raw: true }),
     ]);
+    const loansOf = rowsBy(loans as any[], (l) => l.customer_id);
+    const pendingOf = rowsBy(pending, (a) => a.customer_id);
     res.status(200).json({
       data: customers.map((c) => {
-        const open = loans.filter((l: any) => l.customer_id === c._uuid && !l.closed);
+        const mine = loansOf(c._uuid);
+        const open = mine.filter((l) => !l.closed);
         return {
           ...c.get({ plain: true }), monthly_income: num(c.monthly_income), monthly_expense: num(c.monthly_expense), credit_limit: num(c.credit_limit),
-          loans: loans.filter((l: any) => l.customer_id === c._uuid).length,
+          loans: mine.length,
           active_loans: open.length,
-          outstanding: round2(open.reduce((n: number, l: any) => n + l.outstanding, 0)),
-          overdue: open.filter((l: any) => l.overdue_count > 0).length,
-          pending: pending.filter((a: any) => a.customer_id === c._uuid).length,
+          outstanding: round2(open.reduce((n: number, l) => n + l.outstanding, 0)),
+          overdue: open.filter((l) => l.overdue_count > 0).length,
+          pending: pendingOf(c._uuid).length,
         };
       }),
       next_code: await nextNumber(LoanCustomer, "customer_code", "CUS-"),
@@ -568,25 +563,29 @@ const presentApplication = (a: LoanApplication, extra: Record<string, unknown> =
 /** GET /credit/application — ທຸກຄຳຮ້ອງ (ລູກຄ້າ, ຜະລິດຕະພັນ, ຂັ້ນອະນຸມັດ) */
 export const getApplications = async (_req: Request, res: Response) => {
   try {
-    const [apps, customers, products, loans] = await Promise.all([
+    const [apps, loans, next_no] = await Promise.all([
       LoanApplication.findAll({ order: [["_uuid", "DESC"]] }),
-      LoanCustomer.findAll({ attributes: ["_uuid", "customer_code", "full_name", "phone"], raw: true }),
-      LoanProduct.findAll({ attributes: ["_uuid", "product_code", "name_la", "approval_levels"], raw: true }),
-      Loan.findAll({ where: { application_id: { [Op.ne]: null } }, attributes: ["_uuid", "loan_code", "application_id"], raw: true }),
+      Loan.findAll({ where: { application_id: { [Op.ne]: null } }, attributes: ["loan_code", "application_id"], raw: true }),
+      nextNumber(LoanApplication, "application_no", "APP-"),
     ]);
-    const assignees = await userNames(apps.filter((a) => Number(a.status) === APP.PENDING).map((a) => a.assigned_to));
+    const [{ customer: customerOf }, productOf, assignees] = await Promise.all([
+      creditNames({ customers: apps.map((a) => a.customer_id) }),
+      rowsById<Pick<LoanProduct, "_uuid" | "product_code" | "name_la" | "approval_levels">>(LoanProduct, apps.map((a) => a.product_id), ["product_code", "name_la", "approval_levels"]),
+      userNames(apps.filter((a) => Number(a.status) === APP.PENDING).map((a) => a.assigned_to)),
+    ]);
+    const loanOf = firstBy(loans, (l) => l.application_id);
     res.status(200).json({
       data: apps.map((a) => {
-        const c: any = customers.find((x: any) => x._uuid === a.customer_id);
-        const p: any = products.find((x: any) => x._uuid === a.product_id);
+        const c = customerOf(a.customer_id);
+        const p = productOf(a.product_id);
         return presentApplication(a, {
           customer: c ? { _uuid: c._uuid, code: c.customer_code, name: c.full_name, phone: c.phone } : null,
           product: p ? { _uuid: p._uuid, code: p.product_code, name: p.name_la, approval_levels: p.approval_levels } : null,
-          loan_code: (loans as any[]).find((l) => l.application_id === a._uuid)?.loan_code ?? null,
-          assigned_name: a.assigned_to ? assignees.get(Number(a.assigned_to)) ?? null : null,
+          loan_code: loanOf(a._uuid)?.loan_code ?? null,
+          assigned_name: assignees(a.assigned_to),
         });
       }),
-      next_no: await nextNumber(LoanApplication, "application_no", "APP-"),
+      next_no,
     });
   } catch (error) {
     fail(res, error, "Error getting applications");
@@ -603,15 +602,15 @@ const nextApprovers = async (a: LoanApplication, approvals: LoanApproval[]) => {
     Number(a.created_by) || 0,
     ...approvals.filter((x) => Number(x.decision) === DECISION.APPROVE && Number(x.level) <= Number(a.approval_level)).map((x) => Number(x.approver_id)),
   ]);
-  const [menu, users] = await Promise.all([
-    MainMenu.findOne({ where: { types: 2, path: "/credit/applications" }, attributes: ["_uuid"] }),
+  const [menuId, users] = await Promise.all([
+    menuIdOf("/credit/applications"),
     Users.findAll({ where: { status: 1, updates: 1 }, attributes: ["user_uuid", "user_name", "menu_access"], order: [["user_name", "ASC"]] }),
   ]);
   return users
     .filter((u) => !excluded.has(Number(u.user_uuid)))
     .filter((u) => {
       const allowed = readMenuAccess(u.menu_access);
-      return !allowed || !menu || allowed.includes(Number(menu._uuid));
+      return !allowed || !menuId || allowed.includes(menuId);
     })
     .map((u) => ({ _uuid: Number(u.user_uuid), name: u.user_name }));
 };
@@ -657,14 +656,14 @@ export const getApplication = async (req: Request<{ id: string }>, res: Response
         guarantors: guarantors.map((g) => ({ ...g.get({ plain: true }), monthly_income: num(g.monthly_income), guarantee_amount: num(g.guarantee_amount) })),
         approvals: approvals.map((x) => ({
           ...x.get({ plain: true }), approved_amount: x.approved_amount === null ? null : num(x.approved_amount),
-          approved_rate: x.approved_rate === null ? null : Number(x.approved_rate), approver_name: users.get(Number(x.approver_id)) ?? null,
-          forward_name: x.forward_to ? users.get(Number(x.forward_to)) ?? null : null,
+          approved_rate: x.approved_rate === null ? null : Number(x.approved_rate), approver_name: users(x.approver_id),
+          forward_name: x.forward_to ? users(x.forward_to) : null,
         })),
-        created_by_name: users.get(Number(a.created_by)) ?? null,
+        created_by_name: users(a.created_by),
         // ລໍໃຜ: ສົ່ງໃຫ້ຄົນໃດຄົນໜຶ່ງ (assigned) ຫຼື ຄຳຮ້ອງເກົ່າທີ່ບໍ່ໄດ້ກຳນົດ → ທຸກຄົນທີ່ມີສິດ (approvers)
         assigned: pending && a.assigned_to ? {
-          to: Number(a.assigned_to), to_name: users.get(Number(a.assigned_to)) ?? null, by: Number(a.assigned_by) || null,
-          by_name: users.get(Number(a.assigned_by)) ?? null, at: a.assigned_at, mode: lastForward ? Number(lastForward.forward_mode) || null : null,
+          to: Number(a.assigned_to), to_name: users(a.assigned_to), by: Number(a.assigned_by) || null,
+          by_name: users(a.assigned_by), at: a.assigned_at, mode: lastForward ? Number(lastForward.forward_mode) || null : null,
         } : null,
         approvers: pending && !a.assigned_to ? await nextApprovers(a, approvals) : null,
         check: { issues: check?.issues ?? [], ltv: check?.ltv ?? null, debt_ratio: check?.debtRatio ?? null, monthly: check?.monthly ?? null, collateral_value: check?.collateralValue ?? 0 },
@@ -722,7 +721,7 @@ export const createApplication = async (req: Request, res: Response) => {
     const submit = !!body.submit;
     const check = await checkApplication({ ...values, amount: values.requested_amount, term: values.requested_term, rate, collateralIds, guarantors: guarantors.length }, submit, t);
     const row = await LoanApplication.create({
-      ...values, annual_rate: rate, application_no: await nextNumber(LoanApplication, "application_no", "APP-", t),
+      ...values, annual_rate: rate, application_no: await nextNumber(LoanApplication, "application_no", "APP-", 6, t),
       currency_id: product.currency_id, method: product.method, frequency_months: product.frequency_months, frequency_days: product.frequency_days,
       debt_ratio: check.debtRatio, status: submit ? APP.PENDING : APP.DRAFT, created_by: Number(actorOf(req)) || null,
     } as any, { transaction: t });
@@ -788,7 +787,7 @@ export const decideApplication = async (req: Request<{ id: string }>, res: Respo
     const actorId = Number(actorOf(req)) || 0;
     if (actorId && actorId === Number(row.created_by)) throw new GlError("ຄົນສ້າງຄຳຮ້ອງ ພິຈາລະນາຄຳຮ້ອງຂອງຕົນເອງບໍ່ໄດ້ (maker-checker)");
     if (row.assigned_to && Number(row.assigned_to) !== actorId) {
-      const who = (await userNames([row.assigned_to])).get(Number(row.assigned_to));
+      const who = (await userNames(row.assigned_to))(row.assigned_to);
       throw new GlError(`ຄຳຮ້ອງນີ້ສົ່ງໃຫ້ ${who ?? "ຄົນອື່ນ"} ພິຈາລະນາ — ຜູ້ສົ່ງປ່ຽນຜູ້ພິຈາລະນາໄດ້`);
     }
     const decision = Number(req.body?.decision);
@@ -1139,13 +1138,13 @@ export const getContract = async (req: Request<{ id: string }>, res: Response) =
           const rows = ledger.filter((x) => Number(x.status) === PENALTY_WAIVE_PENDING);
           return rows.length ? {
             amount: round2(rows.reduce((n, x) => n + num(x.waived_amount), 0)), reason: rows[0].waive_reason,
-            requested_by: Number(rows[0].requested_by) || null, by: names.get(Number(rows[0].requested_by)) ?? null, at: rows[0].createdAt,
+            requested_by: Number(rows[0].requested_by) || null, by: names(rows[0].requested_by), at: rows[0].createdAt,
           } : null;
         })(),
         waivers: ledger.filter((x) => Number(x.status) === PENALTY_WAIVED).map((x) => ({
-          _uuid: x._uuid, installment_no: x.installment_no, date: x.calc_date, amount: num(x.waived_amount), reason: x.waive_reason, by: names.get(Number(x.waived_by)) ?? null,
+          _uuid: x._uuid, installment_no: x.installment_no, date: x.calc_date, amount: num(x.waived_amount), reason: x.waive_reason, by: names(x.waived_by),
         })),
-        collections: logs.map((x) => ({ ...x.get({ plain: true }), promise_amount: num(x.promise_amount), by: names.get(Number(x.created_by)) ?? null })),
+        collections: logs.map((x) => ({ ...x.get({ plain: true }), promise_amount: num(x.promise_amount), by: names(x.created_by) })),
         notices: notices.map((x) => x.get({ plain: true })),
         customer: customer && { ...customer.get({ plain: true }), monthly_income: num(customer.monthly_income) },
         product: product && presentProduct(product),

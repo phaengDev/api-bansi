@@ -1,5 +1,5 @@
 import { Request, Response } from "express";
-import { Op, QueryTypes, Transaction } from "sequelize";
+import { QueryTypes, Transaction } from "sequelize";
 import moment from "moment";
 import sequelize from "../../config/database";
 import Loan, { LoanAccrual, LoanInstallment, LoanPayment } from "../../models/loan";
@@ -18,10 +18,11 @@ import { actorOf, sendError, toDateOnly } from "./bansiHelpers";
 import { todayLao } from "./journalHelpers";
 import { companySql } from "../../utils/tenant";
 import { baseCurrencyId, currencyDecimals, currencyMap } from "../../queries/currencies";
-import { groupBy } from "../../queries/group";
+import { installmentsByLoan, paymentsByLoan } from "../../queries/credit/loans";
+import { nextNumber } from "../../queries/numbers";
 import { undoPrepay } from "../credit/creditPrepay";
 import {
-  METHODS, allocatePaid, buildSchedule, decimalsOf, earnedInterest, roundTo, termsError, withPeriodStart,
+  METHODS, allocatePaid, buildSchedule, earnedInterest, roundTo, termsError, withPeriodStart,
   type ScheduleTerms, type StoredInstallment,
 } from "../../utils/loanSchedule";
 
@@ -98,11 +99,7 @@ export const assertAccount = async (id: number | null, groups: number[], label: 
 };
 
 /** ລະຫັດຖັດໄປ — LN-0001 (ເງິນກູ້ທົ່ວໄປ) / CR-000001 (ສັນຍາສິນເຊື່ອ) */
-export const nextCode = async (t?: Transaction, prefix = "LN-", digits = 4) => {
-  const rows: any[] = await Loan.findAll({ attributes: ["loan_code"], where: { loan_code: { [Op.like]: `${prefix}%` } }, raw: true, transaction: t });
-  const max = rows.reduce((n, r) => Math.max(n, Number(String(r.loan_code).slice(prefix.length)) || 0), 0);
-  return `${prefix}${String(max + 1).padStart(digits, "0")}`;
-};
+export const nextCode = (t?: Transaction, prefix = "LN-", digits = 4) => nextNumber(Loan, "loan_code", prefix, digits, t);
 
 export const termsOf = (body: any, current?: Loan): ScheduleTerms => ({
   principal: num(body.principal ?? current?.principal),
@@ -310,7 +307,7 @@ export const presentLoan = (loan: Loan, currencies: Map<number, any>) => {
   };
 };
 
-export const paymentsOf = (rows: LoanPayment[]): PaymentRow[] =>
+export const paymentsOf = (rows: { pay_date: string; principal: unknown; interest: unknown; fee: unknown }[]): PaymentRow[] =>
   rows.map((p) => ({ pay_date: String(p.pay_date), principal: num(p.principal), interest: num(p.interest), fee: num(p.fee) }));
 
 /**
@@ -344,20 +341,11 @@ export const presentPayments = async (loan: Loan, payments: LoanPayment[]) => {
 export const getLoans = async (_req: Request, res: Response) => {
   try {
     if (!(await glReady())) return notReady(res);
-    const [loans, installments, payments, currencies] = await Promise.all([
-      Loan.findAll({ order: [["loan_code", "ASC"]] }),
-      LoanInstallment.findAll({ order: [["loan_id", "ASC"], ["no", "ASC"]] }),
-      LoanPayment.findAll({ where: { status: ACTIVE } }),
-      currencyMap(),
+    const [loans, installments, payments, currencies, next_code] = await Promise.all([
+      Loan.findAll({ order: [["loan_code", "ASC"]] }), installmentsByLoan(null), paymentsByLoan(null), currencyMap(), nextCode(),
     ]);
-    const data = loans.map((loan) => {
-      const stored = installments.filter((r) => r.loan_id === loan._uuid).map((r) => ({
-        no: r.no, due_date: String(r.due_date), principal: num(r.principal), interest: num(r.interest), settled: Number(r.settled) === 1,
-      }));
-      const { summary } = summarize(loan, stored, paymentsOf(payments.filter((p) => p.loan_id === loan._uuid)));
-      return { ...presentLoan(loan, currencies), ...summary };
-    });
-    res.status(200).json({ data, next_code: await nextCode() });
+    const data = loans.map((loan) => ({ ...presentLoan(loan, currencies), ...summarize(loan, installments(loan._uuid), payments(loan._uuid)).summary }));
+    res.status(200).json({ data, next_code });
   } catch (error) {
     fail(res, error, "Error getting loans");
   }
@@ -670,31 +658,25 @@ export const computeAccruals = async (month: string, t?: Transaction) => {
   const end = monthEnd(month);
   const loans = (await Loan.findAll({ where: { status: ACTIVE }, order: [["loan_code", "ASC"]], transaction: t })).filter((l) => bookedOn(l) <= end);
   if (!loans.length) return [];
-  const [installments, payments] = await Promise.all([
-    LoanInstallment.findAll({ where: { loan_id: loans.map((l) => l._uuid) }, transaction: t }),
-    LoanPayment.findAll({ where: { loan_id: loans.map((l) => l._uuid), status: ACTIVE, pay_date: { [Op.lte]: end } }, transaction: t }),
-  ]);
-  const installmentsBy = groupBy(installments, (r) => r.loan_id);
-  const paymentsBy = groupBy(payments, (p) => p.loan_id);
+  const ids = loans.map((l) => l._uuid);
+  const [installments, payments] = await Promise.all([installmentsByLoan(ids, t), paymentsByLoan(ids, { to: end, t })]);
   const out: { loan: Loan; earned: number; paid: number; accrued: number }[] = [];
   // ສັນຍາສິນເຊື່ອທີ່ເປັນໜີ້ NPL (ຕາມເກນຈັດຊັ້ນ) ບໍ່ຄິດດອກເບ້ຍຄ້າງ — ຮັບຮູ້ລາຍຮັບເມື່ອໄດ້ຮັບເງິນແທ້
   const rules = loans.some((l) => l.customer_id) ? await LoanClassRule.findAll({ order: [["loan_class", "ASC"]], transaction: t }) : [];
   for (const loan of loans) {
     // ປິດແລ້ວ (ຈ່າຍຄົບ, ຕັດໜີ້ສູນ, ປັບໂຄງສ້າງເປັນສັນຍາໃໝ່) ກ່ອນທ້າຍເດືອນ
     if (loan.closed_date && String(loan.closed_date) <= end) continue;
-    const stored: StoredInstallment[] = (installmentsBy.get(loan._uuid) ?? []).map((r) => ({
-      no: r.no, due_date: String(r.due_date), principal: num(r.principal), interest: num(r.interest), settled: Number(r.settled) === 1,
-    }));
-    const paid = paymentsBy.get(loan._uuid) ?? [];
+    const stored = installments(loan._uuid);
+    const paid = payments(loan._uuid);
     const settled = stored.filter((r) => r.settled);
-    const outstanding = round2(num(loan.principal) - settled.reduce((n, r) => n + r.principal, 0) - paid.reduce((n, p) => n + num(p.principal), 0));
+    const outstanding = round2(num(loan.principal) - settled.reduce((n, r) => n + r.principal, 0) - paid.reduce((n, p) => n + p.principal, 0));
     if (outstanding <= 0.004) continue;
     if (loan.customer_id && rules.length) {
-      const overdue = daysOverdueAt(String(loan.start_date), stored, paid.map((p) => ({ pay_date: String(p.pay_date), principal: num(p.principal), interest: num(p.interest) })), end);
+      const overdue = daysOverdueAt(String(loan.start_date), stored, paid, end);
       if (Number(classOf(rules, overdue)?.is_npl) === 1) continue;
     }
     const earned = earnedInterest(String(loan.start_date), stored, end);
-    const paidInterest = round2(settled.reduce((n, r) => n + r.interest, 0) + paid.reduce((n, p) => n + num(p.interest), 0));
+    const paidInterest = round2(settled.reduce((n, r) => n + r.interest, 0) + paid.reduce((n, p) => n + p.interest, 0));
     const accrued = roundTo(earned - paidInterest, await currencyDecimals(loan.currency_id));
     if (accrued > 0) out.push({ loan, earned, paid: paidInterest, accrued });
   }
