@@ -77,21 +77,8 @@ const KIND = {
 };
 const kindOf = (value) => (Number(value) === exports.AR ? exports.AR : Number(value) === exports.AP ? exports.AP : null);
 // ---- ຕາຕະລາງພ້ອມບໍ່ ----
-let ready = false;
-let checkedAt = 0;
-const arapReady = async (t) => {
-    if (ready)
-        return true;
-    if (!(await (0, glCore_1.glReady)(t)))
-        return false;
-    if (Date.now() - checkedAt < 60000)
-        return false;
-    checkedAt = Date.now();
-    const rows = await database_1.default.query("SELECT COUNT(*) AS n FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name IN " +
-        "('tbl_partner','tbl_partner_doc','tbl_partner_doc_line','tbl_partner_payment','tbl_partner_allocation')", { type: sequelize_1.QueryTypes.SELECT, transaction: t });
-    ready = Number(rows[0]?.n) === 5;
-    return ready;
-};
+const tables = (0, glCore_1.tablesReady)(["tbl_partner", "tbl_partner_doc", "tbl_partner_doc_line", "tbl_partner_payment", "tbl_partner_allocation"]);
+const arapReady = async (t) => (await (0, glCore_1.glReady)(t)) && tables(t);
 const notReady = (res) => res.status(503).json({
     message: "ຍັງບໍ່ໄດ້ສ້າງຕາຕະລາງລູກໜີ້-ເຈົ້າໜີ້ — ແລ່ນ sql/create_gl_accounting.sql ແລະ sql/create_gl_ar_ap.sql ກ່ອນ",
     notReady: true,

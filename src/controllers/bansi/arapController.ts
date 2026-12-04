@@ -17,7 +17,7 @@ import { MOVE_IN, MOVE_OUT, moveBalance } from "./accountMovement";
 import { computeTax, entryDateOf, isCashAccount, todayLao } from "./journalHelpers";
 import {
   CREDIT, DEBIT, DraftLine, GlError, glReady, isBaseCurrency, postEntry, postSource, rateOf, reverseSource, roleAccountId,
-  round2, treasuryAccountId,
+  round2, tablesReady, treasuryAccountId,
 } from "./glCore";
 import { companySql } from "../../utils/tenant";
 
@@ -47,21 +47,8 @@ type Kind = typeof AR | typeof AP;
 const kindOf = (value: unknown): Kind | null => (Number(value) === AR ? AR : Number(value) === AP ? AP : null);
 
 // ---- ຕາຕະລາງພ້ອມບໍ່ ----
-let ready = false;
-let checkedAt = 0;
-const arapReady = async (t?: Transaction) => {
-  if (ready) return true;
-  if (!(await glReady(t))) return false;
-  if (Date.now() - checkedAt < 60_000) return false;
-  checkedAt = Date.now();
-  const rows = await sequelize.query<{ n: number }>(
-    "SELECT COUNT(*) AS n FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name IN " +
-      "('tbl_partner','tbl_partner_doc','tbl_partner_doc_line','tbl_partner_payment','tbl_partner_allocation')",
-    { type: QueryTypes.SELECT, transaction: t }
-  );
-  ready = Number(rows[0]?.n) === 5;
-  return ready;
-};
+const tables = tablesReady(["tbl_partner", "tbl_partner_doc", "tbl_partner_doc_line", "tbl_partner_payment", "tbl_partner_allocation"]);
+const arapReady = async (t?: Transaction) => (await glReady(t)) && tables(t);
 
 const notReady = (res: Response) =>
   res.status(503).json({

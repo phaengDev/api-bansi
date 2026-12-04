@@ -3,7 +3,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.reverseSource = exports.reverseEntry = exports.postSource = exports.activeEntryOf = exports.postEntry = exports.treasuryAccountId = exports.subCategoryAccountId = exports.categoryAccountId = exports.roleAccountId = exports.assertOpenPeriod = exports.periodLockReason = exports.lockDateOf = exports.closedFiscalOf = exports.rateOf = exports.isBaseCurrency = exports.glReady = exports.round2 = exports.replyGlError = exports.GlError = exports.ROLES = exports.TYPES_BY_GROUP = exports.GROUP_SIDE = exports.BASE_CURRENCY = exports.CREDIT = exports.DEBIT = void 0;
+exports.reverseSource = exports.reverseEntry = exports.postSource = exports.activeEntryOf = exports.postEntry = exports.treasuryAccountId = exports.subCategoryAccountId = exports.categoryAccountId = exports.roleAccountId = exports.assertOpenPeriod = exports.periodLockReason = exports.lockDateOf = exports.closedFiscalOf = exports.rateOf = exports.isBaseCurrency = exports.glReady = exports.tablesReady = exports.round2 = exports.replyGlError = exports.GlError = exports.ROLES = exports.TYPES_BY_GROUP = exports.GROUP_SIDE = exports.BASE_CURRENCY = exports.CREDIT = exports.DEBIT = void 0;
 const sequelize_1 = require("sequelize");
 const moment_1 = __importDefault(require("moment"));
 const database_1 = __importDefault(require("../../config/database"));
@@ -97,20 +97,25 @@ const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 exports.round2 = round2;
 const fmtDate = (date) => (0, moment_1.default)(date).format("DD/MM/YYYY");
 // ---- ຕາຕະລາງພ້ອມບໍ່ (ກວດເທື່ອດຽວ; ຍັງບໍ່ພ້ອມກໍ່ກວດຄືນທຸກ 60 ວິນາທີ) ----
-let ready = false;
-let checkedAt = 0;
-const glReady = async (t) => {
-    if (ready)
-        return true;
-    if (Date.now() - checkedAt < 60000)
-        return false;
-    checkedAt = Date.now();
-    const rows = await database_1.default.query("SELECT COUNT(*) AS n FROM information_schema.tables WHERE table_schema = DATABASE() " +
-        "AND table_name IN ('tbl_chart_account','tbl_gl_mapping','tbl_journal_entry','tbl_journal_line')", { type: sequelize_1.QueryTypes.SELECT, transaction: t });
-    ready = Number(rows[0]?.n) === 4;
-    return ready;
+/** ຄຳຂໍທີ່ມາພ້ອມກັນລໍຖ້າການກວດອັນດຽວກັນ — ຕອບ "ບໍ່ພ້ອມ" ລະຫວ່າງກວດ = ຂ້າມການລົງບັນຊີ ຫຼັງ restart */
+const tablesReady = (tables) => {
+    let ready = false;
+    let checkedAt = 0;
+    let checking = null;
+    return async (t) => {
+        if (ready)
+            return true;
+        if (checking)
+            return checking;
+        if (Date.now() - checkedAt < 60000)
+            return false;
+        checkedAt = Date.now();
+        checking = database_1.default.query("SELECT COUNT(*) AS n FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name IN (:tables)", { replacements: { tables }, type: sequelize_1.QueryTypes.SELECT, transaction: t }).then((rows) => (ready = Number(rows[0]?.n) === tables.length)).finally(() => { checking = null; });
+        return checking;
+    };
 };
-exports.glReady = glReady;
+exports.tablesReady = tablesReady;
+exports.glReady = (0, exports.tablesReady)(["tbl_chart_account", "tbl_gl_mapping", "tbl_journal_entry", "tbl_journal_line"]);
 // ---- ອັດຕາແລກປ່ຽນ: ສະກຸນຫຼັກ = 1, ອື່ນໆ = ອັດຕາຫຼ້າສຸດທີ່ rate_date ≤ ວັນທີ (ບໍ່ມີ → tbl_currency.reate) ----
 const isBaseCurrency = (currency) => !currency || String(currency.name ?? "").toUpperCase() === exports.BASE_CURRENCY;
 exports.isBaseCurrency = isBaseCurrency;

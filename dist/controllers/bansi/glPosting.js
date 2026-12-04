@@ -37,6 +37,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
 };
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.rebuildFromDocuments = exports.postAccountOpening = exports.accountOpeningId = exports.postAdvanceRepayment = exports.postAdvance = exports.postPayroll = exports.PAYROLL_BOOKED_SQL = exports.payrollCycleEnd = exports.postTransfer = exports.postExpense = exports.postIncome = exports.treasurySide = void 0;
+const sequelize_1 = require("sequelize");
 const moment_1 = __importDefault(require("moment"));
 const incomeModel_1 = __importDefault(require("../../models/incomeModel"));
 const expenseModel_1 = __importStar(require("../../models/expenseModel"));
@@ -120,9 +121,19 @@ const postExpense = async (row, t, actorId) => {
     ];
     if (tax)
         lines.push({ ...common, accountId: await (0, glCore_1.roleAccountId)("VAT_INPUT", t), side: glCore_1.DEBIT, amount: tax });
-    lines.push({ ...common, accountId: cash.accountId, side: glCore_1.CREDIT, amount: total, treasuryAccountId: Number(row.acount_id_fk) });
+    lines.push({ ...common,
+        accountId: cash.accountId,
+        side: glCore_1.CREDIT,
+        amount: total,
+        treasuryAccountId: Number(row.acount_id_fk) });
     return (0, glCore_1.postSource)({
-        date, sourceType: "EXPENSE", sourceId: row._uuid, reference: row.number, description: row.expense_title, lines, actorId,
+        date,
+        sourceType: "EXPENSE",
+        sourceId: row._uuid,
+        reference: row.number,
+        description: row.expense_title,
+        lines,
+        actorId,
     }, t);
 };
 exports.postExpense = postExpense;
@@ -139,8 +150,18 @@ const postTransfer = async (row, t, actorId) => {
         sourceId: row._uuid,
         description: row.description || `ໂອນເງິນ ${from.name} → ${to.name}`,
         lines: [
-            { accountId: to.accountId, side: glCore_1.DEBIT, amount, currencyId: to.currencyId, rate: to.rate, treasuryAccountId: Number(row.account_inid) },
-            { accountId: from.accountId, side: glCore_1.CREDIT, amount, currencyId: from.currencyId, rate: from.rate, treasuryAccountId: Number(row.account_outid) },
+            { accountId: to.accountId,
+                side: glCore_1.DEBIT,
+                amount,
+                currencyId: to.currencyId,
+                rate: to.rate,
+                treasuryAccountId: Number(row.account_inid) },
+            { accountId: from.accountId,
+                side: glCore_1.CREDIT,
+                amount,
+                currencyId: from.currencyId,
+                rate: from.rate,
+                treasuryAccountId: Number(row.account_outid) },
         ],
         actorId,
     }, t);
@@ -345,15 +366,17 @@ const rebuildFromDocuments = async (actorId) => {
     const transfers = await transferMoney_1.default.findAll({ where: { status: ACTIVE }, order: [["_uuid", "ASC"]] });
     for (const row of transfers)
         await run("TRANSFER", row._uuid, `TRANSFER #${row._uuid}`, (t) => (0, exports.postTransfer)(row, t, actorId));
-    const payrolls = await payroll_1.default.findAll({ where: { status: 2 }, order: [["_uuid", "ASC"]] });
+    // ຈ່າຍໂດຍ HR ຕອນຍັງບໍ່ມີໂມດູນບັນຊີ (ບໍ່ມີ account_id) = ບໍ່ຢູ່ໃນສະໝຸດບັນຊີ
+    const fromAccount = { account_id: { [sequelize_1.Op.ne]: null } };
+    const payrolls = await payroll_1.default.findAll({ where: { status: 2, ...fromAccount }, order: [["_uuid", "ASC"]] });
     for (const row of payrolls)
         await run("PAYROLL", row._uuid, row.number ?? `PAYROLL #${row._uuid}`, (t) => (0, exports.postPayroll)(row, t, actorId));
     // status 3 ກຳລັງຫັກຄືນ, 4 ຄືນຄົບແລ້ວ = ຈ່າຍເງິນແລ້ວ
-    const advances = await salaryAdvance_1.default.findAll({ where: { status: [3, 4] }, order: [["_uuid", "ASC"]] });
+    const advances = await salaryAdvance_1.default.findAll({ where: { status: [3, 4], ...fromAccount }, order: [["_uuid", "ASC"]] });
     for (const row of advances)
         await run("ADVANCE", row._uuid, row.number ?? `ADVANCE #${row._uuid}`, (t) => (0, exports.postAdvance)(row, t, actorId));
     // ສະເພາະທີ່ບັນຊີຢືນຢັນແລ້ວ — ລໍຖ້າຢືນຢັນ = ເງິນຍັງບໍ່ເຂົ້າ
-    const repayments = await salaryAdvanceRepayment_1.default.findAll({ where: { kind: 2, status: salaryAdvanceRepayment_1.REPAY_CONFIRMED }, order: [["_uuid", "ASC"]] });
+    const repayments = await salaryAdvanceRepayment_1.default.findAll({ where: { kind: 2, status: salaryAdvanceRepayment_1.REPAY_CONFIRMED, ...fromAccount }, order: [["_uuid", "ASC"]] });
     for (const row of repayments)
         await run("ADVANCE_REPAY", row._uuid, `ADVANCE_REPAY #${row._uuid}`, (t) => (0, exports.postAdvanceRepayment)(row, null, t, actorId));
     // ສຸດທ້າຍ: ຍອດເລີ່ມຕົ້ນຂອງແຕ່ລະບັນຊີເງິນຄັງ ໃຫ້ຍອດໃນສະໝຸດບັນຊີກົງກັບຍອດປັດຈຸບັນ (ຄິດໃໝ່ທຸກເທື່ອ)

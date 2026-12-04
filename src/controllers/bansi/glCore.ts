@@ -95,20 +95,24 @@ export const round2 = (n: number) => Math.round((Number(n) || 0) * 100) / 100;
 const fmtDate = (date: string) => moment(date).format("DD/MM/YYYY");
 
 // ---- ຕາຕະລາງພ້ອມບໍ່ (ກວດເທື່ອດຽວ; ຍັງບໍ່ພ້ອມກໍ່ກວດຄືນທຸກ 60 ວິນາທີ) ----
-let ready = false;
-let checkedAt = 0;
-export const glReady = async (t?: Transaction) => {
-  if (ready) return true;
-  if (Date.now() - checkedAt < 60_000) return false;
-  checkedAt = Date.now();
-  const rows = await sequelize.query<{ n: number }>(
-    "SELECT COUNT(*) AS n FROM information_schema.tables WHERE table_schema = DATABASE() " +
-      "AND table_name IN ('tbl_chart_account','tbl_gl_mapping','tbl_journal_entry','tbl_journal_line')",
-    { type: QueryTypes.SELECT, transaction: t }
-  );
-  ready = Number(rows[0]?.n) === 4;
-  return ready;
+/** ຄຳຂໍທີ່ມາພ້ອມກັນລໍຖ້າການກວດອັນດຽວກັນ — ຕອບ "ບໍ່ພ້ອມ" ລະຫວ່າງກວດ = ຂ້າມການລົງບັນຊີ ຫຼັງ restart */
+export const tablesReady = (tables: string[]) => {
+  let ready = false;
+  let checkedAt = 0;
+  let checking: Promise<boolean> | null = null;
+  return async (t?: Transaction) => {
+    if (ready) return true;
+    if (checking) return checking;
+    if (Date.now() - checkedAt < 60_000) return false;
+    checkedAt = Date.now();
+    checking = sequelize.query<{ n: number }>(
+      "SELECT COUNT(*) AS n FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name IN (:tables)",
+      { replacements: { tables }, type: QueryTypes.SELECT, transaction: t }
+    ).then((rows) => (ready = Number(rows[0]?.n) === tables.length)).finally(() => { checking = null; });
+    return checking;
+  };
 };
+export const glReady = tablesReady(["tbl_chart_account", "tbl_gl_mapping", "tbl_journal_entry", "tbl_journal_line"]);
 
 // ---- ອັດຕາແລກປ່ຽນ: ສະກຸນຫຼັກ = 1, ອື່ນໆ = ອັດຕາຫຼ້າສຸດທີ່ rate_date ≤ ວັນທີ (ບໍ່ມີ → tbl_currency.reate) ----
 export const isBaseCurrency = (currency: any) => !currency || String(currency.name ?? "").toUpperCase() === BASE_CURRENCY;

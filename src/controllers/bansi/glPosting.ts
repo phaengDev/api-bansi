@@ -1,4 +1,4 @@
-import { Transaction } from "sequelize";
+import { Op, Transaction } from "sequelize";
 import moment from "moment";
 import Incomes from "../../models/incomeModel";
 import Expenses, { NOT_LINKED, isLinkedExpense } from "../../models/expenseModel";
@@ -86,9 +86,19 @@ export const postExpense = async (row: any, t: Transaction, actorId?: number | n
     { ...common, accountId: await entryAccountId(row.sub_category_id, 2, t), side: DEBIT, amount: round2(total - tax) },
   ];
   if (tax) lines.push({ ...common, accountId: await roleAccountId("VAT_INPUT", t), side: DEBIT, amount: tax });
-  lines.push({ ...common, accountId: cash.accountId, side: CREDIT, amount: total, treasuryAccountId: Number(row.acount_id_fk) });
+  lines.push({ ...common, 
+    accountId: cash.accountId, 
+    side: CREDIT, 
+    amount: total, 
+    treasuryAccountId: Number(row.acount_id_fk) });
   return postSource({
-    date, sourceType: "EXPENSE", sourceId: row._uuid, reference: row.number, description: row.expense_title, lines, actorId,
+    date, 
+    sourceType: "EXPENSE", 
+    sourceId: row._uuid, 
+    reference: row.number, 
+    description: row.expense_title, 
+    lines, 
+    actorId,
   }, t);
 };
 
@@ -104,8 +114,18 @@ export const postTransfer = async (row: any, t: Transaction, actorId?: number | 
     sourceId: row._uuid,
     description: row.description || `ໂອນເງິນ ${from.name} → ${to.name}`,
     lines: [
-      { accountId: to.accountId, side: DEBIT, amount, currencyId: to.currencyId, rate: to.rate, treasuryAccountId: Number(row.account_inid) },
-      { accountId: from.accountId, side: CREDIT, amount, currencyId: from.currencyId, rate: from.rate, treasuryAccountId: Number(row.account_outid) },
+      { accountId: to.accountId, 
+        side: DEBIT, 
+        amount, 
+        currencyId: to.currencyId, 
+        rate: to.rate, 
+        treasuryAccountId: Number(row.account_inid) },
+      { accountId: from.accountId, 
+        side: CREDIT, 
+        amount, 
+        currencyId: from.currencyId, 
+        rate: from.rate, 
+        treasuryAccountId: Number(row.account_outid) },
     ],
     actorId,
   }, t);
@@ -305,14 +325,16 @@ export const rebuildFromDocuments = async (actorId?: number | null) => {
   const transfers: any[] = await TransferMoney.findAll({ where: { status: ACTIVE }, order: [["_uuid", "ASC"]] });
   for (const row of transfers) await run("TRANSFER", row._uuid, `TRANSFER #${row._uuid}`, (t) => postTransfer(row, t, actorId));
 
-  const payrolls: any[] = await Payroll.findAll({ where: { status: 2 }, order: [["_uuid", "ASC"]] });
+  // ຈ່າຍໂດຍ HR ຕອນຍັງບໍ່ມີໂມດູນບັນຊີ (ບໍ່ມີ account_id) = ບໍ່ຢູ່ໃນສະໝຸດບັນຊີ
+  const fromAccount = { account_id: { [Op.ne]: null } };
+  const payrolls: any[] = await Payroll.findAll({ where: { status: 2, ...fromAccount }, order: [["_uuid", "ASC"]] });
   for (const row of payrolls) await run("PAYROLL", row._uuid, row.number ?? `PAYROLL #${row._uuid}`, (t) => postPayroll(row, t, actorId));
 
   // status 3 ກຳລັງຫັກຄືນ, 4 ຄືນຄົບແລ້ວ = ຈ່າຍເງິນແລ້ວ
-  const advances: any[] = await SalaryAdvance.findAll({ where: { status: [3, 4] }, order: [["_uuid", "ASC"]] });
+  const advances: any[] = await SalaryAdvance.findAll({ where: { status: [3, 4], ...fromAccount }, order: [["_uuid", "ASC"]] });
   for (const row of advances) await run("ADVANCE", row._uuid, row.number ?? `ADVANCE #${row._uuid}`, (t) => postAdvance(row, t, actorId));
   // ສະເພາະທີ່ບັນຊີຢືນຢັນແລ້ວ — ລໍຖ້າຢືນຢັນ = ເງິນຍັງບໍ່ເຂົ້າ
-  const repayments: any[] = await SalaryAdvanceRepayment.findAll({ where: { kind: 2, status: REPAY_CONFIRMED }, order: [["_uuid", "ASC"]] });
+  const repayments: any[] = await SalaryAdvanceRepayment.findAll({ where: { kind: 2, status: REPAY_CONFIRMED, ...fromAccount }, order: [["_uuid", "ASC"]] });
   for (const row of repayments) await run("ADVANCE_REPAY", row._uuid, `ADVANCE_REPAY #${row._uuid}`, (t) => postAdvanceRepayment(row, null, t, actorId));
 
   // ສຸດທ້າຍ: ຍອດເລີ່ມຕົ້ນຂອງແຕ່ລະບັນຊີເງິນຄັງ ໃຫ້ຍອດໃນສະໝຸດບັນຊີກົງກັບຍອດປັດຈຸບັນ (ຄິດໃໝ່ທຸກເທື່ອ)

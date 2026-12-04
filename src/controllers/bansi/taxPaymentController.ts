@@ -104,7 +104,7 @@ const recordDefaultOf = async (kind: number, t: Transaction) => {
 const ssoSplitOf = async (end: string, amount: number, t: Transaction) => {
   const [accrued] = await sequelize.query<{ emp: string; empr: string }>(
     `SELECT COALESCE(SUM(total_sso_employee), 0) AS emp, COALESCE(SUM(total_sso_employer), 0) AS empr
-     FROM tbl_payroll WHERE status = 2 AND ${PAYROLL_BOOKED_SQL} <= :end AND ${companySql()}`,
+     FROM tbl_payroll WHERE status = 2 AND account_id IS NOT NULL AND ${PAYROLL_BOOKED_SQL} <= :end AND ${companySql()}`,
     { type: QueryTypes.SELECT, replacements: { end }, transaction: t },
   );
   const [remitted] = await sequelize.query<{ emp: string; empr: string; legacy: string }>(

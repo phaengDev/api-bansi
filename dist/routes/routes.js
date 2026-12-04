@@ -643,10 +643,10 @@ router.post("/advance/create", salaryAccess_1.requireSalaryAccess, (0, permissio
 router.put("/advance/approve/:id", salaryAccess_1.requireSalaryAccess, (0, permission_1.requirePermission)("updates"), advanceController_1.approveAdvance);
 router.put("/advance/reject/:id", salaryAccess_1.requireSalaryAccess, (0, permission_1.requirePermission)("updates"), advanceController_1.rejectAdvance);
 router.put("/advance/cancel/:id", salaryAccess_1.requireSalaryAccess, (0, permission_1.requirePermission)("updates"), auditRoutes_1.AUDIT.advanceCancel, advanceController_1.cancelAdvance);
-router.put("/advance/pay/:id", accountingAccess_1.requireAccounting, (0, permission_1.requirePermission)("updates"), auditRoutes_1.AUDIT.advancePay, advanceController_1.payAdvance);
-router.put("/advance/unpay/:id", accountingAccess_1.requireAccounting, (0, permission_1.requirePermission)("updates"), auditRoutes_1.AUDIT.advanceUnpay, advanceController_1.unpayAdvance);
-router.put("/advance/repayment/confirm/:id", accountingAccess_1.requireAccounting, (0, permission_1.requirePermission)("updates"), auditRoutes_1.AUDIT.advanceRepayConfirm, advanceController_1.confirmAdvanceRepayment);
-router.put("/advance/repayment/reject/:id", accountingAccess_1.requireAccounting, (0, permission_1.requirePermission)("updates"), advanceController_1.rejectAdvanceRepayment);
+router.put("/advance/pay/:id", accountingAccess_1.requirePayAccess, (0, permission_1.requirePermission)("updates"), auditRoutes_1.AUDIT.advancePay, advanceController_1.payAdvance);
+router.put("/advance/unpay/:id", accountingAccess_1.requirePayAccess, (0, permission_1.requirePermission)("updates"), auditRoutes_1.AUDIT.advanceUnpay, advanceController_1.unpayAdvance);
+router.put("/advance/repayment/confirm/:id", accountingAccess_1.requirePayAccess, (0, permission_1.requirePermission)("updates"), auditRoutes_1.AUDIT.advanceRepayConfirm, advanceController_1.confirmAdvanceRepayment);
+router.put("/advance/repayment/reject/:id", accountingAccess_1.requirePayAccess, (0, permission_1.requirePermission)("updates"), advanceController_1.rejectAdvanceRepayment);
 router.put("/advance/schedule/:id", salaryAccess_1.requireSalaryAccess, (0, permission_1.requirePermission)("updates"), advanceController_1.updateAdvanceSchedule);
 router.post("/advance/repay/:id", salaryAccess_1.requireSalaryAccess, (0, permission_1.requirePermission)("updates"), advanceController_1.repayAdvance);
 router.delete("/advance/repayment/:id", salaryAccess_1.requireSalaryAccess, (0, permission_1.requirePermission)("deletes"), advanceController_1.deleteAdvanceRepayment);
@@ -698,8 +698,8 @@ router.delete("/payroll/line/:id", salaryAccess_1.requireSalaryAccess, (0, permi
 router.put("/payroll/submit/:id", salaryAccess_1.requireSalaryAccess, (0, permission_1.requirePermission)("updates"), auditRoutes_1.AUDIT.payrollSubmit, payrollController_1.submitPayroll);
 router.put("/payroll/recall/:id", salaryAccess_1.requireSalaryAccess, (0, permission_1.requirePermission)("updates"), auditRoutes_1.AUDIT.payrollRecall, payrollController_1.recallPayroll);
 router.put("/payroll/return/:id", accountingAccess_1.requireAccounting, (0, permission_1.requirePermission)("updates"), auditRoutes_1.AUDIT.payrollReturn, payrollController_1.returnPayroll);
-router.put("/payroll/pay/:id", accountingAccess_1.requireAccounting, (0, permission_1.requirePermission)("updates"), auditRoutes_1.AUDIT.payrollPay, payrollController_1.payPayroll);
-router.put("/payroll/unpay/:id", accountingAccess_1.requireAccounting, (0, permission_1.requirePermission)("updates"), auditRoutes_1.AUDIT.payrollUnpay, payrollController_1.unpayPayroll);
+router.put("/payroll/pay/:id", accountingAccess_1.requirePayAccess, (0, permission_1.requirePermission)("updates"), auditRoutes_1.AUDIT.payrollPay, payrollController_1.payPayroll);
+router.put("/payroll/unpay/:id", accountingAccess_1.requirePayAccess, (0, permission_1.requirePermission)("updates"), auditRoutes_1.AUDIT.payrollUnpay, payrollController_1.unpayPayroll);
 router.get("/accounting/pending", accountingAccess_1.requireAccounting, accountingDesk_1.getAccountingPending);
 router.get("/accounting/payroll/:id", accountingAccess_1.requireAccounting, payrollController_1.getPayrollForAccounting);
 // ສະລິບເງິນເດືອນຂອງຕົນເອງ (app ມືຖື) — ກ່ອນ /payroll/:id

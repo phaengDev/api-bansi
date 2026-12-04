@@ -129,7 +129,7 @@ import {
   previewPayrollLine, updatePayrollLine, deletePayrollLine, deletePayroll, payPayroll, unpayPayroll, getPayrollExpenseDefault, getPayrollTaxReport, getPayrollCycle,
   submitPayroll, recallPayroll, returnPayroll, getPayrollForAccounting } from "../controllers/hr/payrollController";
 import { getAccountingPending } from "../controllers/hr/accountingDesk";
-import { requireAccounting, requireSalaryOrAccounting } from "../middleware/accountingAccess";
+import { requireAccounting, requirePayAccess, requireSalaryOrAccounting } from "../middleware/accountingAccess";
 import {
   getMyLeaves, createMyLeave, cancelMyLeave, getLeaves, getLeaveBalance, approveLeave, rejectLeave, revokeLeave, getLeaveQuota, setLeaveQuota,
   getMyLeaveFile, getMyLeaveFileLink, openLeaveFile, downloadLeaveFile,
@@ -734,10 +734,10 @@ router.post("/advance/create", requireSalaryAccess, requirePermission("creates")
 router.put("/advance/approve/:id", requireSalaryAccess, requirePermission("updates"), approveAdvance);
 router.put("/advance/reject/:id", requireSalaryAccess, requirePermission("updates"), rejectAdvance);
 router.put("/advance/cancel/:id", requireSalaryAccess, requirePermission("updates"), AUDIT.advanceCancel, cancelAdvance);
-router.put("/advance/pay/:id", requireAccounting, requirePermission("updates"), AUDIT.advancePay, payAdvance);
-router.put("/advance/unpay/:id", requireAccounting, requirePermission("updates"), AUDIT.advanceUnpay, unpayAdvance);
-router.put("/advance/repayment/confirm/:id", requireAccounting, requirePermission("updates"), AUDIT.advanceRepayConfirm, confirmAdvanceRepayment);
-router.put("/advance/repayment/reject/:id", requireAccounting, requirePermission("updates"), rejectAdvanceRepayment);
+router.put("/advance/pay/:id", requirePayAccess, requirePermission("updates"), AUDIT.advancePay, payAdvance);
+router.put("/advance/unpay/:id", requirePayAccess, requirePermission("updates"), AUDIT.advanceUnpay, unpayAdvance);
+router.put("/advance/repayment/confirm/:id", requirePayAccess, requirePermission("updates"), AUDIT.advanceRepayConfirm, confirmAdvanceRepayment);
+router.put("/advance/repayment/reject/:id", requirePayAccess, requirePermission("updates"), rejectAdvanceRepayment);
 router.put("/advance/schedule/:id", requireSalaryAccess, requirePermission("updates"), updateAdvanceSchedule);
 router.post("/advance/repay/:id", requireSalaryAccess, requirePermission("updates"), repayAdvance);
 router.delete("/advance/repayment/:id", requireSalaryAccess, requirePermission("deletes"), deleteAdvanceRepayment);
@@ -790,8 +790,8 @@ router.delete("/payroll/line/:id", requireSalaryAccess, requirePermission("delet
 router.put("/payroll/submit/:id", requireSalaryAccess, requirePermission("updates"), AUDIT.payrollSubmit, submitPayroll);
 router.put("/payroll/recall/:id", requireSalaryAccess, requirePermission("updates"), AUDIT.payrollRecall, recallPayroll);
 router.put("/payroll/return/:id", requireAccounting, requirePermission("updates"), AUDIT.payrollReturn, returnPayroll);
-router.put("/payroll/pay/:id", requireAccounting, requirePermission("updates"), AUDIT.payrollPay, payPayroll);
-router.put("/payroll/unpay/:id", requireAccounting, requirePermission("updates"), AUDIT.payrollUnpay, unpayPayroll);
+router.put("/payroll/pay/:id", requirePayAccess, requirePermission("updates"), AUDIT.payrollPay, payPayroll);
+router.put("/payroll/unpay/:id", requirePayAccess, requirePermission("updates"), AUDIT.payrollUnpay, unpayPayroll);
 router.get("/accounting/pending", requireAccounting, getAccountingPending);
 router.get("/accounting/payroll/:id", requireAccounting, getPayrollForAccounting);
 // ສະລິບເງິນເດືອນຂອງຕົນເອງ (app ມືຖື) — ກ່ອນ /payroll/:id

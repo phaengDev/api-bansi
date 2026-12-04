@@ -69,7 +69,8 @@ const accountingAccess_1 = require("../../middleware/accountingAccess");
  * - HR: POST /advance/fetch, GET /advance/:id, POST /advance/create, PUT /advance/approve|reject|cancel/:id,
  *   PUT /advance/pay|unpay/:id, PUT /advance/schedule/:id, POST /advance/repay/:id, DELETE /advance/repayment/:id
  * ຈ່າຍເງິນ = ເງິນອອກຈາກບັນຊີເງິນຄັງສະກຸນກີບ + ລົງບັນຊີ ໜີ້ ເງິນລ່ວງໜ້າພະນັກງານ. ຫັກຄືນຜ່ານເງິນເດືອນ (payrollRules → ໃບເງິນເດືອນ):
- * ຈ່າຍເງິນເດືອນ = applyPayrollRepayments, ຍົກເລີກການຈ່າຍ = reversePayrollRepayments
+ * ຈ່າຍເງິນເດືອນ = applyPayrollRepayments, ຍົກເລີກການຈ່າຍ = reversePayrollRepayments.
+ * ບໍລິສັດທີ່ບໍ່ມີໂມດູນບັນຊີ (companyHasAccounting): HR ຈ່າຍ / ຮັບຄືນ ຈົບເລີຍ — ບໍ່ເລືອກບັນຊີເງິນຄັງ ແລະ ບໍ່ລົງບັນຊີ (account_id = null)
  */
 const PENDING = 1;
 const APPROVED = 2;
@@ -460,7 +461,7 @@ const approveAdvance = async (req, res) => {
         });
         await notifyAdvance(row, "ຄຳຂໍເບີກເງິນໄດ້ຮັບການອະນຸມັດແລ້ວ ✅", [
             `${kipText(schedule.amount)} · ຜ່ອນ ${schedule.installments} ເດືອນ ເລີ່ມຫັກ ${periodText(schedule.start_period)}`,
-            "ລໍຖ້າບັນຊີຈ່າຍເງິນ",
+            (await (0, accountingAccess_1.companyHasAccounting)()) ? "ລໍຖ້າບັນຊີຈ່າຍເງິນ" : "ລໍຖ້າຈ່າຍເງິນ",
             note,
         ], actor);
         await alertAccountingToPay(row, actor);
@@ -537,36 +538,40 @@ const payAdvance = async (req, res) => {
         const payDate = (0, journalHelpers_1.entryDateOf)(body.pay_date, "ວັນທີຈ່າຍ");
         if ("error" in payDate)
             return fail(400, payDate.error);
-        const accountId = Number(body.account_id);
-        if (!Number.isInteger(accountId))
-            return fail(400, "ກະລຸນາເລືອກບັນຊີທີ່ຈ່າຍເງິນ");
-        const account = await lakAccountOf(accountId, t);
-        if ("error" in account)
-            return fail(400, account.error);
         const amount = n(row.amount);
-        if (n(account.balance_treasury) < amount)
+        const hasBooks = await (0, accountingAccess_1.companyHasAccounting)();
+        const accountId = hasBooks ? Number(body.account_id) : null;
+        if (accountId !== null && !Number.isInteger(accountId))
+            return fail(400, "ກະລຸນາເລືອກບັນຊີທີ່ຈ່າຍເງິນ");
+        const account = accountId === null ? null : await lakAccountOf(accountId, t);
+        if (account && "error" in account)
+            return fail(400, account.error);
+        if (account && n(account.balance_treasury) < amount)
             return fail(400, "ຍອດເງິນທີ່ໃຊ້ໄດ້ຂອງບັນຊີບໍ່ພໍຈ່າຍເງິນເບີກ");
         const actor = Number((0, bansiHelpers_1.actorOf)(req)) || null;
         const number = docNumber(row._uuid);
         const employee = await employee_1.default.findByPk(row.employee_id, { attributes: ["emp_code", "first_name", "last_name"], transaction: t });
         const who = employee ? `${employee.emp_code} ${[employee.first_name, employee.last_name].filter(Boolean).join(" ")}` : "";
-        await (0, accountMovement_1.moveBalance)(account, {
-            direction: accountMovement_1.MOVE_OUT, amount, source: "ADVANCE", sourceId: row._uuid, docNumber: number, date: payDate.date,
-            description: `ຈ່າຍເງິນເບີກລ່ວງໜ້າ ${who}`.trim().slice(0, 255), actorId: actor,
-        }, t);
+        if (account) {
+            await (0, accountMovement_1.moveBalance)(account, {
+                direction: accountMovement_1.MOVE_OUT, amount, source: "ADVANCE", sourceId: row._uuid, docNumber: number, date: payDate.date,
+                description: `ຈ່າຍເງິນເບີກລ່ວງໜ້າ ${who}`.trim().slice(0, 255), actorId: actor,
+            }, t);
+        }
         await row.update({
             status: payrollRules_1.ADVANCE_ACTIVE, number, account_id: accountId, pay_date: payDate.date,
             start_period: await openPeriodFrom(row.start_period, t), paidbyid: actor, paidAt: new Date(), updatedAt: new Date(),
         }, { transaction: t });
         // ລົງບັນຊີຄູ່ — ບໍ່ສຳເລັດ (ເຊັ່ນ ຍັງບໍ່ຜູກບັນຊີ, ປີປິດແລ້ວ) = ບໍ່ຈ່າຍ
-        await (0, glPosting_1.postAdvance)(row, t, actor);
+        if (account)
+            await (0, glPosting_1.postAdvance)(row, t, actor);
         await t.commit();
         await syncEmployee(row);
         await notifyAdvance(row, "ຈ່າຍເງິນເບີກລ່ວງໜ້າໃຫ້ແລ້ວ 💵", [
             `${kipText(amount)} · ຫັກຈາກເງິນເດືອນ ${kipText(row.monthly_deduction)}/ເດືອນ ເລີ່ມ ${periodText(row.start_period)}`,
         ], actor);
         await (0, accountingDesk_1.notifyUser)(row.reviewedbyid, {
-            title: "ບັນຊີຈ່າຍເງິນເບີກແລ້ວ ✅", body: `${who} · ${kipText(amount)} · ${number}`.trim(), ref: `hr-advance:${row._uuid}`, actorId: actor,
+            title: hasBooks ? "ບັນຊີຈ່າຍເງິນເບີກແລ້ວ ✅" : "ຈ່າຍເງິນເບີກແລ້ວ ✅", body: `${who} · ${kipText(amount)} · ${number}`.trim(), ref: `hr-advance:${row._uuid}`, actorId: actor,
         });
         await reply(res, row._uuid, "ຈ່າຍເງິນເບີກແລ້ວ");
     }
@@ -673,11 +678,18 @@ const notifySettled = (rows, actor) => (0, notificationController_1.notify)(rows
     ref: `advance:${row._uuid}`,
     createdbyid: actor,
 })));
+/** ແຈ້ງພະນັກງານວ່າໄດ້ຮັບເງິນທີ່ສົ່ງຄືນແລ້ວ (+ ຄືນຄົບ) */
+const notifyRepaid = async (row, amount, settled, actor) => {
+    await notifyAdvance(row, "ໄດ້ຮັບເງິນເບີກທີ່ສົ່ງຄືນແລ້ວ ✅", [`${kipText(amount)} · ຄົງເຫຼືອ ${kipText(leftOf(row))}`], actor);
+    if (settled)
+        await notifySettled([row], actor);
+};
 /** ຍອດທີ່ HR ບັນທຶກວ່າຮັບຄືນ ແຕ່ບັນຊີຍັງບໍ່ຢືນຢັນ (ຍັງບໍ່ນັບໃນ repaid) */
 const pendingRepaidOf = async (advanceId, t) => n(await salaryAdvanceRepayment_1.default.sum("amount", { where: { advance_id: advanceId, status: salaryAdvanceRepayment_1.REPAY_PENDING }, transaction: t }));
 /**
  * POST /advance/repay/:id { amount, repay_date?, note? } — HR ບັນທຶກວ່າພະນັກງານສົ່ງເງິນເບີກຄືນ (ເງິນສົດ / ໂອນ, ເຊັ່ນ ກ່ອນລາອອກ):
- * ຍັງບໍ່ເຂົ້າບັນຊີ — ລໍຖ້າບັນຊີຢືນຢັນວ່າເງິນເຂົ້າບັນຊີໃດ (PUT /advance/repayment/confirm/:id). ບໍ່ເກີນຍອດຄ້າງ − ທີ່ລໍຖ້າຢູ່
+ * ຍັງບໍ່ເຂົ້າບັນຊີ — ລໍຖ້າບັນຊີຢືນຢັນວ່າເງິນເຂົ້າບັນຊີໃດ (PUT /advance/repayment/confirm/:id). ບໍ່ເກີນຍອດຄ້າງ − ທີ່ລໍຖ້າຢູ່.
+ * ບໍລິສັດທີ່ບໍ່ມີໂມດູນບັນຊີ = ນັບເປັນຄືນແລ້ວທັນທີ
  */
 const repayAdvance = async (req, res) => {
     const t = await salaryAdvance_1.default.sequelize.transaction();
@@ -703,11 +715,20 @@ const repayAdvance = async (req, res) => {
             return fail(400, date.error);
         const actor = Number((0, bansiHelpers_1.actorOf)(req)) || null;
         const note = text(body.note) ?? `ຮັບຄືນເງິນເບີກ ${row.number ?? ""}`.trim();
+        const hasBooks = await (0, accountingAccess_1.companyHasAccounting)();
         const repayment = await salaryAdvanceRepayment_1.default.create({
             advance_id: row._uuid, employee_id: row.employee_id, kind: BY_CASH, amount, repay_date: date.date, account_id: null, note,
-            status: salaryAdvanceRepayment_1.REPAY_PENDING, createdbyid: actor,
+            status: hasBooks ? salaryAdvanceRepayment_1.REPAY_PENDING : salaryAdvanceRepayment_1.REPAY_CONFIRMED, createdbyid: actor,
+            ...(hasBooks ? {} : { confirmedbyid: actor, confirmedAt: new Date() }),
         }, { transaction: t });
+        const settled = hasBooks ? false : await applyRepaid(row, amount, t);
         await t.commit();
+        if (!hasBooks) {
+            await syncEmployee(row);
+            await notifyRepaid(row, amount, settled, actor);
+            await reply(res, row._uuid, settled ? "ຮັບຄືນຄົບແລ້ວ" : "ບັນທຶກຮັບເງິນຄືນແລ້ວ");
+            return;
+        }
         const employee = await employee_1.default.findByPk(row.employee_id, { attributes: ["emp_code", "first_name", "last_name"] });
         await (0, accountingDesk_1.notifyAccounting)({
             title: "ຮັບເງິນຄືນຈາກພະນັກງານ ລໍຖ້າບັນຊີຢືນຢັນ 💰",
@@ -747,29 +768,31 @@ const confirmAdvanceRepayment = async (req, res) => {
         const date = (0, journalHelpers_1.entryDateOf)(body.repay_date ?? repayment.repay_date, "ວັນທີຮັບຄືນ");
         if ("error" in date)
             return fail(400, date.error);
-        const accountId = Number(body.account_id);
-        if (!Number.isInteger(accountId))
+        const accountId = (await (0, accountingAccess_1.companyHasAccounting)()) ? Number(body.account_id) : null;
+        if (accountId !== null && !Number.isInteger(accountId))
             return fail(400, "ກະລຸນາເລືອກບັນຊີທີ່ເງິນເຂົ້າ");
-        const account = await lakAccountOf(accountId, t);
-        if ("error" in account)
+        const account = accountId === null ? null : await lakAccountOf(accountId, t);
+        if (account && "error" in account)
             return fail(400, account.error);
         const actor = Number((0, bansiHelpers_1.actorOf)(req)) || null;
         await repayment.update({
             account_id: accountId, repay_date: date.date, status: salaryAdvanceRepayment_1.REPAY_CONFIRMED, confirmedbyid: actor, confirmedAt: new Date(), updatedAt: new Date(),
         }, { transaction: t });
-        await (0, accountMovement_1.moveBalance)(account, {
-            direction: accountMovement_1.MOVE_IN, amount, source: "ADVANCE_REPAY", sourceId: repayment._uuid, docNumber: row.number, date: date.date,
-            description: repayment.note ?? `ຮັບຄືນເງິນເບີກ ${row.number ?? ""}`.trim(), actorId: actor,
-        }, t);
+        if (account) {
+            await (0, accountMovement_1.moveBalance)(account, {
+                direction: accountMovement_1.MOVE_IN, amount, source: "ADVANCE_REPAY", sourceId: repayment._uuid, docNumber: row.number, date: date.date,
+                description: repayment.note ?? `ຮັບຄືນເງິນເບີກ ${row.number ?? ""}`.trim(), actorId: actor,
+            }, t);
+        }
         const settled = await applyRepaid(row, amount, t);
-        await (0, glPosting_1.postAdvanceRepayment)(repayment, row.number, t, actor);
+        if (account)
+            await (0, glPosting_1.postAdvanceRepayment)(repayment, row.number, t, actor);
         await t.commit();
         await syncEmployee(row);
-        await notifyAdvance(row, "ໄດ້ຮັບເງິນເບີກທີ່ສົ່ງຄືນແລ້ວ ✅", [`${kipText(amount)} · ຄົງເຫຼືອ ${kipText(leftOf(row))}`], actor);
-        if (settled)
-            await notifySettled([row], actor);
+        await notifyRepaid(row, amount, settled, actor);
         await (0, accountingDesk_1.notifyUser)(repayment.createdbyid, {
-            title: "ບັນຊີຢືນຢັນຮັບເງິນຄືນແລ້ວ ✅", body: `${row.number ?? ""} · ${kipText(amount)} · ${account.acountName ?? ""}`.trim(),
+            title: account ? "ບັນຊີຢືນຢັນຮັບເງິນຄືນແລ້ວ ✅" : "ຢືນຢັນຮັບເງິນຄືນແລ້ວ ✅",
+            body: [row.number, kipText(amount), account?.acountName].filter(Boolean).join(" · "),
             ref: `hr-advance:${row._uuid}`, actorId: actor,
         });
         await reply(res, row._uuid, settled ? "ຮັບຄືນຄົບແລ້ວ" : "ຢືນຢັນຮັບເງິນແລ້ວ");
@@ -835,7 +858,7 @@ const deleteAdvanceRepayment = async (req, res) => {
             await reply(res, row._uuid, "ລຶບລາຍການທີ່ລໍຖ້າແລ້ວ");
             return;
         }
-        if (!(await (0, accountingAccess_1.isAccounting)(req)))
+        if (!(await (0, accountingAccess_1.canHandlePay)(req)))
             return fail(403, "ເງິນເຂົ້າບັນຊີແລ້ວ — ສະເພາະຝ່າຍບັນຊີຍົກເລີກໄດ້");
         const actor = Number((0, bansiHelpers_1.actorOf)(req)) || null;
         const account = repayment.account_id ? await treasuryAcount_1.default.findByPk(repayment.account_id, { transaction: t, lock: t.LOCK.UPDATE }) : null;

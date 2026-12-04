@@ -91,7 +91,7 @@ const recordDefaultOf = async (kind, t) => {
  */
 const ssoSplitOf = async (end, amount, t) => {
     const [accrued] = await database_1.default.query(`SELECT COALESCE(SUM(total_sso_employee), 0) AS emp, COALESCE(SUM(total_sso_employer), 0) AS empr
-     FROM tbl_payroll WHERE status = 2 AND ${glPosting_1.PAYROLL_BOOKED_SQL} <= :end AND ${(0, tenant_1.companySql)()}`, { type: sequelize_1.QueryTypes.SELECT, replacements: { end }, transaction: t });
+     FROM tbl_payroll WHERE status = 2 AND account_id IS NOT NULL AND ${glPosting_1.PAYROLL_BOOKED_SQL} <= :end AND ${(0, tenant_1.companySql)()}`, { type: sequelize_1.QueryTypes.SELECT, replacements: { end }, transaction: t });
     const [remitted] = await database_1.default.query(`SELECT COALESCE(SUM(sso_employee), 0) AS emp, COALESCE(SUM(sso_employer), 0) AS empr,
             COALESCE(SUM(CASE WHEN sso_employee IS NULL THEN amount ELSE 0 END), 0) AS legacy
      FROM tbl_tax_payment WHERE status = 1 AND tax_kind = ${SSO} AND ${(0, tenant_1.companySql)()}`, { type: sequelize_1.QueryTypes.SELECT, transaction: t });
