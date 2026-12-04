@@ -57,7 +57,15 @@ type CrudOptions = {
  * create (ລະຫັດບໍ່ຊ້ຳ + maxid), update (ແກ້ສະເພາະຖັນທີ່ອະນຸຍາດ). ບໍ່ມີລຶບ — ປິດໃຊ້ງານດ້ວຍ status.
  */
 export const createCrudHandlers = (model: ModelStatic<any>, options: CrudOptions) => {
-  const { codeField, fields, order, required = [], include, prepare, afterSave, label } = options;
+  const { codeField, 
+    fields, 
+    order, 
+    required = [], 
+    include, 
+    prepare, 
+    afterSave, 
+    label
+   } = options;
 
   const codeTaken = async (code: string, exceptId?: string | number) => {
     const where: WhereOptions = { [codeField]: code };
