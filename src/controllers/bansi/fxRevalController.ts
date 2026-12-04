@@ -106,10 +106,10 @@ const compute = async (month: string, t?: Transaction) => {
   const { currencies, treasuries, loans, docs, previous } = await foreignBalances(end, t);
   const names = new Map(currencies.map((c) => [Number(c.id), c.name]));
   const balances: Omit<Item, "rate" | "target" | "diff">[] = [];
-  /** ສະກຸນຕ່າງປະເທດເທົ່ານັ້ນ */
-  const add = (currencyId: unknown, item: Omit<Item, "rate" | "target" | "diff" | "currency" | "currency_id">) => {
+  /** ສະກຸນຕ່າງປະເທດເທົ່ານັ້ນ (ລຳດັບຊ່ອງໃນຄຳຕອບຄືເດີມ: ຊື່ ແລ້ວ ສະກຸນ ແລ້ວ ຍອດ) */
+  const add = (currencyId: unknown, { kind, label, ...amounts }: Omit<Item, "rate" | "target" | "diff" | "currency" | "currency_id">) => {
     const currency = names.get(Number(currencyId));
-    if (currency && currency.toUpperCase() !== "LAK") balances.push({ ...item, currency, currency_id: Number(currencyId) });
+    if (currency && currency.toUpperCase() !== "LAK") balances.push({ kind, label, currency, currency_id: Number(currencyId), ...amounts });
   };
   for (const r of treasuries) {
     add(r.currency_id, {
