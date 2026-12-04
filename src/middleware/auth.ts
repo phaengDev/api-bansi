@@ -6,6 +6,7 @@ import jwt, { JwtPayload } from "jsonwebtoken";
 import { adminJwtConfig } from "../config/jwtConfig";
 import Employee from "../models/employee";
 import Company from "../models/company";
+import { activeAccount } from "../queries/session";
 import { runAsCompany } from "../utils/tenant";
 // import TypeUser from "../models/typeUserModel";
 // import * as jwt,{ JwtPayload } from "jsonwebtoken"; // if NO esModuleInterop
@@ -91,8 +92,7 @@ export const login = async (req: Request, res: Response) => {
  */
 export const checkSession = async (req: Request, res: Response) => {
   try {
-    const user = await Users.findOne({ where: { user_uuid: Number(req.user?.sub), status: 1 }, attributes: ["user_uuid"] });
-    if (!user) {
+    if (!(await activeAccount(req.user?.sub))) {
       res.status(401).json({ status: "401", message: "ບັນຊີນີ້ຖືກປິດໃຊ້ງານ" });
       return;
     }

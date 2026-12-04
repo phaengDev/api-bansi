@@ -5,7 +5,7 @@ import Company from "../../models/company";
 import District from "../../models/district";
 import { deleteFile } from "../../utils/uploadFile";
 import { actorOf, sendError } from "../bansi/bansiHelpers";
-import { loadAccountSetting } from "../bansi/accountSettingController";
+import { accountSetting, loadAccountSetting } from "../bansi/accountSettingController";
 import { COMPANY_FOLDER, companyLogoUrl, districtInclude } from "./hrHelpers";
 import { syncDraftPayrolls } from "./payrollController";
 import { ownCompanyWhere } from "../../utils/tenant";
@@ -59,7 +59,7 @@ const companyData = async () => {
   const plan = await planOf(row._uuid);
   return {
     ...data,
-    tax_id: (await loadAccountSetting()).tax_id ?? null,
+    tax_id: (await accountSetting()).tax_id ?? null,
     modules: ALL_MODULES.filter((code) => plan.modules.has(code)),
     plan_expired: isExpired(plan),
   };

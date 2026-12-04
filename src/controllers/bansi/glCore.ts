@@ -11,6 +11,7 @@ import ExchangeRate from "../../models/exchangeRate";
 import Currency from "../../models/currencyModel";
 import { issueDocNumber } from "./docNumberingController";
 import { companySql } from "../../utils/tenant";
+import { isBaseCurrencyId } from "../../queries/currencies";
 
 /**
  * ແກນຂອງລະບົບບັນຊີຄູ່ (double-entry): ຜັງບັນຊີ 5 ກຸ່ມ, ການຜູກບັນຊີ, ອັດຕາແລກປ່ຽນ, ການລັອກງວດ
@@ -117,15 +118,15 @@ export const glReady = tablesReady(["tbl_chart_account", "tbl_gl_mapping", "tbl_
 // ---- ອັດຕາແລກປ່ຽນ: ສະກຸນຫຼັກ = 1, ອື່ນໆ = ອັດຕາຫຼ້າສຸດທີ່ rate_date ≤ ວັນທີ (ບໍ່ມີ → tbl_currency.reate) ----
 export const isBaseCurrency = (currency: any) => !currency || String(currency.name ?? "").toUpperCase() === BASE_CURRENCY;
 
-export const rateOf = async (currencyId: number | null | undefined, date: string, t: Transaction) => {
-  if (!currencyId) return 1;
-  const currency: any = await Currency.findByPk(currencyId, { transaction: t });
-  if (isBaseCurrency(currency)) return 1;
+export const rateOf = async (currencyId: number | null | undefined, date: string, t?: Transaction) => {
+  if (!currencyId || (await isBaseCurrencyId(currencyId))) return 1;
   const row: any = await ExchangeRate.findOne({
     where: { currencyId, status: 1, rate_date: { [Op.lte]: date } },
     order: [["rate_date", "DESC"], ["createdAt", "DESC"]],
+    attributes: ["rate"],
     transaction: t,
   });
+  const currency: any = Number(row?.rate) ? null : await Currency.findByPk(currencyId, { transaction: t });
   const rate = Number(row?.rate) || Number(currency?.reate) || 0;
   if (!(rate > 0)) throw new GlError(`ຍັງບໍ່ມີອັດຕາແລກປ່ຽນຂອງ ${currency?.name ?? currencyId} — ຕັ້ງຢູ່ ຕັ້ງຄ່າບັນຊີ → ອັດຕາແລກປ່ຽນ`);
   return rate;

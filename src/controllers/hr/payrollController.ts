@@ -19,7 +19,7 @@ import { MOVE_IN, MOVE_OUT, moveBalance } from "../bansi/accountMovement";
 import { isBaseCurrency, replyGlError, reverseSource } from "../bansi/glCore";
 import { postPayroll } from "../bansi/glPosting";
 import {
-  DEFAULT_SETTINGS, LINE_MODES, MODE_MANUAL, MODE_POLICY, NO_ADVANCE, NO_OVERTIME, advancesByEmployee, computeLine, findPayrollSetting,
+  DEFAULT_SETTINGS, LINE_MODES, MODE_MANUAL, MODE_POLICY, NO_ADVANCE, NO_OVERTIME, advancesByEmployee, computeLine, findPayrollSetting, payrollSetting,
   loadPayrollSettings, overtimeByEmployee, parseBrackets, presentSettings, type AdvanceTotals, type OvertimeTotals,
 } from "./payrollRules";
 import {
@@ -292,7 +292,8 @@ export const getPayrollSetting = async (_req: Request, res: Response) => {
   try {
     // ສົ່ງຄ່າທີ່ຕັ້ງໄວ້ແທ້ (ບໍ່ແມ່ນຄ່າທີ່ໃຊ້ຄິດ) ບໍ່ດັ່ງນັ້ນບັນທຶກຈາກໜ້າຕັ້ງຄ່າ ຈະທັບ tax_enabled ເປັນ 0;
     // tax_locked = ບໍລິສັດແບບທຳມະດາ — ບໍ່ຫັກອາກອນລາຍໄດ້ (ໜ້າຕັ້ງຄ່າປິດສ່ວນອາກອນໄວ້)
-    res.status(200).json({ data: presentSettings(await findPayrollSetting()), defaults: DEFAULT_SETTINGS, tax_locked: await isSimpleMode() });
+    const [row, simple] = await Promise.all([payrollSetting(), isSimpleMode()]);
+    res.status(200).json({ data: presentSettings(row), defaults: DEFAULT_SETTINGS, tax_locked: simple });
   } catch (error) {
     sendError(res, error, "Error getting payroll setting");
   }

@@ -1,5 +1,5 @@
 import { Request, Response, NextFunction } from "express";
-import Users from "../models/userModel";
+import { activeAccount, type Account } from "../queries/session";
 import { EMPLOYEE_TOKEN } from "./auth";
 import { EXPIRED_MESSAGE } from "../utils/plans";
 import { companyExpired } from "./planAccess";
@@ -10,21 +10,16 @@ export type PermissionFlag = "creates" | "updates" | "deletes";
 const ALLOWED = 1;
 
 /** ຜູ້ໃຊ້ທີ່ login (sub ຂອງ JWT) ທີ່ຍັງເປີດໃຊ້ງານ — ບໍ່ພົບ = null */
-export const currentUser = async (req: Request) => {
+export const currentUser = async (req: Request) =>
   // token ຂອງ app ພະນັກງານ (sub = employee _uuid) ບໍ່ແມ່ນຜູ້ໃຊ້ລະບົບ — ບໍ່ໃຫ້ເລກ id ໄປກົງກັບ tbl_users ໂດຍບັງເອີນ
-  if (req.user?.typ === EMPLOYEE_TOKEN) return null;
-  const id = Number(req.user?.sub);
-  if (!Number.isInteger(id) || id <= 0) return null;
-  const user = await Users.findByPk(id, { attributes: ["user_uuid", "status", "creates", "updates", "deletes", "password"] });
-  return user && Number(user.status) === 1 ? user : null;
-};
+  (req.user?.typ === EMPLOYEE_TOKEN ? null : activeAccount(req.user?.sub));
 
-export const hasPermission = (user: Users | null, flag: PermissionFlag) => !!user && Number(user[flag]) === ALLOWED;
+export const hasPermission = (user: Pick<Account, PermissionFlag> | null, flag: PermissionFlag) => !!user && Number(user[flag]) === ALLOWED;
 
 const LABELS: Record<PermissionFlag, string> = { creates: "ເພີ່ມ", updates: "ແກ້ໄຂ", deletes: "ລຶບ" };
 
 /**
- * ກວດສິດຂອງຜູ້ໃຊ້ຈາກຖານຂໍ້ມູນທຸກເທື່ອ (ບໍ່ເຊື່ອຄ່າໃນ localStorage ຂອງໜ້າເວັບ) — ໃຊ້ຫຼັງ verifyToken.
+ * ກວດສິດຂອງຜູ້ໃຊ້ຈາກຖານຂໍ້ມູນ (queries/session — ບໍ່ເຊື່ອຄ່າໃນ localStorage ຂອງໜ້າເວັບ) — ໃຊ້ຫຼັງ verifyToken.
  * ບໍ່ມີສິດ = 403; ໃຫ້ຫຼາຍ flag = ມີສິດໃດສິດໜຶ່ງກໍ່ຜ່ານ; ແພັກເກດຂອງບໍລິສັດໝົດອາຍຸ = 402 (ອ່ານໄດ້ຢ່າງດຽວ)
  */
 export const requirePermission = (...flags: PermissionFlag[]) => async (req: Request, res: Response, next: NextFunction) => {

@@ -7,7 +7,6 @@ import Employee from "../../models/employee";
 import Department from "../../models/department";
 import Position from "../../models/position";
 import Holiday from "../../models/holiday";
-import Users from "../../models/userModel";
 import { actorOf, decodeId, sendError, toDateOnly } from "../bansi/bansiHelpers";
 import { syncDraftPayrollForDates } from "./payrollController";
 import { currentPayrollPeriod, cycleOf, lockedDateChecker, lockedPeriodOn } from "./payCycle";
@@ -28,6 +27,7 @@ import {
 } from "./workSchedule";
 import Shift from "../../models/shift";
 import Branch from "../../models/branch";
+import { activeAccount } from "../../queries/session";
 
 /**
  * ການເຂົ້າ-ອອກວຽກ:
@@ -161,10 +161,8 @@ export const selfEmployee = async (req: Request): Promise<{ employee: Employee }
     return { employee };
   }
   // token ຂອງຜູ້ໃຊ້ລະບົບ — ຕ້ອງຜູກກັບພະນັກງານ
-  const user: any = Number.isInteger(id) && id > 0
-    ? await Users.findByPk(id, { attributes: ["user_uuid", "status", "employee_id"] })
-    : null;
-  if (!user || Number(user.status) !== 1) return { code: 401, message: "ບັນຊີຜູ້ໃຊ້ຖືກປິດໃຊ້ງານ" };
+  const user = await activeAccount(id);
+  if (!user) return { code: 401, message: "ບັນຊີຜູ້ໃຊ້ຖືກປິດໃຊ້ງານ" };
   if (!user.employee_id) return { code: 400, message: "ບັນຊີນີ້ບໍ່ໄດ້ຜູກກັບພະນັກງານ — ຕິດຕໍ່ HR" };
   const employee = await Employee.findByPk(user.employee_id, { include: employeeInclude });
   if (!employee || Number(employee.work_status) !== WORKING) return { code: 400, message: "ພະນັກງານນີ້ບໍ່ໄດ້ເຮັດວຽກຢູ່ແລ້ວ" };

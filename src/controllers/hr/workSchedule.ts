@@ -2,15 +2,15 @@ import moment from "moment";
 import { Op, Transaction } from "sequelize";
 import Attendance from "../../models/attendance";
 import Branch from "../../models/branch";
-import Company from "../../models/company";
 import Shift from "../../models/shift";
 import ShiftRoster from "../../models/shiftRoster";
-import { loadAccountSetting } from "../bansi/accountSettingController";
+import { accountSetting } from "../bansi/accountSettingController";
 import { loadTimeline, valueAt, type Timeline } from "./movementTimeline";
 import {
   PRESENT, buildRules, dayStateOf, employedOn, findCompany, holidaysBetween, parseDaysOff, workRulesOf,
   type DayState, type EmploymentRef, type WorkRules,
 } from "./workCalendar";
+import type { CompanyRow } from "../../queries/settings";
 
 /**
  * ເວລາເຮັດວຽກຂອງແຕ່ລະຄົນແຕ່ລະມື້ — ບ່ອນດຽວທີ່ການເຂົ້າ-ອອກວຽກ, ລາພັກ, OT ແລະ ເງິນເດືອນ ໃຊ້ຮ່ວມກັນ.
@@ -25,7 +25,7 @@ export type HrFeatures = { useBranches: boolean; useShifts: boolean };
 
 /** ບໍລິສັດເປີດໃຊ້ສາຂາ / ກະ ບໍ່ */
 export const hrFeatures = async (t?: Transaction): Promise<HrFeatures> => {
-  const setting = await loadAccountSetting(t);
+  const setting = await accountSetting(t);
   return { useBranches: Number(setting.use_branches) === 1, useShifts: Number(setting.use_shifts) === 1 };
 };
 
@@ -67,7 +67,7 @@ export const shiftRulesOf = (shift: Pick<Shift, "work_start" | "work_end" | "bre
   );
 
 export type Schedule = HrFeatures & {
-  company: Company | null;
+  company: CompanyRow | null;
   base: WorkRules;
   branchRules: Map<number, WorkRules>;
   shifts: Map<number, Shift>;
@@ -256,7 +256,7 @@ export type ScanZone = {
 
 const decimal = (value: unknown) => (value === null || value === undefined ? null : Number(value));
 
-export const headOfficeZone = (company: Company): ScanZone => ({
+export const headOfficeZone = (company: CompanyRow): ScanZone => ({
   branch_id: null,
   name: company.name_la,
   latitude: decimal(company.latitude),
@@ -283,7 +283,7 @@ export const branchZone = (branch: Branch): ScanZone => ({
  */
 export const scanZonesOf = async (
   emp: { branch_id?: number | null; scan_any_branch?: number | null },
-  company: Company,
+  company: CompanyRow,
   useBranches: boolean,
 ) => {
   const head = headOfficeZone(company);

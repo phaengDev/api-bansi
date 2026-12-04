@@ -18,9 +18,10 @@ import { actorOf, toDateOnly } from "../bansi/bansiHelpers";
 import { todayLao } from "../bansi/journalHelpers";
 import { districtInclude } from "../hr/hrHelpers";
 import {
-  LENT, applyStart, assertAccount, baseCurrencyId, currencyDecimals, currencyMap, fail, installmentsOf, nextCode, paymentsOf,
-  presentLoan, presentPayments, summarize, treasuryCurrencyId, undoStart, writeInstallments,
+  LENT, applyStart, assertAccount, fail, installmentsOf, nextCode, paymentsOf, presentLoan, presentPayments, summarize,
+  treasuryCurrencyId, undoStart, writeInstallments,
 } from "../bansi/loanController";
+import { baseCurrencyId, currencyDecimals, currencyMap } from "../../queries/currencies";
 import { buildSchedule, decimalsOf, roundTo, termsError } from "../../utils/loanSchedule";
 import { PENALTY_WAIVED, PENALTY_WAIVE_PENDING, agingOf, closedSpecially, penaltyState, specialSummary, userNames } from "./creditPenalty";
 
@@ -512,7 +513,7 @@ const checkApplication = async (app: { customer_id: number; product_id: number; 
   if (Number(product.borrower_type) !== 3 && Number(product.borrower_type) !== Number(customer.customer_type)) {
     throw new GlError(`${product.name_la} ສຳລັບ${Number(product.borrower_type) === 1 ? "ບຸກຄົນ" : "ນິຕິບຸກຄົນ"}ເທົ່ານັ້ນ`);
   }
-  const decimals = await currencyDecimals(product.currency_id, t);
+  const decimals = await currencyDecimals(product.currency_id);
   const issues: string[] = [];
   if (!(app.amount >= num(product.min_amount) && app.amount <= num(product.max_amount))) {
     issues.push(`ວົງເງິນຂອງ ${product.name_la}: ${num(product.min_amount).toLocaleString("en-US")} – ${num(product.max_amount).toLocaleString("en-US")}`);
@@ -965,9 +966,9 @@ export const disburseApplication = async (req: Request<{ id: string }>, res: Res
     if (date > todayLao()) throw new GlError("ວັນທີປ່ອຍກູ້ ຕ້ອງບໍ່ເກີນມື້ນີ້");
     const treasuryId = Number(req.body?.treasury_account_id);
     if (!treasuryId) throw new GlError("ກະລຸນາເລືອກບັນຊີທີ່ຈ່າຍເງິນ");
-    const currencyId = Number(app.currency_id) || (await baseCurrencyId(t));
+    const currencyId = Number(app.currency_id) || (await baseCurrencyId());
     if ((await treasuryCurrencyId(treasuryId, t)) !== Number(currencyId)) throw new GlError("ບັນຊີເງິນຄັງຕ້ອງເປັນສະກຸນດຽວກັບສັນຍາ");
-    const decimals = await currencyDecimals(currencyId, t);
+    const decimals = await currencyDecimals(currencyId);
     const amount = num(app.approved_amount);
     const term = Number(app.approved_term);
     const rate = Number(app.approved_rate);

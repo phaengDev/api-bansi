@@ -2,7 +2,6 @@ import { Request, Response } from "express";
 import { Op } from "sequelize";
 import Users from "../../models/userModel";
 import Employee from "../../models/employee";
-import MainMenu from "../../models/mainMenuModel";
 import Payroll, { PAYROLL_SUBMITTED } from "../../models/payroll";
 import SalaryAdvance from "../../models/salaryAdvance";
 import SalaryAdvanceRepayment, { REPAY_PENDING } from "../../models/salaryAdvanceRepayment";
@@ -13,6 +12,7 @@ import { WORKING, todayLao } from "./workCalendar";
 import { fullName } from "./approvers";
 import { sendError } from "../bansi/bansiHelpers";
 import { advanceRepayments, outstandingAdvances, paidAdvances, paidPayrolls } from "../../queries/hr/payments";
+import { menuIdOf } from "../../queries/menus";
 import { userNames } from "../../queries/users";
 
 /**
@@ -27,16 +27,18 @@ const ADVANCE_APPROVED = 2;
 /** ພະນັກງານທີ່ເປັນ "ບັນຊີ": ບັນຊີຜູ້ໃຊ້ໃຊ້ງານ, ຜູກກັບພະນັກງານທີ່ຍັງເຮັດວຽກ, ມີສິດເມນູ ບັນທຶກບັນຊີປະຈຳວັນ */
 export const accountingEmployeeIds = async () => {
   if ((await menusBlockedForCompany()).has(ACCOUNTING_MENU_PATH)) return [];
-  const menu = await MainMenu.findOne({ where: { types: 2, path: ACCOUNTING_MENU_PATH }, attributes: ["_uuid"], order: [["_uuid", "ASC"]] });
-  const users = await Users.findAll({
-    where: { status: 1, employee_id: { [Op.ne]: null } },
-    attributes: ["employee_id", "menu_access"],
-    include: [{ model: Employee, as: "employee", attributes: ["_uuid"], where: { work_status: WORKING }, required: true }],
-  });
+  const [menuId, users] = await Promise.all([
+    menuIdOf(ACCOUNTING_MENU_PATH),
+    Users.findAll({
+      where: { status: 1, employee_id: { [Op.ne]: null } },
+      attributes: ["employee_id", "menu_access"],
+      include: [{ model: Employee, as: "employee", attributes: ["_uuid"], where: { work_status: WORKING }, required: true }],
+    }),
+  ]);
   return [...new Set(users
     .filter((u) => {
       const allowed = readMenuAccess(u.menu_access);
-      return !allowed || !menu || allowed.includes(Number(menu._uuid));
+      return !allowed || menuId === null || allowed.includes(menuId);
     })
     .map((u) => Number(u.employee_id)))];
 };

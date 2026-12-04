@@ -48,102 +48,100 @@ type Item = {
   diff: number;
 };
 
-/** ຄິດຍອດທີ່ຕ້ອງປັບ ນ ທ້າຍເດືອນ */
-const compute = async (month: string, t: Transaction) => {
-  const end = monthEnd(month);
-  const currencies = await sequelize.query<{ id: number; name: string }>(
-    "SELECT _id AS id, name FROM tbl_currency", { type: QueryTypes.SELECT, transaction: t }
-  );
-  const foreignName = (id: number | null) => {
-    const name = currencies.find((c) => Number(c.id) === Number(id))?.name;
-    return name && name.toUpperCase() !== "LAK" ? name : null;
-  };
-  const items: Item[] = [];
-  const add = async (item: Omit<Item, "rate" | "target" | "diff">) => {
-    const rate = await rateOf(item.currency_id, end, t);
-    const target = round2(item.foreign * rate);
-    const diff = round2(target - item.book);
-    if (Math.abs(diff) >= 0.01) items.push({ ...item, rate, target, diff });
-  };
+/** ຍອດສະກຸນຕ່າງປະເທດໃນບັນຊີ ຮອດວັນທີ end — ບັນຊີເງິນຄັງ, ເງິນກູ້, ລູກໜີ້ / ເຈົ້າໜີ້ ແລະ ການປັບຄັ້ງກ່ອນ */
+const foreignBalances = async (end: string, t?: Transaction) => {
+  const select = (sql: string) => sequelize.query<any>(sql, { type: QueryTypes.SELECT, replacements: { end }, transaction: t });
+  const [currencies, treasuries, loans, docs, previous] = await Promise.all([
+    sequelize.query<{ id: number; name: string }>("SELECT _id AS id, name FROM tbl_currency", { type: QueryTypes.SELECT, transaction: t }),
+    // ບັນຊີເງິນຄັງ: ຍອດສະກຸນ = Σ amount_currency, ກີບ = Σ ໜີ້ − ມີ (ລວມແຖວປັບຄັ້ງກ່ອນ)
+    select(
+      `SELECT l.treasury_account_id AS tid, l.account_id, l.currency_id, a.account_code AS code, a.acountName AS name,
+              SUM(l.amount_currency) AS foreign_total, SUM(l.debit - l.credit) AS book
+       FROM tbl_journal_line l
+       JOIN tbl_journal_entry e ON e._uuid = l.entry_id
+       LEFT JOIN tbl_treasury_account a ON a._uuid = l.treasury_account_id
+       WHERE l.treasury_account_id IS NOT NULL AND l.currency_id IS NOT NULL AND e.entry_date <= :end AND ${companySql("e")}
+       GROUP BY l.treasury_account_id, l.account_id, l.currency_id, a.account_code, a.acountName`,
+    ),
+    // ເງິນກູ້ສະກຸນຕ່າງປະເທດ: ຄືບັນຊີເງິນຄັງ — ຍອດສະກຸນ = Σ amount_currency ຂອງບັນຊີເງິນກູ້, ກີບ = Σ ໜີ້ − ມີ (ໜີ້ສິນເປັນລົບ).
+    // diff ບວກ = ຍອດໜີ້ເພີ່ມ (ຊັບສິນເພີ່ມ / ໜີ້ສິນຫຼຸດ) = ກຳໄລ ຄືກັນທັງສອງທາງ
+    select(
+      `SELECT l.account_id, l.currency_id, a.account_code AS code, a.name_la AS name,
+              SUM(l.amount_currency) AS foreign_total, SUM(l.debit - l.credit) AS book
+       FROM tbl_journal_line l
+       JOIN tbl_journal_entry e ON e._uuid = l.entry_id
+       JOIN tbl_chart_account a ON a._uuid = l.account_id
+       WHERE l.treasury_account_id IS NULL AND l.currency_id IS NOT NULL AND e.entry_date <= :end AND ${companySql("e")}
+         AND l.account_id IN (SELECT DISTINCT loan_account_id FROM tbl_loan WHERE currency_id IS NOT NULL AND ${companySql()})
+       GROUP BY l.account_id, l.currency_id, a.account_code, a.name_la`,
+    ).catch(() => [] as any[]),
+    // ລູກໜີ້/ເຈົ້າໜີ້: ຍອດຄ້າງ ນ ທ້າຍເດືອນ × ອັດຕາຂອງໃບ + ການປັບຄັ້ງກ່ອນ (ແຖວກີບຢ່າງດຽວຂອງບັນຊີຄຸມ ສະກຸນນັ້ນ)
+    select(
+      `SELECT d.doc_kind, d.control_account_id, d.currency_id,
+              SUM(d.total - COALESCE(p.paid, 0)) AS outstanding,
+              SUM((d.total - COALESCE(p.paid, 0)) * d.exchange_rate) AS historical
+       FROM tbl_partner_doc d
+       LEFT JOIN (
+         SELECT a.doc_id, SUM(a.amount) AS paid FROM tbl_partner_allocation a
+         JOIN tbl_partner_payment pp ON pp._uuid = a.payment_id
+         WHERE pp.status = 1 AND pp.pay_date <= :end AND ${companySql("pp")} GROUP BY a.doc_id
+       ) p ON p.doc_id = d._uuid
+       WHERE d.status = 1 AND d.doc_date <= :end AND d.currency_id IS NOT NULL AND ${companySql("d")}
+       GROUP BY d.doc_kind, d.control_account_id, d.currency_id`,
+    ).catch(() => [] as any[]),
+    select(
+      `SELECT l.account_id, l.currency_id, SUM(l.debit - l.credit) AS net
+       FROM tbl_journal_line l JOIN tbl_journal_entry e ON e._uuid = l.entry_id
+       WHERE e.source_type = 'FX_REVAL' AND e.entry_date <= :end AND l.treasury_account_id IS NULL AND ${companySql("e")}
+         AND l.currency_id IS NOT NULL AND l.amount_currency = 0
+       GROUP BY l.account_id, l.currency_id`,
+    ),
+  ]);
+  return { currencies, treasuries, loans, docs, previous };
+};
 
-  // ບັນຊີເງິນຄັງ: ຍອດສະກຸນ = Σ amount_currency, ກີບ = Σ ໜີ້ − ມີ (ລວມແຖວປັບຄັ້ງກ່ອນ)
-  const treasuries = await sequelize.query<any>(
-    `SELECT l.treasury_account_id AS tid, l.account_id, l.currency_id, a.account_code AS code, a.acountName AS name,
-            SUM(l.amount_currency) AS foreign_total, SUM(l.debit - l.credit) AS book
-     FROM tbl_journal_line l
-     JOIN tbl_journal_entry e ON e._uuid = l.entry_id
-     LEFT JOIN tbl_treasury_account a ON a._uuid = l.treasury_account_id
-     WHERE l.treasury_account_id IS NOT NULL AND l.currency_id IS NOT NULL AND e.entry_date <= :end AND ${companySql("e")}
-     GROUP BY l.treasury_account_id, l.account_id, l.currency_id, a.account_code, a.acountName`,
-    { type: QueryTypes.SELECT, replacements: { end }, transaction: t }
-  );
+/** ຄິດຍອດທີ່ຕ້ອງປັບ ນ ທ້າຍເດືອນ */
+const compute = async (month: string, t?: Transaction) => {
+  const end = monthEnd(month);
+  const { currencies, treasuries, loans, docs, previous } = await foreignBalances(end, t);
+  const names = new Map(currencies.map((c) => [Number(c.id), c.name]));
+  const balances: Omit<Item, "rate" | "target" | "diff">[] = [];
+  /** ສະກຸນຕ່າງປະເທດເທົ່ານັ້ນ */
+  const add = (currencyId: unknown, item: Omit<Item, "rate" | "target" | "diff" | "currency" | "currency_id">) => {
+    const currency = names.get(Number(currencyId));
+    if (currency && currency.toUpperCase() !== "LAK") balances.push({ ...item, currency, currency_id: Number(currencyId) });
+  };
   for (const r of treasuries) {
-    const currency = foreignName(r.currency_id);
-    if (!currency) continue;
-    await add({
-      kind: "treasury", label: [r.code, r.name ?? `#${r.tid}`].filter(Boolean).join(" "), currency, currency_id: Number(r.currency_id), account_id: Number(r.account_id),
+    add(r.currency_id, {
+      kind: "treasury", label: [r.code, r.name ?? `#${r.tid}`].filter(Boolean).join(" "), account_id: Number(r.account_id),
       treasury_id: Number(r.tid), foreign: round2(Number(r.foreign_total)), book: round2(Number(r.book)),
     });
   }
-
-  // ເງິນກູ້ສະກຸນຕ່າງປະເທດ: ຄືບັນຊີເງິນຄັງ — ຍອດສະກຸນ = Σ amount_currency ຂອງບັນຊີເງິນກູ້, ກີບ = Σ ໜີ້ − ມີ (ໜີ້ສິນເປັນລົບ).
-  // diff ບວກ = ຍອດໜີ້ເພີ່ມ (ຊັບສິນເພີ່ມ / ໜີ້ສິນຫຼຸດ) = ກຳໄລ ຄືກັນທັງສອງທາງ
-  const loans = await sequelize.query<any>(
-    `SELECT l.account_id, l.currency_id, a.account_code AS code, a.name_la AS name,
-            SUM(l.amount_currency) AS foreign_total, SUM(l.debit - l.credit) AS book
-     FROM tbl_journal_line l
-     JOIN tbl_journal_entry e ON e._uuid = l.entry_id
-     JOIN tbl_chart_account a ON a._uuid = l.account_id
-     WHERE l.treasury_account_id IS NULL AND l.currency_id IS NOT NULL AND e.entry_date <= :end AND ${companySql("e")}
-       AND l.account_id IN (SELECT DISTINCT loan_account_id FROM tbl_loan WHERE currency_id IS NOT NULL AND ${companySql()})
-     GROUP BY l.account_id, l.currency_id, a.account_code, a.name_la`,
-    { type: QueryTypes.SELECT, replacements: { end }, transaction: t }
-  ).catch(() => [] as any[]);
   for (const r of loans) {
-    const currency = foreignName(r.currency_id);
-    if (!currency) continue;
-    await add({
-      kind: "loan", label: `ເງິນກູ້ ${[r.code, r.name].filter(Boolean).join(" ")}`, currency, currency_id: Number(r.currency_id),
-      account_id: Number(r.account_id), treasury_id: null, foreign: round2(Number(r.foreign_total)), book: round2(Number(r.book)),
+    add(r.currency_id, {
+      kind: "loan", label: `ເງິນກູ້ ${[r.code, r.name].filter(Boolean).join(" ")}`, account_id: Number(r.account_id),
+      treasury_id: null, foreign: round2(Number(r.foreign_total)), book: round2(Number(r.book)),
     });
   }
-
-  // ລູກໜີ້/ເຈົ້າໜີ້: ຍອດຄ້າງ ນ ທ້າຍເດືອນ × ອັດຕາຂອງໃບ + ການປັບຄັ້ງກ່ອນ (ແຖວກີບຢ່າງດຽວຂອງບັນຊີຄຸມ ສະກຸນນັ້ນ)
-  const docs = await sequelize.query<any>(
-    `SELECT d.doc_kind, d.control_account_id, d.currency_id,
-            SUM(d.total - COALESCE(p.paid, 0)) AS outstanding,
-            SUM((d.total - COALESCE(p.paid, 0)) * d.exchange_rate) AS historical
-     FROM tbl_partner_doc d
-     LEFT JOIN (
-       SELECT a.doc_id, SUM(a.amount) AS paid FROM tbl_partner_allocation a
-       JOIN tbl_partner_payment pp ON pp._uuid = a.payment_id
-       WHERE pp.status = 1 AND pp.pay_date <= :end AND ${companySql("pp")} GROUP BY a.doc_id
-     ) p ON p.doc_id = d._uuid
-     WHERE d.status = 1 AND d.doc_date <= :end AND d.currency_id IS NOT NULL AND ${companySql("d")}
-     GROUP BY d.doc_kind, d.control_account_id, d.currency_id`,
-    { type: QueryTypes.SELECT, replacements: { end }, transaction: t }
-  ).catch(() => [] as any[]);
-  const previous = await sequelize.query<{ account_id: number; currency_id: number; net: string }>(
-    `SELECT l.account_id, l.currency_id, SUM(l.debit - l.credit) AS net
-     FROM tbl_journal_line l JOIN tbl_journal_entry e ON e._uuid = l.entry_id
-     WHERE e.source_type = 'FX_REVAL' AND e.entry_date <= :end AND l.treasury_account_id IS NULL AND ${companySql("e")}
-       AND l.currency_id IS NOT NULL AND l.amount_currency = 0
-     GROUP BY l.account_id, l.currency_id`,
-    { type: QueryTypes.SELECT, replacements: { end }, transaction: t }
-  );
   for (const d of docs) {
-    const currency = foreignName(d.currency_id);
-    if (!currency) continue;
     const isAr = Number(d.doc_kind) === 1;
     const prev = Number(previous.find((p) => Number(p.account_id) === Number(d.control_account_id) && Number(p.currency_id) === Number(d.currency_id))?.net ?? 0);
-    await add({
-      kind: isAr ? "ar" : "ap", label: isAr ? "ລູກໜີ້" : "ເຈົ້າໜີ້", currency, currency_id: Number(d.currency_id),
-      account_id: Number(d.control_account_id), treasury_id: null, foreign: round2(Number(d.outstanding)),
+    add(d.currency_id, {
+      kind: isAr ? "ar" : "ap", label: isAr ? "ລູກໜີ້" : "ເຈົ້າໜີ້", account_id: Number(d.control_account_id), treasury_id: null,
+      foreign: round2(Number(d.outstanding)),
       // ຊັບສິນ (ລູກໜີ້) ນັບຝັ່ງໜີ້, ເຈົ້າໜີ້ ນັບຝັ່ງມີ
       book: round2(Number(d.historical) + (isAr ? prev : -prev)),
     });
   }
-  return items;
+  // ອັດຕາທ້າຍເດືອນ — ຖາມເທື່ອດຽວຕໍ່ສະກຸນ
+  const ids = [...new Set(balances.map((b) => b.currency_id))];
+  const rates = new Map(await Promise.all(ids.map(async (id) => [id, await rateOf(id, end, t)] as const)));
+  return balances.flatMap((b): Item[] => {
+    const rate = rates.get(b.currency_id)!;
+    const target = round2(b.foreign * rate);
+    const diff = round2(target - b.book);
+    return Math.abs(diff) >= 0.01 ? [{ ...b, rate, target, diff }] : [];
+  });
 };
 
 /** ໃບປັບຂອງເດືອນທີ່ຍັງມີຜົນ / ເດືອນລ່າສຸດທີ່ລົງແລ້ວ */
@@ -159,19 +157,15 @@ const latestMonth = async (t?: Transaction) => {
 
 /** POST /fx-reval/preview { month } — ລາຍການທີ່ຈະປັບ + ລົງແລ້ວບໍ່ */
 export const previewFxReval = async (req: Request, res: Response) => {
-  const t = await sequelize.transaction();
   try {
-    if (!(await glReady(t))) {
-      await t.rollback();
+    if (!(await glReady())) {
       res.status(503).json({ message: "ຍັງບໍ່ໄດ້ເປີດໃຊ້ລະບົບບັນຊີຄູ່", notReady: true });
       return;
     }
     const month = parseMonth(req.body?.month);
-    const posted: any = await activeEntry(month, t);
+    const [posted, latest]: [any, string | null] = await Promise.all([activeEntry(month), latestMonth()]);
     // ລົງແລ້ວ = ຍອດໃນບັນຊີລວມການປັບນີ້ແລ້ວ — ສະແດງຍອດທີ່ຈະເປັນ ຖ້າລົງໃໝ່ ບໍ່ໄດ້ ຈຶ່ງສົ່ງສະເພາະຂໍ້ມູນໃບ
-    const items = posted ? [] : await compute(month, t);
-    const latest = await latestMonth(t);
-    await t.rollback();
+    const items = posted ? [] : await compute(month);
     res.status(200).json({
       month,
       posted: posted && { entry_number: posted.entry_number, entry_date: posted.entry_date, total: Number(posted.total_debit) },
@@ -181,7 +175,6 @@ export const previewFxReval = async (req: Request, res: Response) => {
       net: round2(items.reduce((n, i) => n + (i.kind === "ap" ? -i.diff : i.diff), 0)),
     });
   } catch (error) {
-    await t.rollback();
     fail(res, error, "Error previewing FX revaluation");
   }
 };

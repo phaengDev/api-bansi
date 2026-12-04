@@ -12,9 +12,9 @@ import { CREDIT, DEBIT, GlError, glReady, postEntry, rateOf, reverseSource, role
 import { actorOf, toDateOnly } from "../bansi/bansiHelpers";
 import { todayLao } from "../bansi/journalHelpers";
 import {
-  LENT, baseCurrencyId, currencyDecimals, currencyMap, fail, installmentsOf, monthEnd, nextCode, parseMonth, paymentsOf,
-  recordLoanPayment, summarize, writeInstallments,
+  LENT, fail, installmentsOf, monthEnd, nextCode, parseMonth, paymentsOf, recordLoanPayment, summarize, writeInstallments,
 } from "../bansi/loanController";
+import { baseCurrencyId, currencyDecimals, currencyMap } from "../../queries/currencies";
 import { buildSchedule, decimalsOf, roundTo, termsError } from "../../utils/loanSchedule";
 import { classOf, daysOverdueAt } from "../../utils/loanPenalty";
 import { penaltyState, userNames } from "./creditPenalty";
@@ -41,7 +41,7 @@ const contractOf = async (id: number, t?: Transaction, lock = false) => {
 
 /** ຍອດຂອງບັນຊີເງິນແຮ (1186) ໃນສະກຸນ currencyId ຮອດວັນທີ date — ຍອດຝັ່ງມີ (ບວກ) */
 const allowanceBalance = async (accountId: number, currencyId: number, date: string, t?: Transaction) => {
-  const base = await baseCurrencyId(t);
+  const base = await baseCurrencyId();
   const lines = await JournalLine.findAll({ where: { account_id: accountId }, attributes: ["entry_id", "currency_id", "amount_currency"], transaction: t });
   if (!lines.length) return 0;
   const entries = new Set((await JournalEntry.findAll({
@@ -285,7 +285,7 @@ export const writeOffContract = async (req: Request<{ id: string }>, res: Respon
     const stored = await installmentsOf(loan._uuid, t);
     const pos = positionAt(loan, stored, payments, date);
     if (!(pos.outstanding > 0)) throw new GlError("ບໍ່ມີຕົ້ນທຶນຄ້າງ");
-    const decimals = await currencyDecimals(loan.currency_id, t);
+    const decimals = await currencyDecimals(loan.currency_id);
     const ledger = await LoanPenalty.findAll({ where: { loan_id: loan._uuid }, transaction: t });
     const penalty = penaltyState(loan, stored, payments, ledger, date, decimals).due;
     const allowanceId = await roleAccountId("LOAN_ALLOWANCE", t);
@@ -348,7 +348,7 @@ export const recoverContract = async (req: Request<{ id: string }>, res: Respons
     const date = toDateOnly(req.body?.pay_date);
     if (!date) throw new GlError("ກະລຸນາເລືອກວັນທີ");
     if (date < String(row.writeoff_date)) throw new GlError("ວັນທີຕ້ອງບໍ່ກ່ອນວັນທີຕັດໜີ້ສູນ");
-    const decimals = await currencyDecimals(loan.currency_id, t);
+    const decimals = await currencyDecimals(loan.currency_id);
     const amount = roundTo(num(req.body?.amount), decimals);
     if (!(amount > 0)) throw new GlError("ກະລຸນາປ້ອນຈຳນວນເງິນ");
     const left = round2(num(row.principal) + num(row.interest) + num(row.penalty) - num(row.recovered_amount));
@@ -392,7 +392,7 @@ export const restructureContract = async (req: Request<{ id: string }>, res: Res
     const payments = await LoanPayment.findAll({ where: { loan_id: old._uuid, status: ACTIVE }, transaction: t });
     if (payments.some((p) => String(p.pay_date) > date)) throw new GlError("ມີການຊຳລະຫຼັງວັນທີນີ້ — ເລືອກວັນທີໃຫ້ບໍ່ກ່ອນການຊຳລະຄັ້ງຫຼ້າສຸດ");
     const stored = await installmentsOf(old._uuid, t);
-    const decimals = await currencyDecimals(old.currency_id, t);
+    const decimals = await currencyDecimals(old.currency_id);
     const ledger = await LoanPenalty.findAll({ where: { loan_id: old._uuid }, transaction: t });
     const penaltyDue = penaltyState(old, stored, payments, ledger, date, decimals).due;
     if (penaltyDue > 0) throw new GlError(`ຍັງມີຄ່າປັບຄ້າງ ${penaltyDue.toLocaleString("en-US")} — ຮັບຊຳລະ ຫຼື ຍົກເວັ້ນກ່ອນ`);

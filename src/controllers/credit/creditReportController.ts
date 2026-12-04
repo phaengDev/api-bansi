@@ -12,7 +12,8 @@ import {
 import { GlError, glReady, roleAccountId, round2 } from "../bansi/glCore";
 import { toDateOnly } from "../bansi/bansiHelpers";
 import { todayLao } from "../bansi/journalHelpers";
-import { currencyMap, fail, installmentsOf, paymentsOf, summarize } from "../bansi/loanController";
+import { fail, installmentsOf, paymentsOf, summarize } from "../bansi/loanController";
+import { currencyMap } from "../../queries/currencies";
 import { closedSpecially, penaltyState } from "./creditPenalty";
 import Banks from "../../models/bankModel";
 import { decimalsOf } from "../../utils/loanSchedule";

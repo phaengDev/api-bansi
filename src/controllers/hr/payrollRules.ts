@@ -3,6 +3,7 @@ import PayrollSetting from "../../models/payrollSetting";
 import Overtime from "../../models/overtime";
 import SalaryAdvance from "../../models/salaryAdvance";
 import { isSimpleMode } from "../bansi/accountSettingController";
+import { payrollSettingRow, type PayrollSettingRow } from "../../queries/settings";
 
 /**
  * ຕັ້ງຄ່າ ແລະ ສູດຄິດເງິນເດືອນ — ຄ່າເລີ່ມຕົ້ນຕາມກົດໝາຍລາວ (ກວດຄືນເມື່ອກົດໝາຍປ່ຽນ, ແກ້ໄດ້ຢູ່ໜ້າຕັ້ງຄ່າເງິນເດືອນ):
@@ -160,7 +161,7 @@ export const parseBrackets = (raw: unknown): TaxBracket[] | null => {
   return brackets;
 };
 
-export const presentSettings = (row: PayrollSetting | null): PayrollSettings => {
+export const presentSettings = (row: PayrollSettingRow | null): PayrollSettings => {
   if (!row) return DEFAULT_SETTINGS;
   return {
     sso_enabled: Number(row.sso_enabled) === 1,
@@ -187,14 +188,20 @@ export const presentSettings = (row: PayrollSetting | null): PayrollSettings => 
   };
 };
 
+/** ແຖວຕັ້ງຄ່າເງິນເດືອນ ສຳລັບແກ້ໄຂ (ອ່ານສົດ) */
 export const findPayrollSetting = (t?: Transaction) => PayrollSetting.findOne({ order: [["_uuid", "ASC"]], transaction: t });
+
+/** ຕັ້ງຄ່າເງິນເດືອນ ສຳລັບອ່ານ — ໃນ transaction ອ່ານສົດ, ນອກນັ້ນ queries/settings */
+export const payrollSetting = (t?: Transaction): Promise<PayrollSettingRow | null> => (t ? findPayrollSetting(t) : payrollSettingRow());
+
 /**
  * ຕັ້ງຄ່າທີ່ໃຊ້ຄິດເງິນເດືອນແທ້ — ບໍລິສັດແບບທຳມະດາ (ບໍ່ມີອາກອນ) ບໍ່ຫັກອາກອນລາຍໄດ້ ບໍ່ວ່າຈະຕັ້ງໄວ້ແນວໃດ
  * (ຄ່າທີ່ຕັ້ງໄວ້ຍັງເກັບຢູ່ — ປ່ຽນກັບເປັນແບບຄົບຕາມມາດຕະຖານ ກໍ່ໃຊ້ຄືເກົ່າ)
  */
 export const loadPayrollSettings = async (t?: Transaction) => {
-  const settings = presentSettings(await findPayrollSetting(t));
-  return (await isSimpleMode(t)) ? { ...settings, tax_enabled: false } : settings;
+  const [row, simple] = await Promise.all([payrollSetting(t), isSimpleMode(t)]);
+  const settings = presentSettings(row);
+  return simple ? { ...settings, tax_enabled: false } : settings;
 };
 
 /** ອາກອນແບບຂັ້ນໄດ — ແຕ່ລະອັດຕາຄິດສະເພາະສ່ວນທີ່ຢູ່ໃນຂັ້ນຂອງມັນ */

@@ -1,6 +1,7 @@
 import { Request, Response } from "express";
 import { Transaction } from "sequelize";
 import AccountSetting from "../../models/accountSetting";
+import { accountSettingRow, type AccountSettingRow } from "../../queries/settings";
 import { sendError } from "./bansiHelpers";
 
 /**
@@ -23,11 +24,15 @@ const TEXTS: [field: "tax_id" | "chief_accountant" | "director" | "invoice_licen
 ];
 const MAX_POLICIES = 20000;
 
-/** ແຖວຕັ້ງຄ່າຂອງບໍລິສັດ — ຍັງບໍ່ມີ = ສ້າງດ້ວຍຄ່າຕັ້ງຕົ້ນ */
+/** ແຖວຕັ້ງຄ່າຂອງບໍລິສັດ ສຳລັບແກ້ໄຂ (ອ່ານສົດ) — ຍັງບໍ່ມີ = ສ້າງດ້ວຍຄ່າຕັ້ງຕົ້ນ */
 export const loadAccountSetting = async (t?: Transaction) => {
   const row = await AccountSetting.findOne({ order: [["_uuid", "ASC"]], transaction: t });
   return row ?? AccountSetting.create({}, { transaction: t });
 };
+
+/** ຕັ້ງຄ່າບັນຊີ ສຳລັບອ່ານ — ໃນ transaction ອ່ານສົດ, ນອກນັ້ນ queries/settings */
+export const accountSetting = async (t?: Transaction): Promise<AccountSettingRow> =>
+  (t ? null : await accountSettingRow()) ?? loadAccountSetting(t);
 
 /** ຮູບແບບການໃຊ້ງານ */
 export const SIMPLE_MODE = 1;
@@ -35,14 +40,14 @@ export const FULL_MODE = 2;
 
 /** ບໍລິສັດໃຊ້ແບບທຳມະດາ (ບໍ່ມີອາກອນ) ບໍ — ເງິນເດືອນບໍ່ຫັກອາກອນລາຍໄດ້ ເມື່ອເປັນແບບນີ້ */
 export const isSimpleMode = async (t?: Transaction) =>
-  Number((await loadAccountSetting(t)).accounting_mode) === SIMPLE_MODE;
+  Number((await accountSetting(t)).accounting_mode) === SIMPLE_MODE;
 
 /** ຟັງຊັນທີ່ກ່ຽວກັບອາກອນ/ມາດຕະຖານ — ແບບທຳມະດາປິດສະເໝີ ບໍ່ວ່າຈະຕັ້ງໄວ້ແນວໃດ */
 const COMPLIANCE_FLAGS = new Set<string>(["use_vat", "use_withholding", "use_fx_revaluation"]);
 
 /** ຟັງຊັນເປີດໃຊ້ຢູ່ບໍ (ໃຊ້ໃນ controller ອື່ນ) */
 export const featureOn = async (feature: (typeof FLAGS)[number], t?: Transaction) => {
-  const row = await loadAccountSetting(t);
+  const row = await accountSetting(t);
   if (COMPLIANCE_FLAGS.has(feature) && Number(row.accounting_mode) === SIMPLE_MODE) return false;
   return Number(row[feature]) === 1;
 };
@@ -50,7 +55,7 @@ export const featureOn = async (feature: (typeof FLAGS)[number], t?: Transaction
 /** GET /account-setting */
 export const getAccountSetting = async (_req: Request, res: Response) => {
   try {
-    res.status(200).json({ data: await loadAccountSetting() });
+    res.status(200).json({ data: await accountSetting() });
   } catch (error) {
     sendError(res, error, "Error getting account settings");
   }

@@ -1,6 +1,6 @@
 import { Request, Response } from "express";
-import MainMenu from "../models/mainMenuModel";
-import Users from "../models/userModel";
+import { menuIdOf, menuRows } from "../queries/menus";
+import { activeAccount } from "../queries/session";
 import { currentCompanyId } from "../utils/tenant";
 import { blockedMenus, planOf } from "../utils/plans";
 
@@ -27,18 +27,12 @@ export const menusBlockedForCompany = async () => {
  */
 const activeMenus = async () => {
   const blocked = await menusBlockedForCompany();
-  const menus = await MainMenu.scope("withPassword").findAll({ where: { status: 1, types: 2 }, order: [["_uuid", "ASC"]] });
   const seen = new Set<string>();
-  return menus.filter((menu) => {
-    if (blocked.has(menu.path) || seen.has(menu.path)) return false;
+  return (await menuRows()).filter((menu) => {
+    if (Number(menu.status) !== 1 || blocked.has(menu.path) || seen.has(menu.path)) return false;
     seen.add(menu.path);
     return true;
   });
-};
-
-const present = (menu: MainMenu) => {
-  const { password, ...rest } = menu.get({ plain: true });
-  return { ...rest, locked: !!password };
 };
 
 /** ຄ່າໃນຖານຂໍ້ມູນ → ລາຍການ _uuid; NULL / ອ່ານບໍ່ໄດ້ = null (ທຸກເມນູ) */
@@ -71,10 +65,7 @@ export const parseMenuAccess = async (
 };
 
 /** _uuid ຂອງເມນູ ຕັ້ງຄ່າຂໍ້ມູນພື້ນຖານ (null = ບໍ່ມີແຖວນີ້) */
-export const userAdminMenuId = async () => {
-  const row = await MainMenu.findOne({ where: { types: 2, path: USER_ADMIN_MENU_PATH }, attributes: ["_uuid"], order: [["_uuid", "ASC"]] });
-  return row ? Number(row._uuid) : null;
-};
+export const userAdminMenuId = () => menuIdOf(USER_ADMIN_MENU_PATH);
 
 /**
  * GET /menu/main — ເມນູທີ່ຜູ້ໃຊ້ຄົນນີ້ເຂົ້າໄດ້ (ຕາມ menu_access) ພ້ອມສະຖານະລັອກ.
@@ -82,10 +73,10 @@ export const userAdminMenuId = async () => {
  */
 export const getMainMenus = async (req: Request, res: Response) => {
   try {
-    const user = await Users.findByPk(Number(req.user?.sub), { attributes: ["user_uuid", "menu_access"] });
-    const allowed = readMenuAccess(user?.menu_access);
-    const menus = await activeMenus();
-    const data = (allowed ? menus.filter((menu) => allowed.includes(Number(menu._uuid)) || ALWAYS_ON_PATHS.includes(menu.path)) : menus).map(present);
+    const [user, menus] = await Promise.all([activeAccount(req.user?.sub), activeMenus()]);
+    // ບັນຊີຖືກປິດ / ລຶບ (token ຍັງບໍ່ໝົດອາຍຸ) = ບໍ່ມີເມນູ
+    const allowed = user ? readMenuAccess(user.menu_access) : [];
+    const data = !user ? [] : allowed ? menus.filter((menu) => allowed.includes(Number(menu._uuid)) || ALWAYS_ON_PATHS.includes(menu.path)) : menus;
     res.status(200).json({ data, all: !allowed });
   } catch (error) {
     console.error("GET MAIN MENUS ERROR:", error);
@@ -96,8 +87,7 @@ export const getMainMenus = async (req: Request, res: Response) => {
 /** GET /menu/all — ທຸກເມນູ (ຟອມຜູ້ໃຊ້ໃຊ້ຕິກສິດເຂົ້າເມນູ) */
 export const getAllMainMenus = async (_req: Request, res: Response) => {
   try {
-    const menus = await activeMenus();
-    res.status(200).json({ data: menus.map(present) });
+    res.status(200).json({ data: await activeMenus() });
   } catch (error) {
     console.error("GET ALL MAIN MENUS ERROR:", error);
     res.status(500).json({ error: "Internal server error" });

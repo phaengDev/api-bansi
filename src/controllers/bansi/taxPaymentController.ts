@@ -7,7 +7,7 @@ import TreasuryAccount from "../../models/treasuryAcount";
 import TypeTreasury from "../../models/typeTreasury";
 import Currency from "../../models/currencyModel";
 import Banks from "../../models/bankModel";
-import { CREDIT, DEBIT, DraftLine, GlError, glReady, isBaseCurrency, postEntry, reverseSource, roleAccountId, round2 } from "./glCore";
+import { CREDIT, DEBIT, DraftLine, GlError, glReady, isBaseCurrency, postEntry, reverseSource, round2 } from "./glCore";
 import { PAYROLL_BOOKED_SQL, treasurySide } from "./glPosting";
 import { MOVE_IN, MOVE_OUT, moveBalance } from "./accountMovement";
 import { featureOn, isSimpleMode } from "./accountSettingController";
@@ -16,6 +16,8 @@ import { resolveSubCategory, subInclude, todayLao } from "./journalHelpers";
 import Expenses from "../../models/expenseModel";
 import { recordLinkedExpense, removeLinkedExpenses } from "./expenseController";
 import { companySql } from "../../utils/tenant";
+import { creditBalances, roleAccounts } from "../../queries/accounting/ledger";
+import { taxPaidLater } from "../../queries/accounting/taxes";
 
 /**
  * ນຳສົ່ງອາກອນໃຫ້ລັດ (ສະເພາະບັນຊີແບບຄົບຕາມມາດຕະຖານ) — ຍອດຄ້າງຈ່າຍຄິດຈາກສະໝຸດບັນຊີ ຮອດວັນທີສິ້ນງວດ:
@@ -50,25 +52,6 @@ const fail = (res: Response, error: unknown, fallback: string) => {
   sendError(res, error, fallback);
 };
 
-/** ບັນຊີຂອງບົດບາດ — ຍັງບໍ່ຜູກ = null (ບໍ່ throw) */
-const roleOrNull = async (role: string, t: Transaction) => {
-  try {
-    return await roleAccountId(role, t);
-  } catch {
-    return null;
-  }
-};
-
-/** ຍອດ (ມີ − ໜີ້) ຂອງບັນຊີ ຮອດວັນທີ — ລາຍການທີ່ກັບແລ້ວ ຫັກກັນເອງໃນຍອດ */
-const creditBalance = async (accountId: number, end: string, t: Transaction) => {
-  const [row] = await sequelize.query<{ total: string | null }>(
-    `SELECT SUM(l.credit - l.debit) AS total FROM tbl_journal_line l JOIN tbl_journal_entry e ON e._uuid = l.entry_id
-     WHERE l.account_id = :accountId AND e.entry_date <= :end AND ${companySql("e")}`,
-    { type: QueryTypes.SELECT, replacements: { accountId, end }, transaction: t }
-  );
-  return round2(Number(row?.total) || 0);
-};
-
 type Outstanding = {
   kind: number; account_id: number | null; payable: number; vat_output?: number; vat_input?: number; ready: boolean;
   /** ປກສ: ຍອດຄ້າງແຍກ ສ່ວນພະນັກງານ / ສ່ວນບໍລິສັດ */
@@ -81,10 +64,10 @@ type Outstanding = {
  * ຄ່າຕັ້ງຕົ້ນຂອງ "ບັນທຶກເປັນລາຍຈ່າຍ" = ການນຳສົ່ງຫຼ້າສຸດຂອງປະເພດນັ້ນ: ບັນທຶກໄວ້ບໍ່ ແລະ ລາຍການຍ່ອຍທີ່ໃຊ້ (ຍັງໃຊ້ງານ).
  * ປກສ ມີ 2 ລາຍຈ່າຍ (ສ້າງຕາມລຳດັບ ສ່ວນພະນັກງານ → ສ່ວນບໍລິສັດ; ສ່ວນທີ່ເປັນ 0 ບໍ່ມີແຖວ)
  */
-const recordDefaultOf = async (kind: number, t: Transaction) => {
-  const last: any = await TaxPayment.findOne({ where: { tax_kind: kind, status: ACTIVE }, order: [["pay_date", "DESC"], ["_uuid", "DESC"]], transaction: t });
+const recordDefaultOf = async (kind: number) => {
+  const last: any = await TaxPayment.findOne({ where: { tax_kind: kind, status: ACTIVE }, order: [["pay_date", "DESC"], ["_uuid", "DESC"]] });
   const rows: any[] = last
-    ? await Expenses.findAll({ where: { tax_payment_id: last._uuid }, attributes: ["_uuid"], include: [subInclude], order: [["_uuid", "ASC"]], transaction: t })
+    ? await Expenses.findAll({ where: { tax_payment_id: last._uuid }, attributes: ["_uuid"], include: [subInclude], order: [["_uuid", "ASC"]] })
     : [];
   const usable = (r: any) => (r?.sub && Number(r.sub.status) === 1 && Number(r.sub.category?.status) === 1 ? r.sub : null);
   if (!rows.length) return { on: false, employee: null, employer: null };
@@ -101,18 +84,20 @@ const recordDefaultOf = async (kind: number, t: Transaction) => {
  * ໃບເງິນເດືອນທີ່ລົງບັນຊີແລ້ວຮອດວັນທີ end (ຈ່າຍຫຼັງສິ້ນເດືອນ = ນັບວັນສິ້ນເດືອນ, ຄືກັບສະໝຸດບັນຊີ; ລວມແຕ່ລະສ່ວນ) − ທີ່ນຳສົ່ງແລ້ວ (ການນຳສົ່ງກ່ອນມີການແຍກ ແບ່ງຕາມສັດສ່ວນລວມ).
  * ບໍ່ມີຂໍ້ມູນເງິນເດືອນ = ທັງໝົດເປັນສ່ວນບໍລິສັດ
  */
-const ssoSplitOf = async (end: string, amount: number, t: Transaction) => {
-  const [accrued] = await sequelize.query<{ emp: string; empr: string }>(
-    `SELECT COALESCE(SUM(total_sso_employee), 0) AS emp, COALESCE(SUM(total_sso_employer), 0) AS empr
-     FROM tbl_payroll WHERE status = 2 AND account_id IS NOT NULL AND ${PAYROLL_BOOKED_SQL} <= :end AND ${companySql()}`,
-    { type: QueryTypes.SELECT, replacements: { end }, transaction: t },
-  );
-  const [remitted] = await sequelize.query<{ emp: string; empr: string; legacy: string }>(
-    `SELECT COALESCE(SUM(sso_employee), 0) AS emp, COALESCE(SUM(sso_employer), 0) AS empr,
-            COALESCE(SUM(CASE WHEN sso_employee IS NULL THEN amount ELSE 0 END), 0) AS legacy
-     FROM tbl_tax_payment WHERE status = 1 AND tax_kind = ${SSO} AND ${companySql()}`,
-    { type: QueryTypes.SELECT, transaction: t },
-  );
+const ssoSplitOf = async (end: string, amount: number, t?: Transaction) => {
+  const [[accrued], [remitted]] = await Promise.all([
+    sequelize.query<{ emp: string; empr: string }>(
+      `SELECT COALESCE(SUM(total_sso_employee), 0) AS emp, COALESCE(SUM(total_sso_employer), 0) AS empr
+       FROM tbl_payroll WHERE status = 2 AND account_id IS NOT NULL AND ${PAYROLL_BOOKED_SQL} <= :end AND ${companySql()}`,
+      { type: QueryTypes.SELECT, replacements: { end }, transaction: t },
+    ),
+    sequelize.query<{ emp: string; empr: string; legacy: string }>(
+      `SELECT COALESCE(SUM(sso_employee), 0) AS emp, COALESCE(SUM(sso_employer), 0) AS empr,
+              COALESCE(SUM(CASE WHEN sso_employee IS NULL THEN amount ELSE 0 END), 0) AS legacy
+       FROM tbl_tax_payment WHERE status = 1 AND tax_kind = ${SSO} AND ${companySql()}`,
+      { type: QueryTypes.SELECT, transaction: t },
+    ),
+  ]);
   const emp = Number(accrued?.emp) || 0;
   const empr = Number(accrued?.empr) || 0;
   const total = emp + empr;
@@ -127,41 +112,34 @@ const ssoSplitOf = async (end: string, amount: number, t: Transaction) => {
   return { employee, employer: round2(amount - employee) };
 };
 
-/**
- * ການນຳສົ່ງທີ່ຈ່າຍຫຼັງວັນທີ end ສຳລັບງວດທີ່ສິ້ນສຸດກ່ອນ/ໃນວັນທີ end — ຍອດຂອງສະໝຸດບັນຊີຮອດ end ຍັງບໍ່ລວມ (ລົງວັນທີຈ່າຍ)
- * ຈຶ່ງຕ້ອງຫັກອອກ ບໍ່ດັ່ງນັ້ນງວດດຽວກັນຈະຈ່າຍຊ້ຳໄດ້ (ເຊັ່ນ ອາກອນເດືອນ 10 ຈ່າຍວັນທີ 12/11)
- */
-const paidLater = async (kind: number, end: string, t: Transaction) => {
-  const [row] = await sequelize.query<{ amount: string | null; vat_output: string | null; vat_input: string | null }>(
-    `SELECT SUM(amount) AS amount, SUM(vat_output) AS vat_output, SUM(vat_input) AS vat_input FROM tbl_tax_payment
-     WHERE status = :active AND tax_kind = :kind AND period_end <= :end AND pay_date > :end AND ${companySql()}`,
-    { type: QueryTypes.SELECT, replacements: { active: ACTIVE, kind, end }, transaction: t }
-  );
-  return { amount: round2(Number(row?.amount) || 0), output: round2(Number(row?.vat_output) || 0), input: round2(Number(row?.vat_input) || 0) };
-};
-
-/** ຍອດຄ້າງຈ່າຍຂອງປະເພດອາກອນ ສຳລັບງວດທີ່ສິ້ນສຸດວັນທີ end */
-const outstandingOf = async (kind: number, end: string, t: Transaction): Promise<Outstanding> => {
-  const later = await paidLater(kind, end, t);
-  if (kind === VAT) {
-    const [outId, inId] = await Promise.all([roleOrNull("VAT_OUTPUT", t), roleOrNull("VAT_INPUT", t)]);
-    if (!outId || !inId) return { kind, account_id: outId, payable: 0, vat_output: 0, vat_input: 0, ready: false };
-    const output = round2((await creditBalance(outId, end, t)) - later.output);
-    const input = round2(-(await creditBalance(inId, end, t)) - later.input);
-    return { kind, account_id: outId, payable: round2(output - input), vat_output: output, vat_input: input, ready: true };
-  }
-  const accountId = await roleOrNull(KINDS[kind].role, t);
-  if (!accountId) return { kind, account_id: null, payable: 0, ready: false };
-  return { kind, account_id: accountId, payable: round2((await creditBalance(accountId, end, t)) - later.amount), ready: true };
+/** ຍອດຄ້າງຈ່າຍຂອງແຕ່ລະປະເພດອາກອນ ສຳລັບງວດທີ່ສິ້ນສຸດວັນທີ end (ລຽງຕາມ kinds) */
+const outstandingOf = async (kinds: number[], end: string, t?: Transaction): Promise<Outstanding[]> => {
+  const [accounts, later] = await Promise.all([
+    roleAccounts(kinds.flatMap((kind) => (kind === VAT ? ["VAT_OUTPUT", "VAT_INPUT"] : [KINDS[kind].role])), t),
+    taxPaidLater(end, t),
+  ]);
+  const balances = await creditBalances([...accounts.values()], end, t);
+  return kinds.map((kind) => {
+    const accountId = accounts.get(KINDS[kind].role) ?? null;
+    const paid = later.get(kind);
+    const balance = round2(accountId ? balances.get(accountId) ?? 0 : 0);
+    if (kind === VAT) {
+      const inputId = accounts.get("VAT_INPUT");
+      if (!accountId || !inputId) return { kind, account_id: accountId, payable: 0, vat_output: 0, vat_input: 0, ready: false };
+      const output = round2(balance - round2(paid?.output ?? 0));
+      const input = round2(-round2(balances.get(inputId) ?? 0) - round2(paid?.input ?? 0));
+      return { kind, account_id: accountId, payable: round2(output - input), vat_output: output, vat_input: input, ready: true };
+    }
+    if (!accountId) return { kind, account_id: null, payable: 0, ready: false };
+    return { kind, account_id: accountId, payable: round2(balance - round2(paid?.amount ?? 0)), ready: true };
+  });
 };
 
 /** ປະເພດອາກອນທີ່ບໍລິສັດໃຊ້ (ຕາມຟັງຊັນທີ່ເປີດ) */
 const kindsInUse = async (t?: Transaction) => {
-  const list: number[] = [];
-  for (const [key, kind] of Object.entries(KINDS)) {
-    if (!kind.feature || (await featureOn(kind.feature, t))) list.push(Number(key));
-  }
-  return list;
+  const [vat, withholding] = await Promise.all([featureOn("use_vat", t), featureOn("use_withholding", t)]);
+  const on = { use_vat: vat, use_withholding: withholding };
+  return Object.entries(KINDS).filter(([, kind]) => !kind.feature || on[kind.feature]).map(([key]) => Number(key));
 };
 
 /** ກວດກ່ອນທຸກຄຳຂໍ: ແບບຄົບຕາມມາດຕະຖານ + ເປີດໃຊ້ລະບົບບັນຊີຄູ່ແລ້ວ */
@@ -186,22 +164,19 @@ const accountInclude = [
 
 /** POST /tax-payment/outstanding { date? } — ຍອດຄ້າງຈ່າຍທຸກປະເພດທີ່ໃຊ້ ຮອດວັນທີ (ຕັ້ງຕົ້ນ = ມື້ນີ້) */
 export const getTaxOutstanding = async (req: Request, res: Response) => {
-  const t = await sequelize.transaction();
   try {
-    if (!(await guard(res))) return void (await t.rollback());
+    if (!(await guard(res))) return;
     const end = toDateOnly(req.body?.date) ?? todayLao();
-    const kinds = await kindsInUse(t);
-    const data = [];
-    for (const kind of kinds) {
-      const row = await outstandingOf(kind, end, t);
-      if (kind === SSO && row.ready && row.payable > 0) row.split = await ssoSplitOf(end, row.payable, t);
-      if (kind === PIT || kind === SSO) row.record = await recordDefaultOf(kind, t);
-      data.push(row);
-    }
-    await t.commit();
+    const kinds = await kindsInUse();
+    const [rows, pit, sso] = await Promise.all([outstandingOf(kinds, end), recordDefaultOf(PIT), recordDefaultOf(SSO)]);
+    const record: Record<number, Outstanding["record"]> = { [PIT]: pit, [SSO]: sso };
+    const data = await Promise.all(rows.map(async (row) => ({
+      ...row,
+      ...(row.kind === SSO && row.ready && row.payable > 0 ? { split: await ssoSplitOf(end, row.payable) } : {}),
+      ...(record[row.kind] ? { record: record[row.kind] } : {}),
+    })));
     res.status(200).json({ date: end, data });
   } catch (error) {
-    await t.rollback();
     fail(res, error, "Error getting tax outstanding");
   }
 };
@@ -239,7 +214,7 @@ export const createTaxPayment = async (req: Request, res: Response) => {
     if (periodEnd > today || payDate > today) throw new GlError("ວັນທີຕ້ອງບໍ່ເກີນມື້ນີ້");
     if (payDate < periodEnd) throw new GlError("ວັນທີຈ່າຍຕ້ອງບໍ່ກ່ອນວັນທີສິ້ນງວດ");
 
-    const due = await outstandingOf(kind, periodEnd, t);
+    const [due] = await outstandingOf([kind], periodEnd, t);
     if (!due.ready) throw new GlError(`ຍັງບໍ່ໄດ້ຜູກບັນຊີ ${KINDS[kind].name} — ຕັ້ງຢູ່ ຜັງບັນຊີ → ຜູກບັນຊີ`);
     if (!(due.payable > 0)) throw new GlError(`ບໍ່ມີ${KINDS[kind].name}ຄ້າງຈ່າຍ ຮອດວັນທີ ${moment(periodEnd).format("DD/MM/YYYY")}`);
     const asked = body.amount === undefined || body.amount === null || body.amount === "" ? due.payable : round2(Number(body.amount));
@@ -287,7 +262,7 @@ export const createTaxPayment = async (req: Request, res: Response) => {
       ? [
         { accountId: due.account_id!, side: DEBIT, amount: vatOutput },
         // ຂາເຂົ້າຖືກຫັກອອກໝົດ — ຍອດຕິດລົບ (ມີ > ໜີ້) ກາຍເປັນຝັ່ງໜີ້ເອງ (buildLines ກັບຝັ່ງໃຫ້); 0 = ບໍ່ມີແຖວ
-        { accountId: (await roleOrNull("VAT_INPUT", t))!, side: CREDIT, amount: vatInput },
+        { accountId: (await roleAccounts(["VAT_INPUT"], t)).get("VAT_INPUT")!, side: CREDIT, amount: vatInput },
       ]
       : [{ accountId: due.account_id!, side: DEBIT, amount }];
     lines.push({ accountId: cash.accountId, side: CREDIT, amount, currencyId: cash.currencyId, rate: cash.rate, treasuryAccountId: account._uuid });

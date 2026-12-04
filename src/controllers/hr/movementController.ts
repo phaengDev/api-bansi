@@ -22,6 +22,7 @@ import { lastLockedCycle } from "./payCycle";
 import { MOVEMENT_COLUMNS, MOVEMENT_FIELDS, fieldsOf, type MovementField } from "./movementTimeline";
 import { todayLao } from "./workCalendar";
 import { forEachCompany } from "../../utils/tenantSchema";
+import { activeAccount } from "../../queries/session";
 
 /**
  * ການເຄື່ອນໄຫວພະນັກງານ — HR ສະເໜີ (ເລື່ອນ/ຫຼຸດຕຳແໜ່ງ, ຍ້າຍພະແນກ/ສາຂາ, ປັບເງິນເດືອນ, ຜ່ານທົດລອງວຽກ, ຕໍ່ສັນຍາ …) →
@@ -130,8 +131,8 @@ export const movementTitle = (row: EmployeeMovement) => `${KIND_NAMES[Number(row
 
 /** ຜູ້ໃຊ້ທີ່ເອີ້ນ ມີສິດອະນຸມັດການເຄື່ອນໄຫວບໍ (ມີ = ແກ້ ພະແນກ/ຕຳແໜ່ງ/ສາຂາ/ເງິນເດືອນ ໃນຟອມພະນັກງານໂດຍກົງໄດ້ນຳ) */
 export const approverUser = async (req: Request) => {
-  const user = await Users.findByPk(Number(actorOf(req)), { attributes: ["user_uuid", "employee_id", "approve_movement", "status"] });
-  return user && Number(user.status) === 1 && Number(user.approve_movement) === 1 ? user : null;
+  const user = await activeAccount(actorOf(req));
+  return user && Number(user.approve_movement) === 1 ? user : null;
 };
 
 /** GET /movement/fetch?status=&employee_id= — ລາຍການ (ໃໝ່ສຸດກ່ອນ) + ສິດອະນຸມັດຂອງຂ້ອຍ + ຈຳນວນທີ່ລໍຖ້າ */

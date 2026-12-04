@@ -1,7 +1,7 @@
 import moment from "moment";
 import { Transaction } from "sequelize";
 import Payroll, { PAYROLL_DRAFT, PAYROLL_LOCKED } from "../../models/payroll";
-import { findPayrollSetting } from "./payrollRules";
+import { payrollSetting } from "./payrollRules";
 import { todayLao } from "./workCalendar";
 
 /**
@@ -23,7 +23,7 @@ export const prevPeriod = (period: string) => moment(`${period}-01`, DAY).subtra
 const addDays = (date: string, days: number) => moment(date, DAY).add(days, "day").format(DAY);
 
 /** ວັນຕັດຮອບຂອງບໍລິສັດ (0 = ທ້າຍເດືອນ) */
-export const loadCutoff = async (t?: Transaction) => Number((await findPayrollSetting(t))?.cutoff_day) || 0;
+export const loadCutoff = async (t?: Transaction) => Number((await payrollSetting(t))?.cutoff_day) || 0;
 
 /** ວັນສິ້ນຮອບຂອງເດືອນ period ຕາມວັນຕັດຮອບ */
 export const cycleEndOf = (period: string, cutoff: number) => {

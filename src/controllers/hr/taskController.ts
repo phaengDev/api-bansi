@@ -17,6 +17,7 @@ import { TASK_FILE_DIR, originalNameOf, profileUrl, removeQuietly } from "./hrHe
 import { notify } from "./notificationController";
 import { buildOrg } from "./orgController";
 import { WORKING, todayLao } from "./workCalendar";
+import { activeAccount } from "../../queries/session";
 
 /**
  * ມອບໝາຍວຽກ:
@@ -830,8 +831,8 @@ const commentBody = (value: unknown) => String(value ?? "").trim().slice(0, MAX_
 /** POST /task/comment/:id { body, to?: [employee_id] } — :id = ວຽກ; ຜູ້ໃຊ້ເວັບຂຽນຄອມເມັນ; to = ແຈ້ງສະເພາະຄົນເຫຼົ່ານີ້ (ຫວ່າງ = ທຸກຄົນ); ຄືນຄອມເມັນທັງໝົດ */
 export const createTaskComment = async (req: Request<{ id: string }>, res: Response) => {
   try {
-    const user = await Users.findByPk(Number(actorOf(req)), { attributes: ["user_uuid", "user_name", "employee_id", "status"] });
-    if (!user || Number(user.status) !== 1) {
+    const user = await activeAccount(actorOf(req));
+    if (!user) {
       res.status(401).json({ message: "ບັນຊີຜູ້ໃຊ້ຖືກປິດໃຊ້ງານ" });
       return;
     }

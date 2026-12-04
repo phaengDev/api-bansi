@@ -20,6 +20,7 @@ import { approveCorrection, rejectCorrection } from "./correctionController";
 import { advanceBalanceOf, approveAdvance, rejectAdvance } from "./advanceController";
 import { APPROVAL_FLAGS, ApprovalKind, fullName } from "./approvers";
 import { WORKING } from "./workCalendar";
+import { accountOfEmployee } from "../../queries/session";
 
 /**
  * ອະນຸມັດຄຳຂໍຜ່ານ app — ສະເພາະພະນັກງານທີ່ຜູກກັບບັນຊີຜູ້ໃຊ້ ແລະ HR ຕິກສິດແຕ່ລະປະເພດໃນຟອມຜູ້ໃຊ້ (ເວັບ).
@@ -76,15 +77,15 @@ const times = (inText: string | null, outText: string | null) =>
 const approverOf = async (req: Request) => {
   const self = await selfEmployee(req);
   if ("code" in self) return self;
-  const user = await Users.findOne({
-    where: { employee_id: self.employee._uuid, status: 1 },
-    attributes: ["user_uuid", "approve_leave", "approve_correction", "approve_advance", "approve_movement"],
-  });
   const me = Number(self.employee._uuid);
-  const rights = Object.fromEntries(HR_KINDS.map((k) => [k, !!user && Number(user[APPROVAL_FLAGS[k]]) === 1])) as Record<Kind, boolean>;
   // ຫົວໜ້າທີມ: ມີລູກທີມ ຫຼື ມີຄຳຂໍທີ່ເຄີຍລໍຕົນ (ປ່ຽນໂຄງຮ່າງພາຍຫຼັງກໍ່ຍັງເຫັນ)
-  rights.team = (await Employee.count({ where: { reports_to_id: me, work_status: WORKING } })) > 0
-    || (await LeaveRequest.count({ where: { lead_id: me } })) > 0;
+  const [user, member, asked] = await Promise.all([
+    accountOfEmployee(me),
+    Employee.findOne({ where: { reports_to_id: me, work_status: WORKING }, attributes: ["_uuid"] }),
+    LeaveRequest.findOne({ where: { lead_id: me }, attributes: ["_uuid"] }),
+  ]);
+  const rights = Object.fromEntries(HR_KINDS.map((k) => [k, !!user && Number(user[APPROVAL_FLAGS[k]]) === 1])) as Record<Kind, boolean>;
+  rights.team = !!member || !!asked;
   return { me, user, rights };
 };
 

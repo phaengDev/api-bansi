@@ -5,6 +5,7 @@ import Holiday from "../../models/holiday";
 import Attendance from "../../models/attendance";
 import { BUSINESS_OFFSET } from "../bansi/journalHelpers";
 import { ownCompanyWhere } from "../../utils/tenant";
+import { companyRow, type CompanyRow } from "../../queries/settings";
 
 /**
  * ກົດຂອງວັນເຮັດວຽກ ທີ່ການເຂົ້າ-ອອກວຽກ (attendanceController) ແລະ ເງິນເດືອນ (payrollController) ໃຊ້ຮ່ວມກັນ:
@@ -49,7 +50,9 @@ export const minutesOf = (hhmm: string) => {
   return h * 60 + m;
 };
 
-export const findCompany = (t?: Transaction) => Company.findOne({ where: ownCompanyWhere(), order: [["_uuid", "ASC"]], transaction: t });
+/** ຂໍ້ມູນບໍລິສັດ (ອ່ານຢ່າງດຽວ) — ໃນ transaction ອ່ານສົດ, ນອກນັ້ນ queries/settings */
+export const findCompany = (t?: Transaction): Promise<CompanyRow | null> =>
+  (t ? Company.findOne({ where: ownCompanyWhere(), order: [["_uuid", "ASC"]], transaction: t }) : companyRow());
 
 /** ວັນພັກປະຈຳອາທິດ "6,0" → [6, 0] (0 ອາທິດ … 6 ເສົາ) */
 export const parseDaysOff = (value: string | null | undefined) =>
@@ -102,7 +105,7 @@ export const buildRules = (
  * ເວລາເຮັດວຽກຂອງບໍລິສັດ — ຍັງບໍ່ໄດ້ຕັ້ງ = 08:00–17:00, ພັກ ເສົາ-ອາທິດ (ຄືຄ່າເລີ່ມຕົ້ນຂອງ tbl_company);
  * ພັກທ່ຽງນັບສະເພາະເມື່ອຕັ້ງຄົບ ແລະ ຢູ່ພາຍໃນເວລາເຮັດວຽກ
  */
-export const workRulesOf = (company: Company | null): WorkRules =>
+export const workRulesOf = (company: CompanyRow | null): WorkRules =>
   buildRules(
     company?.work_start || "08:00",
     company?.work_end || "17:00",

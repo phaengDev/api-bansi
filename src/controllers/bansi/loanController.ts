@@ -9,7 +9,6 @@ import ChartAccount from "../../models/chartAccount";
 import JournalEntry from "../../models/journalEntry";
 import TreasuryAccount from "../../models/treasuryAcount";
 import TypeTreasury from "../../models/typeTreasury";
-import Currency from "../../models/currencyModel";
 import {
   CREDIT, DEBIT, DraftLine, GlError, assertOpenPeriod, glReady, postEntry, postSource, rateOf, reverseEntry, reverseSource, roleAccountId, round2,
 } from "./glCore";
@@ -18,6 +17,8 @@ import { MOVE_IN, MOVE_OUT, moveBalance } from "./accountMovement";
 import { actorOf, sendError, toDateOnly } from "./bansiHelpers";
 import { todayLao } from "./journalHelpers";
 import { companySql } from "../../utils/tenant";
+import { baseCurrencyId, currencyDecimals, currencyMap } from "../../queries/currencies";
+import { groupBy } from "../../queries/group";
 import { undoPrepay } from "../credit/creditPrepay";
 import {
   METHODS, allocatePaid, buildSchedule, decimalsOf, earnedInterest, roundTo, termsError, withPeriodStart,
@@ -64,13 +65,6 @@ const num = (value: unknown) => round2(Number(value) || 0);
 export const isBorrowed = (loan: { direction: number }) => Number(loan.direction) !== LENT;
 /** ວັນທີທີ່ເງິນກູ້ເຂົ້າບັນຊີ (ຮັບ/ຈ່າຍເງິນ ຫຼື ວັນທີຍອດຍົກມາ) */
 export const bookedOn = (loan: Loan) => (Number(loan.start_mode) === START_OPENING ? String(loan.opening_date) : String(loan.start_date));
-
-/** ທົດສະນິຍົມຂອງສະກຸນເງິນກູ້ (ກີບ = 0) */
-export const currencyDecimals = async (currencyId: number | null | undefined, t?: Transaction) =>
-  decimalsOf(currencyId ? ((await Currency.findByPk(currencyId, { attributes: ["_id", "name"], transaction: t })) as any)?.name : "LAK");
-
-export const baseCurrencyId = async (t?: Transaction) =>
-  ((await Currency.findOne({ where: { name: "LAK" }, attributes: ["_id"], transaction: t })) as any)?._id ?? null;
 
 /** ສະກຸນຂອງບັນຊີເງິນຄັງ */
 export const treasuryCurrencyId = async (treasuryId: number, t?: Transaction) => {
@@ -131,8 +125,8 @@ const parseInput = async (body: any, t: Transaction, current?: Loan) => {
   const error = termsError(terms);
   if (error) throw new GlError(error);
 
-  const currencyId = Number(body.currency_id ?? current?.currency_id) || (await baseCurrencyId(t));
-  terms.principal = roundTo(terms.principal, await currencyDecimals(currencyId, t));
+  const currencyId = Number(body.currency_id ?? current?.currency_id) || (await baseCurrencyId());
+  terms.principal = roundTo(terms.principal, await currencyDecimals(currencyId));
   const startMode = Number(body.start_mode ?? current?.start_mode ?? START_TREASURY) === START_OPENING ? START_OPENING : START_TREASURY;
   const treasuryId = startMode === START_TREASURY ? Number(body.treasury_account_id ?? current?.treasury_account_id) || null : null;
   const openingDate = startMode === START_OPENING ? toDateOnly(body.opening_date ?? current?.opening_date) : null;
@@ -185,7 +179,7 @@ const sameValue = (a: unknown, b: unknown) => String(a ?? "") === String(b ?? ""
 /** ສ້າງຕາຕະລາງຜ່ອນໃໝ່ (ລຶບຂອງເກົ່າ) — ຍອດຍົກມາ: ງວດທີ່ຄົບກຳນົດຮອດວັນທີຍົກມາ = ຈ່າຍແລ້ວ */
 export const writeInstallments = async (loan: Loan, t: Transaction) => {
   await LoanInstallment.destroy({ where: { loan_id: loan._uuid }, transaction: t });
-  const rows = buildSchedule(termsOf({}, loan), await currencyDecimals(loan.currency_id, t));
+  const rows = buildSchedule(termsOf({}, loan), await currencyDecimals(loan.currency_id));
   const opening = Number(loan.start_mode) === START_OPENING ? String(loan.opening_date) : null;
   await LoanInstallment.bulkCreate(rows.map((r) => ({
     loan_id: loan._uuid, no: r.no, due_date: r.due_date, principal: r.principal, interest: r.interest, balance: r.balance,
@@ -316,7 +310,6 @@ export const presentLoan = (loan: Loan, currencies: Map<number, any>) => {
   };
 };
 
-export const currencyMap = async () => new Map(((await Currency.findAll({ raw: true })) as any[]).map((c) => [Number(c._id), c]));
 export const paymentsOf = (rows: LoanPayment[]): PaymentRow[] =>
   rows.map((p) => ({ pay_date: String(p.pay_date), principal: num(p.principal), interest: num(p.interest), fee: num(p.fee) }));
 
@@ -539,7 +532,7 @@ export const recordLoanPayment = async (loan: Loan, input: PaymentInput, t: Tran
   if (date > todayLao()) throw new GlError("ວັນທີຕ້ອງບໍ່ເກີນມື້ນີ້");
   if (date < bookedOn(loan)) throw new GlError(`ວັນທີຕ້ອງບໍ່ກ່ອນ ${moment(bookedOn(loan)).format("DD/MM/YYYY")} (ວັນທີເງິນກູ້ເຂົ້າບັນຊີ)`);
   // ປັດຕາມສະກຸນ (ກີບ = ຈຳນວນເຕັມ) — ຍອດບັນຊີເງິນຄັງເກັບເປັນຈຳນວນເຕັມ
-  const decimals = await currencyDecimals(loan.currency_id, t);
+  const decimals = await currencyDecimals(loan.currency_id);
   const principal = roundTo(Number(input.principal) || 0, decimals);
   const interest = roundTo(Number(input.interest) || 0, decimals);
   const fee = roundTo(Number(input.fee) || 0, decimals);
@@ -681,16 +674,18 @@ export const computeAccruals = async (month: string, t?: Transaction) => {
     LoanInstallment.findAll({ where: { loan_id: loans.map((l) => l._uuid) }, transaction: t }),
     LoanPayment.findAll({ where: { loan_id: loans.map((l) => l._uuid), status: ACTIVE, pay_date: { [Op.lte]: end } }, transaction: t }),
   ]);
-  const out: { loan: Loan; earned: number; paid: number; accrued: number; rate: number; lak: number }[] = [];
+  const installmentsBy = groupBy(installments, (r) => r.loan_id);
+  const paymentsBy = groupBy(payments, (p) => p.loan_id);
+  const out: { loan: Loan; earned: number; paid: number; accrued: number }[] = [];
   // ສັນຍາສິນເຊື່ອທີ່ເປັນໜີ້ NPL (ຕາມເກນຈັດຊັ້ນ) ບໍ່ຄິດດອກເບ້ຍຄ້າງ — ຮັບຮູ້ລາຍຮັບເມື່ອໄດ້ຮັບເງິນແທ້
   const rules = loans.some((l) => l.customer_id) ? await LoanClassRule.findAll({ order: [["loan_class", "ASC"]], transaction: t }) : [];
   for (const loan of loans) {
     // ປິດແລ້ວ (ຈ່າຍຄົບ, ຕັດໜີ້ສູນ, ປັບໂຄງສ້າງເປັນສັນຍາໃໝ່) ກ່ອນທ້າຍເດືອນ
     if (loan.closed_date && String(loan.closed_date) <= end) continue;
-    const stored: StoredInstallment[] = installments.filter((r) => r.loan_id === loan._uuid).map((r) => ({
+    const stored: StoredInstallment[] = (installmentsBy.get(loan._uuid) ?? []).map((r) => ({
       no: r.no, due_date: String(r.due_date), principal: num(r.principal), interest: num(r.interest), settled: Number(r.settled) === 1,
     }));
-    const paid = payments.filter((p) => p.loan_id === loan._uuid);
+    const paid = paymentsBy.get(loan._uuid) ?? [];
     const settled = stored.filter((r) => r.settled);
     const outstanding = round2(num(loan.principal) - settled.reduce((n, r) => n + r.principal, 0) - paid.reduce((n, p) => n + num(p.principal), 0));
     if (outstanding <= 0.004) continue;
@@ -700,12 +695,15 @@ export const computeAccruals = async (month: string, t?: Transaction) => {
     }
     const earned = earnedInterest(String(loan.start_date), stored, end);
     const paidInterest = round2(settled.reduce((n, r) => n + r.interest, 0) + paid.reduce((n, p) => n + num(p.interest), 0));
-    const accrued = roundTo(earned - paidInterest, await currencyDecimals(loan.currency_id, t));
-    if (accrued <= 0) continue;
-    const rate = await rateOf(loan.currency_id, end, t as Transaction);
-    out.push({ loan, earned, paid: paidInterest, accrued, rate, lak: round2(accrued * rate) });
+    const accrued = roundTo(earned - paidInterest, await currencyDecimals(loan.currency_id));
+    if (accrued > 0) out.push({ loan, earned, paid: paidInterest, accrued });
   }
-  return out;
+  // ອັດຕາທ້າຍເດືອນ — ຖາມເທື່ອດຽວຕໍ່ສະກຸນ
+  const rates = new Map(await Promise.all([...new Set(out.map((r) => r.loan.currency_id))].map(async (id) => [id, await rateOf(id, end, t)] as const)));
+  return out.map((r) => {
+    const rate = rates.get(r.loan.currency_id)!;
+    return { ...r, rate, lak: round2(r.accrued * rate) };
+  });
 };
 
 const latestAccrual = async (t?: Transaction) => {
@@ -721,8 +719,9 @@ export const previewAccrual = async (req: Request, res: Response) => {
   try {
     if (!(await glReady())) return notReady(res);
     const month = parseMonth(req.body?.month);
-    const entry: any = await activeAccrualEntry("LOAN_ACCRUAL", month);
-    const currencies = await currencyMap();
+    const [entry, reversal, latest, currencies]: [any, any, string | null, Map<number, any>] = await Promise.all([
+      activeAccrualEntry("LOAN_ACCRUAL", month), activeAccrualEntry("LOAN_ACCRUAL_REV", month), latestAccrual(), currencyMap(),
+    ]);
     let rows: any[];
     if (entry) {
       const saved = await LoanAccrual.findAll({ where: { period: month } });
@@ -738,12 +737,11 @@ export const previewAccrual = async (req: Request, res: Response) => {
         earned: r.earned, paid: r.paid, accrued: r.accrued, rate: r.rate, lak: r.lak, currency: currencies.get(Number(r.loan.currency_id))?.name ?? null,
       }));
     }
-    const reversal: any = entry ? await activeAccrualEntry("LOAN_ACCRUAL_REV", month) : null;
     res.status(200).json({
       month,
       posted: entry ? { entry_number: entry.entry_number, entry_date: entry.entry_date, total: Number(entry.total_debit),
         reversal_number: reversal?.entry_number ?? null, reversal_date: reversal?.entry_date ?? null } : null,
-      latest: await latestAccrual(),
+      latest,
       rows,
       payable: round2(rows.filter((r) => Number(r.direction) !== LENT).reduce((n, r) => n + (r.lak ?? 0), 0)),
       receivable: round2(rows.filter((r) => Number(r.direction) === LENT).reduce((n, r) => n + (r.lak ?? 0), 0)),

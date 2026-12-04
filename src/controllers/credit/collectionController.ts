@@ -7,7 +7,8 @@ import { LoanCollection, LoanCustomer, LoanNotice, LoanPenalty, LoanProduct, Loa
 import { GlError, glReady, round2 } from "../bansi/glCore";
 import { actorOf, toDateOnly } from "../bansi/bansiHelpers";
 import { todayLao } from "../bansi/journalHelpers";
-import { currencyDecimals, currencyMap, fail, installmentsOf, LENT, paymentsOf, recordLoanPayment, summarize } from "../bansi/loanController";
+import { fail, installmentsOf, LENT, paymentsOf, recordLoanPayment, summarize } from "../bansi/loanController";
+import { currencyDecimals, currencyMap } from "../../queries/currencies";
 import { pnlOf } from "../bansi/taxReportController";
 import { roundTo } from "../../utils/loanSchedule";
 import { spreadOldestFirst, splitAmount } from "../../utils/loanPenalty";
@@ -39,7 +40,7 @@ const contractOf = async (id: number, t?: Transaction, lock = false) => {
  * (ດອກເບ້ຍຮອດມື້ນັ້ນ + ຕົ້ນທຶນທັງໝົດ + ຄ່າທຳນຽມປິດກ່ອນກຳນົດ % ຂອງຕົ້ນທຶນທີ່ຈ່າຍກ່ອນກຳນົດ)
  */
 const quoteOf = async (loan: Loan, date: string, t?: Transaction) => {
-  const decimals = await currencyDecimals(loan.currency_id, t);
+  const decimals = await currencyDecimals(loan.currency_id);
   const stored = await installmentsOf(loan._uuid, t);
   const active = (await LoanPayment.findAll({ where: { loan_id: loan._uuid, status: ACTIVE }, transaction: t })).filter((p) => String(p.pay_date) <= date);
   const ledger = await LoanPenalty.findAll({ where: { loan_id: loan._uuid }, transaction: t });

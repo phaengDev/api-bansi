@@ -250,7 +250,8 @@ export const updatePassword = async (req: Request<{ id: string }>, res: Response
     }
     const isSelf = Number(actor.user_uuid) === id;
     if (isSelf) {
-      const ok = await bcrypt.compare(String(req.body?.current_password ?? ""), actor.password ?? "");
+      const stored = await Users.findByPk(id, { attributes: ["password"] });
+      const ok = await bcrypt.compare(String(req.body?.current_password ?? ""), stored?.password ?? "");
       if (!ok) {
         res.status(400).json({ message: "ລະຫັດຜ່ານປັດຈຸບັນບໍ່ຖືກຕ້ອງ" });
         return;

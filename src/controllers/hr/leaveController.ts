@@ -15,7 +15,6 @@ import Employee from "../../models/employee";
 import Department from "../../models/department";
 import Position from "../../models/position";
 import { lockedDateChecker } from "./payCycle";
-import Users from "../../models/userModel";
 import { adminJwtConfig } from "../../config/jwtConfig";
 import { actorOf, decodeId, sendError, toDateOnly } from "../bansi/bansiHelpers";
 import { LEAVE_FILE_DIR, originalNameOf, profileUrl, removeQuietly } from "./hrHelpers";
@@ -26,6 +25,7 @@ import {
   BY_HR, PAID_LEAVE, PRESENT, UNPAID_LEAVE, WORKING, employedOn, nowLao,
 } from "./workCalendar";
 import { loadSchedule, workdaysFor } from "./workSchedule";
+import { accountOfEmployee } from "../../queries/session";
 
 /**
  * ຄຳຂໍລາພັກ:
@@ -620,8 +620,8 @@ const openableFile = async (req: Request<{ id: string }>): Promise<LeaveFile | {
   if (Number((file as any).leave?.employee_id) === Number(self.employee._uuid)) return file;
   // ຫົວໜ້າທີມຂອງຄຳຂໍນີ້ ເປີດໄດ້ (ຂັ້ນອະນຸມັດທຳອິດ)
   if (Number((file as any).leave?.lead_id) === Number(self.employee._uuid)) return file;
-  const approver = await Users.findOne({ where: { employee_id: self.employee._uuid, status: 1, approve_leave: 1 }, attributes: ["user_uuid"] });
-  return approver ? file : null;
+  const approver = await accountOfEmployee(self.employee._uuid);
+  return approver && Number(approver.approve_leave) === 1 ? file : null;
 };
 
 /** GET /leave/me/file/:id — ໄຟລ໌ໃບລາ (app ສະແດງຮູບໃນແອັບ) */
