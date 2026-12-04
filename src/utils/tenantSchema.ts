@@ -1,7 +1,7 @@
-import { QueryTypes } from "sequelize";
 import sequelize from "../config/database";
 import Company from "../models/company";
 import { companyScopedModels, runAsCompany } from "./tenant";
+import { type IndexInfo, indexesInDb, indexesOfTable, tablesInDb } from "./schemaInfo";
 
 /**
  * ໂຄງສ້າງ DB ສຳລັບຫຼາຍບໍລິສັດ — ເອີ້ນຫຼັງ runAutoSync (autoSync ເພີ່ມຖັນ company_id ໃຫ້ແລ້ວ), ກ່ອນ seed.
@@ -51,35 +51,10 @@ const COMPANY_INDEXES: [string, string, string[]][] = [
   ["tbl_notification", "idx_notification_company_created", ["company_id", "createdAt"]],
 ];
 
-const select = <T extends object>(sql: string, replacements: Record<string, unknown> = {}) =>
-  sequelize.query<T>(sql, { type: QueryTypes.SELECT, replacements });
-
-const tableExists = async (table: string) => {
-  const [row] = await select<{ n: number }>(
-    "SELECT COUNT(*) AS n FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = :table",
-    { table }
-  );
-  return Number(row?.n) > 0;
-};
-
-/** index ຂອງຕາຕະລາງ: ຊື່ → { unique, ຖັນຕາມລຳດັບ } */
-const indexesOf = async (table: string) => {
-  const rows = await select<{ index_name: string; non_unique: number; column_name: string; seq: number }>(
-    `SELECT index_name AS index_name, non_unique AS non_unique, column_name AS column_name, seq_in_index AS seq
-     FROM information_schema.statistics WHERE table_schema = DATABASE() AND table_name = :table ORDER BY index_name, seq_in_index`,
-    { table }
-  );
-  const map = new Map<string, { unique: boolean; columns: string[] }>();
-  for (const r of rows) {
-    const entry = map.get(r.index_name) ?? { unique: Number(r.non_unique) === 0, columns: [] };
-    entry.columns.push(r.column_name);
-    map.set(r.index_name, entry);
-  }
-  return map;
-};
-
-const createIndex = async (table: string, name: string, columns: string[], unique: boolean) => {
+/** ສ້າງ index ແລ້ວບັນທຶກລົງ map ຂອງຕາຕະລາງ (ໂຄງສ້າງທີ່ອ່ານໄວ້ຕອນເລີ່ມ ຍັງກົງກັບ DB) */
+const createIndex = async (indexes: Map<string, IndexInfo>, table: string, name: string, columns: string[], unique: boolean) => {
   await sequelize.query(`CREATE ${unique ? "UNIQUE " : ""}INDEX \`${name}\` ON \`${table}\` (${columns.map((c) => `\`${c}\``).join(", ")})`);
+  indexes.set(name, { unique, columns });
   console.log(`🏢 ${table}: index ${name} (${columns.join(", ")})`);
 };
 
@@ -93,9 +68,10 @@ const ensureCompanyRows = async () => {
   }
   if (companies.length !== 1) return;
   const id = companies[0]._uuid;
+  const tables = await tablesInDb();
   for (const model of companyScopedModels()) {
     const table = model.tableName;
-    if (!(await tableExists(table))) continue;
+    if (!tables.has(table.toLowerCase())) continue;
     const [, meta]: any = await sequelize.query(`UPDATE \`${table}\` SET company_id = :id WHERE company_id IS NULL`, { replacements: { id } });
     const changed = Number(meta?.affectedRows ?? meta ?? 0);
     if (changed) console.log(`🏢 ${table}: ${changed} ແຖວເກົ່າ → ບໍລິສັດ #${id}`);
@@ -104,10 +80,12 @@ const ensureCompanyRows = async () => {
 
 const ensureCompanyIndexes = async () => {
   const composite = new Set(COMPANY_INDEXES.map(([table]) => table));
+  // ຕາຕະລາງ ແລະ index ທັງ DB ອ່ານເທື່ອດຽວ (ແທນ 2 query ຕໍ່ຕາຕະລາງ)
+  const [tables, allIndexes] = await Promise.all([tablesInDb(), indexesInDb()]);
   for (const model of companyScopedModels()) {
     const table = model.tableName;
-    if (!(await tableExists(table))) continue;
-    const indexes = await indexesOf(table);
+    if (!tables.has(table.toLowerCase())) continue;
+    const indexes = indexesOfTable(allIndexes, table);
 
     // unique ເກົ່າທີ່ທັງລະບົບ → ຕໍ່ບໍລິສັດ
     for (const [, name, columns] of COMPANY_UNIQUES.filter(([t]) => t === table)) {
@@ -116,20 +94,21 @@ const ensureCompanyIndexes = async () => {
       for (const [oldName, info] of indexes) {
         if (info.unique && oldName !== "PRIMARY" && info.columns.join(",") === old) {
           await sequelize.query(`ALTER TABLE \`${table}\` DROP INDEX \`${oldName}\``);
+          indexes.delete(oldName);
           console.log(`🏢 ${table}: ລຶບ unique ເກົ່າ ${oldName} (${old})`);
         }
       }
-      await createIndex(table, name, columns, true);
+      await createIndex(indexes, table, name, columns, true);
     }
 
     for (const [, name, columns] of COMPANY_INDEXES.filter(([t]) => t === table)) {
-      if (!indexes.has(name)) await createIndex(table, name, columns, false);
+      if (!indexes.has(name)) await createIndex(indexes, table, name, columns, false);
     }
 
     // ຕາຕະລາງອື່ນ: index company_id ຢ່າງດຽວ (ຕາຕະລາງທີ່ມີ unique / composite ຂຶ້ນຕົ້ນດ້ວຍ company_id ແລ້ວບໍ່ຕ້ອງ)
     const covered = composite.has(table) || COMPANY_UNIQUES.some(([t]) => t === table)
       || [...indexes.values()].some((info) => info.columns[0] === "company_id");
-    if (!covered) await createIndex(table, "idx_company", ["company_id"], false);
+    if (!covered) await createIndex(indexes, table, "idx_company", ["company_id"], false);
   }
 };
 

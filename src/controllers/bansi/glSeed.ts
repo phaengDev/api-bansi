@@ -1,9 +1,10 @@
-import { QueryTypes } from "sequelize";
+import { Op } from "sequelize";
 import sequelize from "../../config/database";
 import ChartAccount from "../../models/chartAccount";
 import GlMapping from "../../models/glMapping";
 import { LoanClassRule } from "../../models/loanCredit";
 import { runAsSystem } from "../../utils/tenant";
+import { indexesInDb, indexesOfTable, tablesInDb } from "../../utils/schemaInfo";
 
 /**
  * ເອີ້ນຫຼັງ runAutoSync (App.ts) — ຕາຕະລາງບັນຊີຄູ່/ລູກໜີ້-ເຈົ້າໜີ້ ຖືກສ້າງດ້ວຍ autoSync ແຕ່ autoSync ບໍ່ສ້າງ index
@@ -144,14 +145,19 @@ const LATER_ACCOUNTS: [string, string, string, string, string, number, string, n
 ];
 
 const ensureLaterAccounts = async () => {
+  // ລະຫັດທີ່ມີແລ້ວ ອ່ານເທື່ອດຽວ (ແທນນັບທີລະລະຫັດ)
+  const have = new Set(((await ChartAccount.findAll({
+    where: { account_code: { [Op.in]: LATER_ACCOUNTS.map(([code]) => code) } }, attributes: ["account_code"], raw: true,
+  })) as any[]).map((a) => String(a.account_code)));
   for (const [code, la, en, cn, parentCode, group, type, side] of LATER_ACCOUNTS) {
-    if (await ChartAccount.count({ where: { account_code: code } })) continue;
+    if (have.has(code)) continue;
     const parent: any = await ChartAccount.findOne({ where: { account_code: parentCode } });
     if (!parent) continue;
     await ChartAccount.create({
       account_code: code, name_la: la, name_en: en, name_cn: cn, parent_id: parent._uuid,
       account_group: group, account_type: type, normal_side: side, is_postable: 1, is_system: 0, status: 1,
     });
+    have.add(code);
     console.log(`🛠️  tbl_chart_account: ${code} ${la}`);
   }
 };
@@ -190,22 +196,28 @@ const INDEXES: [string, string, string[], boolean][] = [
   ["tbl_loan_collection", "idx_loan_collection_loan", ["loan_id"], false],
   ["tbl_loan_collection", "idx_loan_collection_promise", ["promise_date"], false],
   ["tbl_loan_notice", "idx_loan_notice_loan", ["loan_id", "installment_no", "notice_type"], false],
+  // ເງິນກູ້ / ສັນຍາສິນເຊື່ອ — ຕາຕະລາງຜ່ອນ, ການຊຳລະ, ດອກເບ້ຍຄ້າງ ອ່ານຕາມສັນຍາ; ສັນຍາຂອງລູກຄ້າ (2026-12)
+  ["tbl_loan", "idx_loan_customer", ["customer_id"], false],
+  ["tbl_loan_installment", "idx_loan_installment_loan", ["loan_id", "no"], false],
+  ["tbl_loan_payment", "idx_loan_payment_loan", ["loan_id", "pay_date"], false],
+  ["tbl_loan_accrual", "idx_loan_accrual_loan", ["loan_id", "period"], false],
 ];
 
 const ensureIndexes = async () => {
+  // ຕາຕະລາງ ແລະ index ທັງ DB ອ່ານເທື່ອດຽວ (ແທນ 2 query ຕໍ່ index)
+  const [tables, allIndexes] = await Promise.all([tablesInDb(), indexesInDb()]);
   for (const [table, name, columns, unique] of INDEXES) {
-    const [found] = await sequelize.query<{ n: number }>(
-      "SELECT COUNT(*) AS n FROM information_schema.statistics WHERE table_schema = DATABASE() AND table_name = :table AND index_name = :name",
-      { type: QueryTypes.SELECT, replacements: { table, name } }
-    );
-    if (Number(found?.n)) continue;
-    const [exists] = await sequelize.query<{ n: number }>(
-      "SELECT COUNT(*) AS n FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = :table",
-      { type: QueryTypes.SELECT, replacements: { table } }
-    );
-    if (!Number(exists?.n)) continue;
-    await sequelize.query(`CREATE ${unique ? "UNIQUE " : ""}INDEX \`${name}\` ON \`${table}\` (${columns.map((c) => `\`${c}\``).join(", ")})`);
-    console.log(`🛠️  ${table}: index ${name}`);
+    const indexes = indexesOfTable(allIndexes, table);
+    if (indexes.has(name)) continue;
+    if (!tables.has(table.toLowerCase())) continue;
+    // ສ້າງບໍ່ໄດ້ = ບັນທຶກ log ແລ້ວເຮັດອັນອື່ນຕໍ່ (index ອັນດຽວບໍ່ໃຫ້ຢຸດການຕັ້ງຄ່າທີ່ເຫຼືອ)
+    try {
+      await sequelize.query(`CREATE ${unique ? "UNIQUE " : ""}INDEX \`${name}\` ON \`${table}\` (${columns.map((c) => `\`${c}\``).join(", ")})`);
+      indexes.set(name, { unique, columns });
+      console.log(`🛠️  ${table}: index ${name}`);
+    } catch (error) {
+      console.error(`❌ ${table}: index ${name}:`, (error as any)?.parent?.sqlMessage ?? error);
+    }
   }
 };
 
@@ -230,8 +242,12 @@ export const seedGlCompany = async () => {
   }
   await ensureLaterAccounts();
 
+  // ບົດບາດທີ່ຜູກບັນຊີແລ້ວ ອ່ານເທື່ອດຽວ (ແທນນັບທີລະບົດບາດ)
+  const mapped = new Set(((await GlMapping.findAll({
+    where: { source_type: "ROLE", source_key: { [Op.in]: Object.keys(ROLE_CODES) } }, attributes: ["source_key"], raw: true,
+  })) as any[]).map((m) => String(m.source_key)));
   for (const [role, code] of Object.entries(ROLE_CODES)) {
-    if (await GlMapping.count({ where: { source_type: "ROLE", source_key: role } })) continue;
+    if (mapped.has(role)) continue;
     const account: any = await ChartAccount.findOne({ where: { account_code: code } });
     if (!account) continue;
     await GlMapping.create({ source_type: "ROLE", source_key: role, account_id: account._uuid });

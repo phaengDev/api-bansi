@@ -4,6 +4,7 @@ import { seedHrOptions } from "../controllers/hr/hrOptionController";
 import { seedSkills } from "../controllers/hr/skillController";
 import moment from "moment";
 import sequelize from "../config/database";
+import { type IndexInfo, indexesInDb, indexesOfTable, tablesInDb } from "./schemaInfo";
 import Currency from "../models/currencyModel";
 import MainMenu from "../models/mainMenuModel";
 import FiscalYear from "../models/fiscalYear";
@@ -200,6 +201,17 @@ const INDEXES: [string, string, string[], boolean][] = [
   ["tbl_task_comment", "idx_task_comment_task", ["task_id"], false],
   ["tbl_task_log", "idx_task_log_task", ["task_id"], false],
   ["tbl_finance_subcategory", "idx_finance_sub_category", ["category_id"], false],
+  // ຂໍ້ມູນ ແລະ ຄຳຂໍຂອງພະນັກງານ — ອ່ານຕາມຄົນ (app ພະນັກງານ, ການອະນຸມັດ, ສິດລາພັກ, ສະລິບເງິນເດືອນ, ແຈ້ງເຕືອນ) (2026-12)
+  ["tbl_leave_request", "idx_leave_request_employee", ["employee_id", "start_date"], false],
+  ["tbl_leave_request", "idx_leave_request_lead", ["lead_id"], false],
+  ["tbl_attendance_request", "idx_attendance_request_employee", ["employee_id", "work_date"], false],
+  ["tbl_salary_advance", "idx_salary_advance_employee", ["employee_id", "status"], false],
+  ["tbl_salary_advance_repayment", "idx_salary_advance_repayment_advance", ["advance_id"], false],
+  ["tbl_salary_advance_repayment", "idx_salary_advance_repayment_payroll", ["payroll_id"], false],
+  ["tbl_employee_movement", "idx_employee_movement_employee", ["employee_id", "effective_date"], false],
+  ["tbl_payroll_line", "idx_payroll_line_employee", ["employee_id"], false],
+  ["tbl_notification", "idx_notification_employee", ["employee_id", "createdAt"], false],
+  ["tbl_task", "idx_task_assigned_by", ["assigned_by_employee_id"], false],
 ];
 
 /** [ຕາຕະລາງ, ຊື່ constraint, ຖັນ, ຕາຕະລາງປາຍທາງ, ຖັນປາຍທາງ] — sql/fix_tbl_transfer_money_fk.sql */
@@ -213,18 +225,23 @@ const count = async (sql: string, replacements: Record<string, string>) => {
   return Number(row?.n) || 0;
 };
 
-const tableExists = (table: string) =>
-  count("SELECT COUNT(*) AS n FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = :table", { table });
+/** ໂຄງສ້າງ DB ທີ່ອ່ານໄວ້ເທື່ອດຽວ (schemaInfo) — ຕາຕະລາງ + index ຂອງທຸກຕາຕະລາງ */
+type Schema = { tables: Map<string, string>; indexes: Map<string, Map<string, IndexInfo>> };
+const hasTable = (schema: Schema, table: string) => schema.tables.has(table.toLowerCase());
 
-const ensureIndexes = async () => {
+const ensureIndexes = async (schema: Schema) => {
   for (const [table, name, columns, unique] of INDEXES) {
-    if (!(await tableExists(table))) continue;
-    if (await count(
-      "SELECT COUNT(*) AS n FROM information_schema.statistics WHERE table_schema = DATABASE() AND table_name = :table AND index_name = :name",
-      { table, name }
-    )) continue;
-    await sequelize.query(`CREATE ${unique ? "UNIQUE " : ""}INDEX \`${name}\` ON \`${table}\` (${columns.map((c) => `\`${c}\``).join(", ")})`);
-    console.log(`🛠️  ${table}: index ${name}`);
+    if (!hasTable(schema, table)) continue;
+    const indexes = indexesOfTable(schema.indexes, table);
+    if (indexes.has(name)) continue;
+    // ສ້າງບໍ່ໄດ້ = ບັນທຶກ log ແລ້ວເຮັດອັນອື່ນຕໍ່ (index ອັນດຽວບໍ່ໃຫ້ຢຸດການຕັ້ງຄ່າທີ່ເຫຼືອ)
+    try {
+      await sequelize.query(`CREATE ${unique ? "UNIQUE " : ""}INDEX \`${name}\` ON \`${table}\` (${columns.map((c) => `\`${c}\``).join(", ")})`);
+      indexes.set(name, { unique, columns });
+      console.log(`🛠️  ${table}: index ${name}`);
+    } catch (error) {
+      console.error(`❌ ${table}: index ${name}:`, (error as any)?.parent?.sqlMessage ?? error);
+    }
   }
 };
 
@@ -233,21 +250,20 @@ const OBSOLETE_INDEXES: [string, string][] = [
   ["tbl_budget", "uq_budget_fiscal_category"],
 ];
 
-const dropObsoleteIndexes = async () => {
+const dropObsoleteIndexes = async (schema: Schema) => {
   for (const [table, name] of OBSOLETE_INDEXES) {
-    if (!(await tableExists(table))) continue;
-    if (!(await count(
-      "SELECT COUNT(*) AS n FROM information_schema.statistics WHERE table_schema = DATABASE() AND table_name = :table AND index_name = :name",
-      { table, name }
-    ))) continue;
+    if (!hasTable(schema, table)) continue;
+    const indexes = indexesOfTable(schema.indexes, table);
+    if (!indexes.has(name)) continue;
     await sequelize.query(`DROP INDEX \`${name}\` ON \`${table}\``);
+    indexes.delete(name);
     console.log(`🛠️  ${table}: drop index ${name}`);
   }
 };
 
-const ensureForeignKeys = async () => {
+const ensureForeignKeys = async (schema: Schema) => {
   for (const [table, name, column, refTable, refColumn] of FOREIGN_KEYS) {
-    if (!(await tableExists(table)) || !(await tableExists(refTable))) continue;
+    if (!hasTable(schema, table) || !hasTable(schema, refTable)) continue;
     if (await count(
       "SELECT COUNT(*) AS n FROM information_schema.table_constraints WHERE constraint_schema = DATABASE() AND table_name = :table AND constraint_name = :name",
       { table, name }
@@ -309,9 +325,12 @@ const ACCOUNT_MENUS = [
  * ແຂວງ/ເມືອງ, ບັນຊີ app ຂອງພະນັກງານເກົ່າ (ທຸກບໍລິສັດ)
  */
 export const seedDefaults = async () => {
-  await ensureIndexes();
-  await dropObsoleteIndexes();
-  await ensureForeignKeys();
+  // ຕາຕະລາງ ແລະ index ທັງ DB ອ່ານເທື່ອດຽວ (ແທນ 2 query ຕໍ່ index)
+  const [tables, indexes] = await Promise.all([tablesInDb(), indexesInDb()]);
+  const schema: Schema = { tables, indexes };
+  await ensureIndexes(schema);
+  await dropObsoleteIndexes(schema);
+  await ensureForeignKeys(schema);
 
   if ((await Currency.count()) === 0) {
     const now = new Date();

@@ -8,7 +8,7 @@ import { ProfitTax, WithholdingTax } from "../../models/taxRecords";
 import { CREDIT, DEBIT, GlError, glReady, postEntry, postSource, reverseSource, roleAccountId, round2 } from "./glCore";
 import { actorOf, sendError, toDateOnly } from "./bansiHelpers";
 import { todayLao } from "./journalHelpers";
-import { loadAccountSetting } from "./accountSettingController";
+import { accountSetting } from "./accountSettingController";
 import { companySql } from "../../utils/tenant";
 
 /**
@@ -179,12 +179,11 @@ export const getProfitTax = async (req: Request, res: Response) => {
       res.status(503).json({ message: "ຍັງບໍ່ໄດ້ເປີດໃຊ້ລະບົບບັນຊີຄູ່", notReady: true });
       return;
     }
-    const fiscal = await fiscalOf(req.body?.fiscal_id);
-    const setting: any = await loadAccountSetting();
-    const saved = await ProfitTax.findOne({ where: { fiscal_id: fiscal._uuid } });
+    const [fiscal, setting] = await Promise.all([fiscalOf(req.body?.fiscal_id), accountSetting()]);
+    const [saved, pnl] = await Promise.all([ProfitTax.findOne({ where: { fiscal_id: fiscal._uuid } }), pnlOf(fiscal.start_date, fiscal.end_date)]);
     res.status(200).json({
       fiscal,
-      pnl: await pnlOf(fiscal.start_date, fiscal.end_date),
+      pnl,
       rate: Number(saved?.rate ?? setting.profit_tax_rate),
       saved,
       date: taxDateOf(fiscal),

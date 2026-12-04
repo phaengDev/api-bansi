@@ -121,26 +121,25 @@ export const getPeriodCloseStatus = async (req: Request, res: Response) => {
       treasuriesAndBanks(),
     ]);
     if (!fiscal) throw new GlError("ຍັງບໍ່ມີປີການເງິນ — ສ້າງຢູ່ ຕັ້ງຄ່າບັນຊີ → ປີການເງິນ");
-    const counts = await sequelize.query<{ month: string; n: number }>(
-      `SELECT DATE_FORMAT(entry_date, '%Y-%m') AS month, COUNT(*) AS n FROM tbl_journal_entry
-       WHERE entry_date BETWEEN :start AND :end AND ${companySql()} GROUP BY DATE_FORMAT(entry_date, '%Y-%m')`,
-      { type: QueryTypes.SELECT, replacements: { start: fiscal.start_date, end: fiscal.end_date } }
-    );
     const foreign = accounts.filter((a) => a.currency && a.currency.toUpperCase() !== "LAK");
     const months: any[] = [];
     for (const m = moment(fiscal.start_date).startOf("month"); m.isSameOrBefore(moment(fiscal.end_date), "month"); m.add(1, "month")) {
       const key = m.format("YYYY-MM");
       const end = monthEnd(key);
-      months.push({
-        month: key,
-        start: m.format("YYYY-MM-DD"),
-        end,
-        closed: Number(fiscal.status) === 2 || (!!lock && end <= lock),
-        entries: Number(counts.find((c) => c.month === key)?.n ?? 0),
-      });
+      months.push({ month: key, start: m.format("YYYY-MM-DD"), end, closed: Number(fiscal.status) === 2 || (!!lock && end <= lock) });
     }
     const next = months.find((m) => !m.closed);
-    if (next) next.checks = await checksOf(next.month, setting, banks, foreign);
+    // ຈຳນວນໃບຂອງແຕ່ລະເດືອນ ແລະ ລາຍການກວດຂອງເດືອນຖັດໄປ ອ່ານພ້ອມກັນ
+    const [counts, checks] = await Promise.all([
+      sequelize.query<{ month: string; n: number }>(
+        `SELECT DATE_FORMAT(entry_date, '%Y-%m') AS month, COUNT(*) AS n FROM tbl_journal_entry
+         WHERE entry_date BETWEEN :start AND :end AND ${companySql()} GROUP BY DATE_FORMAT(entry_date, '%Y-%m')`,
+        { type: QueryTypes.SELECT, replacements: { start: fiscal.start_date, end: fiscal.end_date } }
+      ),
+      next ? checksOf(next.month, setting, banks, foreign) : null,
+    ]);
+    for (const m of months) m.entries = Number(counts.find((c) => c.month === m.month)?.n ?? 0);
+    if (next) next.checks = checks;
     res.status(200).json({ fiscal, lock_date: lock, months, next: next?.month ?? null });
   } catch (error) {
     fail(res, error, "Error getting period close status");
