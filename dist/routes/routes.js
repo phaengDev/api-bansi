@@ -649,8 +649,10 @@ router.put("/advance/repayment/confirm/:id", accountingAccess_1.requirePayAccess
 router.put("/advance/repayment/reject/:id", accountingAccess_1.requirePayAccess, (0, permission_1.requirePermission)("updates"), advanceController_1.rejectAdvanceRepayment);
 router.put("/advance/schedule/:id", salaryAccess_1.requireSalaryAccess, (0, permission_1.requirePermission)("updates"), advanceController_1.updateAdvanceSchedule);
 router.post("/advance/repay/:id", salaryAccess_1.requireSalaryAccess, (0, permission_1.requirePermission)("updates"), advanceController_1.repayAdvance);
-router.delete("/advance/repayment/:id", salaryAccess_1.requireSalaryAccess, (0, permission_1.requirePermission)("deletes"), advanceController_1.deleteAdvanceRepayment);
-router.get("/advance/:id", salaryAccess_1.requireSalaryAccess, (0, permission_1.requirePermission)("updates"), advanceController_1.getAdvance);
+// ປະຫວັດການສົ່ງຄືນ ແລະ ລາຍລະອຽດເງິນເບີກ — HR ແລະ ບັນຊີ ເຫັນທັງສອງ; ລຶບການຮັບຄືນທີ່ເງິນເຂົ້າບັນຊີແລ້ວ = ສະເພາະຜູ້ຈ່າຍ (ກວດໃນ controller)
+router.post("/advance/repayment/fetch", accountingAccess_1.requireSalaryOrAccounting, accountingDesk_1.getAdvanceRepayments);
+router.delete("/advance/repayment/:id", accountingAccess_1.requireSalaryOrAccounting, (0, permission_1.requirePermission)("deletes"), advanceController_1.deleteAdvanceRepayment);
+router.get("/advance/:id", accountingAccess_1.requireSalaryOrAccounting, (0, permission_1.requirePermission)("updates"), advanceController_1.getAdvance);
 // ================= ມອບໝາຍວຽກ — HR ມອບໝາຍໃນເວັບ (ແຈ້ງເຕືອນເດັ້ງຂຶ້ນຈໍ), ພະນັກງານອັບເດດໃນ app
 router.get("/task/me", taskController_1.getMyTasks);
 router.put("/task/me/item/:id", taskController_1.updateMyTaskItem);
@@ -701,6 +703,8 @@ router.put("/payroll/return/:id", accountingAccess_1.requireAccounting, (0, perm
 router.put("/payroll/pay/:id", accountingAccess_1.requirePayAccess, (0, permission_1.requirePermission)("updates"), auditRoutes_1.AUDIT.payrollPay, payrollController_1.payPayroll);
 router.put("/payroll/unpay/:id", accountingAccess_1.requirePayAccess, (0, permission_1.requirePermission)("updates"), auditRoutes_1.AUDIT.payrollUnpay, payrollController_1.unpayPayroll);
 router.get("/accounting/pending", accountingAccess_1.requireAccounting, accountingDesk_1.getAccountingPending);
+router.post("/accounting/payroll/fetch", accountingAccess_1.requireAccounting, accountingDesk_1.getPaidPayrolls);
+router.post("/accounting/advance/fetch", accountingAccess_1.requireAccounting, accountingDesk_1.getPaidAdvances);
 router.get("/accounting/payroll/:id", accountingAccess_1.requireAccounting, payrollController_1.getPayrollForAccounting);
 // ສະລິບເງິນເດືອນຂອງຕົນເອງ (app ມືຖື) — ກ່ອນ /payroll/:id
 router.get("/payroll/me", payrollController_1.getMyPayslips);

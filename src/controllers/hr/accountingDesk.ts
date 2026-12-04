@@ -9,9 +9,11 @@ import SalaryAdvanceRepayment, { REPAY_PENDING } from "../../models/salaryAdvanc
 import { menusBlockedForCompany, readMenuAccess } from "../menuController";
 import { ACCOUNTING_MENU_PATH } from "../../middleware/accountingAccess";
 import { notify } from "./notificationController";
-import { WORKING } from "./workCalendar";
+import { WORKING, todayLao } from "./workCalendar";
 import { fullName } from "./approvers";
 import { sendError } from "../bansi/bansiHelpers";
+import { advanceRepayments, outstandingAdvances, paidAdvances, paidPayrolls } from "../../queries/hr/payments";
+import { userNames } from "../../queries/users";
 
 /**
  * ໂຕະບັນຊີ — ວຽກເງິນທີ່ HR ສົ່ງມາໃຫ້ບັນຊີຈ່າຍ / ຮັບ (ຫຼັກ: HR ບໍ່ແຕະເງິນ):
@@ -47,7 +49,7 @@ const employeeOfUser = async (userId: number | null | undefined) =>
 
 /**
  * ແຈ້ງຝ່າຍບັນຊີ (ໃນລະບົບ + ມືຖື) ວ່າມີວຽກລໍຖ້າ — ບໍ່ລວມຜູ້ສົ່ງເອງ. ref "acct:<ປະເພດ>:<id>" → ເປີດໜ້າ ບັນທຶກບັນຊີປະຈຳວັນ.
- * ແຈ້ງບໍ່ໄດ້ ບໍ່ໃຫ້ວຽກຫຼັກລົ້ມ; ຜູ້ໃຊ້ທີ່ບໍ່ຜູກພະນັກງານ ເຫັນຢູ່ກ່ອງ "ລໍຖ້າບັນຊີ" ໃນໜ້າ ບັນທຶກບັນຊີປະຈຳວັນ ແທນ
+ * ແຈ້ງບໍ່ໄດ້ ບໍ່ໃຫ້ວຽກຫຼັກລົ້ມ; ຜູ້ໃຊ້ທີ່ບໍ່ຜູກພະນັກງານ ເຫັນຕົວເລກເທິງໄອຄອນ ບັນທຶກບັນຊີປະຈຳວັນ ແທນ
  */
 export const notifyAccounting = async ({ title, body, ref, actorId }: Alert) => {
   try {
@@ -77,7 +79,7 @@ const employeeBrief = { model: Employee, as: "employee", attributes: ["_uuid", "
 const who = (e: any) => (e ? `${e.emp_code} ${fullName(e)}`.trim() : "");
 
 /**
- * GET /accounting/pending — ວຽກທີ່ລໍຖ້າບັນຊີ (ກ່ອງເຫຼືອງໃນໜ້າ ບັນທຶກບັນຊີປະຈຳວັນ, ຕົວເລກເທິງໄອຄອນ):
+ * GET /accounting/pending — ວຽກທີ່ລໍຖ້າບັນຊີ (ບັນທຶກບັນຊີປະຈຳວັນ → ວຽກຈາກ HR, ຕົວເລກເທິງໄອຄອນ):
  * payrolls = ໃບເງິນເດືອນທີ່ HR ສົ່ງມາ (ຍອດລວມ, ບໍ່ມີລາຍຄົນ), advances = ເງິນເບີກອະນຸມັດແລ້ວລໍຖ້າຈ່າຍ,
  * repayments = ເງິນທີ່ພະນັກງານສົ່ງຄືນ HR ບັນທຶກແລ້ວ ລໍຖ້າຢືນຢັນເງິນເຂົ້າບັນຊີ
  */
@@ -97,13 +99,7 @@ export const getAccountingPending = async (_req: Request, res: Response) => {
         order: [["repay_date", "ASC"], ["_uuid", "ASC"]],
       }),
     ]);
-    const userIds = [...new Set([
-      ...payrolls.map((p) => Number(p.submittedbyid)),
-      ...advances.map((a: any) => Number(a.reviewedbyid)),
-      ...repayments.map((r: any) => Number(r.createdbyid)),
-    ].filter(Boolean))];
-    const users = userIds.length ? await Users.findAll({ where: { user_uuid: userIds }, attributes: ["user_uuid", "user_name"], raw: true }) as any[] : [];
-    const nameOf = (id: unknown) => users.find((u) => Number(u.user_uuid) === Number(id))?.user_name ?? null;
+    const nameOf = await userNames(payrolls.map((p) => p.submittedbyid), advances.map((a) => a.reviewedbyid), repayments.map((r) => r.createdbyid));
     const data = {
       payrolls: payrolls.map((p) => ({
         _uuid: p._uuid, period: p.period, start_date: p.start_date ?? null, end_date: p.end_date ?? null, employees: Number(p.employees), total_net: n(p.total_net), total_gross: n(p.total_gross),
@@ -128,3 +124,27 @@ export const getAccountingPending = async (_req: Request, res: Response) => {
     sendError(res, error, "Error getting accounting pending work");
   }
 };
+
+/** ປີທີ່ຂໍ (body.year) — ບໍ່ສົ່ງ = ປີນີ້ */
+const yearOf = (req: Request) => (/^\d{4}$/.test(String(req.body?.year ?? "")) ? Number(req.body.year) : Number(todayLao().slice(0, 4)));
+
+/** ປະຫວັດ 1 ປີ */
+const yearly = (load: (year: number) => Promise<object>, label: string) => async (req: Request, res: Response) => {
+  try {
+    res.status(200).json(await load(yearOf(req)));
+  } catch (error) {
+    sendError(res, error, label);
+  }
+};
+
+/** POST /accounting/payroll/fetch { year } — ໃບເງິນເດືອນທີ່ບັນຊີຈ່າຍແລ້ວ (ຍອດລວມ) */
+export const getPaidPayrolls = yearly(async (year) => ({ data: await paidPayrolls(year) }), "Error getting paid payrolls");
+
+/** POST /accounting/advance/fetch { year } — ເງິນເບີກທີ່ຈ່າຍແລ້ວໃນປີ + ຍອດຄ້າງຄືນທັງໝົດ */
+export const getPaidAdvances = yearly(async (year) => {
+  const [data, outstanding] = await Promise.all([paidAdvances(year), outstandingAdvances()]);
+  return { data, outstanding };
+}, "Error getting paid salary advances");
+
+/** POST /advance/repayment/fetch { year } — ການສົ່ງຄືນເງິນເບີກທັງໝົດຂອງປີ (HR ແລະ ບັນຊີ) */
+export const getAdvanceRepayments = yearly(async (year) => ({ data: await advanceRepayments(year) }), "Error getting salary advance repayments");

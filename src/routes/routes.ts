@@ -128,7 +128,7 @@ import {
   getPayrollSetting, savePayrollSetting, getPayrolls, getPayroll, getMyPayslips, getMyPayrollPreview, createPayroll, recalcPayroll,
   previewPayrollLine, updatePayrollLine, deletePayrollLine, deletePayroll, payPayroll, unpayPayroll, getPayrollExpenseDefault, getPayrollTaxReport, getPayrollCycle,
   submitPayroll, recallPayroll, returnPayroll, getPayrollForAccounting } from "../controllers/hr/payrollController";
-import { getAccountingPending } from "../controllers/hr/accountingDesk";
+import { getAccountingPending, getAdvanceRepayments, getPaidAdvances, getPaidPayrolls } from "../controllers/hr/accountingDesk";
 import { requireAccounting, requirePayAccess, requireSalaryOrAccounting } from "../middleware/accountingAccess";
 import {
   getMyLeaves, createMyLeave, cancelMyLeave, getLeaves, getLeaveBalance, approveLeave, rejectLeave, revokeLeave, getLeaveQuota, setLeaveQuota,
@@ -740,8 +740,10 @@ router.put("/advance/repayment/confirm/:id", requirePayAccess, requirePermission
 router.put("/advance/repayment/reject/:id", requirePayAccess, requirePermission("updates"), rejectAdvanceRepayment);
 router.put("/advance/schedule/:id", requireSalaryAccess, requirePermission("updates"), updateAdvanceSchedule);
 router.post("/advance/repay/:id", requireSalaryAccess, requirePermission("updates"), repayAdvance);
-router.delete("/advance/repayment/:id", requireSalaryAccess, requirePermission("deletes"), deleteAdvanceRepayment);
-router.get("/advance/:id", requireSalaryAccess, requirePermission("updates"), getAdvance);
+// ປະຫວັດການສົ່ງຄືນ ແລະ ລາຍລະອຽດເງິນເບີກ — HR ແລະ ບັນຊີ ເຫັນທັງສອງ; ລຶບການຮັບຄືນທີ່ເງິນເຂົ້າບັນຊີແລ້ວ = ສະເພາະຜູ້ຈ່າຍ (ກວດໃນ controller)
+router.post("/advance/repayment/fetch", requireSalaryOrAccounting, getAdvanceRepayments);
+router.delete("/advance/repayment/:id", requireSalaryOrAccounting, requirePermission("deletes"), deleteAdvanceRepayment);
+router.get("/advance/:id", requireSalaryOrAccounting, requirePermission("updates"), getAdvance);
 // ================= ມອບໝາຍວຽກ — HR ມອບໝາຍໃນເວັບ (ແຈ້ງເຕືອນເດັ້ງຂຶ້ນຈໍ), ພະນັກງານອັບເດດໃນ app
 router.get("/task/me", getMyTasks);
 router.put("/task/me/item/:id", updateMyTaskItem);
@@ -793,6 +795,8 @@ router.put("/payroll/return/:id", requireAccounting, requirePermission("updates"
 router.put("/payroll/pay/:id", requirePayAccess, requirePermission("updates"), AUDIT.payrollPay, payPayroll);
 router.put("/payroll/unpay/:id", requirePayAccess, requirePermission("updates"), AUDIT.payrollUnpay, unpayPayroll);
 router.get("/accounting/pending", requireAccounting, getAccountingPending);
+router.post("/accounting/payroll/fetch", requireAccounting, getPaidPayrolls);
+router.post("/accounting/advance/fetch", requireAccounting, getPaidAdvances);
 router.get("/accounting/payroll/:id", requireAccounting, getPayrollForAccounting);
 // ສະລິບເງິນເດືອນຂອງຕົນເອງ (app ມືຖື) — ກ່ອນ /payroll/:id
 router.get("/payroll/me", getMyPayslips);

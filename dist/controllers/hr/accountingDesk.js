@@ -36,7 +36,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.getAccountingPending = exports.notifyUser = exports.notifyAccounting = exports.accountingEmployeeIds = void 0;
+exports.getAdvanceRepayments = exports.getPaidAdvances = exports.getPaidPayrolls = exports.getAccountingPending = exports.notifyUser = exports.notifyAccounting = exports.accountingEmployeeIds = void 0;
 const sequelize_1 = require("sequelize");
 const userModel_1 = __importDefault(require("../../models/userModel"));
 const employee_1 = __importDefault(require("../../models/employee"));
@@ -50,6 +50,8 @@ const notificationController_1 = require("./notificationController");
 const workCalendar_1 = require("./workCalendar");
 const approvers_1 = require("./approvers");
 const bansiHelpers_1 = require("../bansi/bansiHelpers");
+const payments_1 = require("../../queries/hr/payments");
+const users_1 = require("../../queries/users");
 /**
  * ໂຕະບັນຊີ — ວຽກເງິນທີ່ HR ສົ່ງມາໃຫ້ບັນຊີຈ່າຍ / ຮັບ (ຫຼັກ: HR ບໍ່ແຕະເງິນ):
  * ໃບເງິນເດືອນທີ່ສົ່ງໃຫ້ບັນຊີ, ເງິນເບີກທີ່ອະນຸມັດແລ້ວລໍຖ້າຈ່າຍ, ເງິນທີ່ພະນັກງານສົ່ງຄືນລໍຖ້າຢືນຢັນເຂົ້າບັນຊີ.
@@ -79,7 +81,7 @@ exports.accountingEmployeeIds = accountingEmployeeIds;
 const employeeOfUser = async (userId) => userId ? Number((await userModel_1.default.findByPk(userId, { attributes: ["employee_id"] }))?.employee_id) || null : null;
 /**
  * ແຈ້ງຝ່າຍບັນຊີ (ໃນລະບົບ + ມືຖື) ວ່າມີວຽກລໍຖ້າ — ບໍ່ລວມຜູ້ສົ່ງເອງ. ref "acct:<ປະເພດ>:<id>" → ເປີດໜ້າ ບັນທຶກບັນຊີປະຈຳວັນ.
- * ແຈ້ງບໍ່ໄດ້ ບໍ່ໃຫ້ວຽກຫຼັກລົ້ມ; ຜູ້ໃຊ້ທີ່ບໍ່ຜູກພະນັກງານ ເຫັນຢູ່ກ່ອງ "ລໍຖ້າບັນຊີ" ໃນໜ້າ ບັນທຶກບັນຊີປະຈຳວັນ ແທນ
+ * ແຈ້ງບໍ່ໄດ້ ບໍ່ໃຫ້ວຽກຫຼັກລົ້ມ; ຜູ້ໃຊ້ທີ່ບໍ່ຜູກພະນັກງານ ເຫັນຕົວເລກເທິງໄອຄອນ ບັນທຶກບັນຊີປະຈຳວັນ ແທນ
  */
 const notifyAccounting = async ({ title, body, ref, actorId }) => {
     try {
@@ -113,7 +115,7 @@ const n = (value) => Number(value) || 0;
 const employeeBrief = { model: employee_1.default, as: "employee", attributes: ["_uuid", "emp_code", "first_name", "last_name"] };
 const who = (e) => (e ? `${e.emp_code} ${(0, approvers_1.fullName)(e)}`.trim() : "");
 /**
- * GET /accounting/pending — ວຽກທີ່ລໍຖ້າບັນຊີ (ກ່ອງເຫຼືອງໃນໜ້າ ບັນທຶກບັນຊີປະຈຳວັນ, ຕົວເລກເທິງໄອຄອນ):
+ * GET /accounting/pending — ວຽກທີ່ລໍຖ້າບັນຊີ (ບັນທຶກບັນຊີປະຈຳວັນ → ວຽກຈາກ HR, ຕົວເລກເທິງໄອຄອນ):
  * payrolls = ໃບເງິນເດືອນທີ່ HR ສົ່ງມາ (ຍອດລວມ, ບໍ່ມີລາຍຄົນ), advances = ເງິນເບີກອະນຸມັດແລ້ວລໍຖ້າຈ່າຍ,
  * repayments = ເງິນທີ່ພະນັກງານສົ່ງຄືນ HR ບັນທຶກແລ້ວ ລໍຖ້າຢືນຢັນເງິນເຂົ້າບັນຊີ
  */
@@ -133,13 +135,7 @@ const getAccountingPending = async (_req, res) => {
                 order: [["repay_date", "ASC"], ["_uuid", "ASC"]],
             }),
         ]);
-        const userIds = [...new Set([
-                ...payrolls.map((p) => Number(p.submittedbyid)),
-                ...advances.map((a) => Number(a.reviewedbyid)),
-                ...repayments.map((r) => Number(r.createdbyid)),
-            ].filter(Boolean))];
-        const users = userIds.length ? await userModel_1.default.findAll({ where: { user_uuid: userIds }, attributes: ["user_uuid", "user_name"], raw: true }) : [];
-        const nameOf = (id) => users.find((u) => Number(u.user_uuid) === Number(id))?.user_name ?? null;
+        const nameOf = await (0, users_1.userNames)(payrolls.map((p) => p.submittedbyid), advances.map((a) => a.reviewedbyid), repayments.map((r) => r.createdbyid));
         const data = {
             payrolls: payrolls.map((p) => ({
                 _uuid: p._uuid, period: p.period, start_date: p.start_date ?? null, end_date: p.end_date ?? null, employees: Number(p.employees), total_net: n(p.total_net), total_gross: n(p.total_gross),
@@ -166,3 +162,23 @@ const getAccountingPending = async (_req, res) => {
     }
 };
 exports.getAccountingPending = getAccountingPending;
+/** ປີທີ່ຂໍ (body.year) — ບໍ່ສົ່ງ = ປີນີ້ */
+const yearOf = (req) => (/^\d{4}$/.test(String(req.body?.year ?? "")) ? Number(req.body.year) : Number((0, workCalendar_1.todayLao)().slice(0, 4)));
+/** ປະຫວັດ 1 ປີ */
+const yearly = (load, label) => async (req, res) => {
+    try {
+        res.status(200).json(await load(yearOf(req)));
+    }
+    catch (error) {
+        (0, bansiHelpers_1.sendError)(res, error, label);
+    }
+};
+/** POST /accounting/payroll/fetch { year } — ໃບເງິນເດືອນທີ່ບັນຊີຈ່າຍແລ້ວ (ຍອດລວມ) */
+exports.getPaidPayrolls = yearly(async (year) => ({ data: await (0, payments_1.paidPayrolls)(year) }), "Error getting paid payrolls");
+/** POST /accounting/advance/fetch { year } — ເງິນເບີກທີ່ຈ່າຍແລ້ວໃນປີ + ຍອດຄ້າງຄືນທັງໝົດ */
+exports.getPaidAdvances = yearly(async (year) => {
+    const [data, outstanding] = await Promise.all([(0, payments_1.paidAdvances)(year), (0, payments_1.outstandingAdvances)()]);
+    return { data, outstanding };
+}, "Error getting paid salary advances");
+/** POST /advance/repayment/fetch { year } — ການສົ່ງຄືນເງິນເບີກທັງໝົດຂອງປີ (HR ແລະ ບັນຊີ) */
+exports.getAdvanceRepayments = yearly(async (year) => ({ data: await (0, payments_1.advanceRepayments)(year) }), "Error getting salary advance repayments");
