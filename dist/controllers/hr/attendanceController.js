@@ -343,7 +343,9 @@ exports.scanAttendance = scanAttendance;
 /**
  * GET /attendance/me?month=YYYY-MM — ການເຂົ້າວຽກຂອງຕົນເອງ (app): ພະນັກງານ, ຈຸດສະແກນ (company = ສາຂາຂອງຕົນ ຫຼື ສຳນັກງານໃຫຍ່:
  * ພິກັດ, ໄລຍະ, ເວລາຂອງມື້ນີ້ຕາມກະ), ມື້ນີ້, ແຖວຂອງເດືອນ, ສະຖານະ ແລະ ກະຂອງແຕ່ລະມື້ ແລະ ສະຫຼຸບ.
- * today = ມື້ເຮັດວຽກທີ່ກຳລັງຢູ່ (ກະກາງຄືນທີ່ຍັງບໍ່ອອກ = ມື້ວານ) — app ໃຊ້ຕັດສິນປຸ່ມ ເຂົ້າ / ອອກ
+ * today = ມື້ເຮັດວຽກທີ່ກຳລັງຢູ່ (ກະກາງຄືນທີ່ຍັງບໍ່ອອກ = ມື້ວານ) — app ໃຊ້ຕັດສິນປຸ່ມ ເຂົ້າ / ອອກ.
+ * schedule = ເວລາ ແລະ ວັນພັກປະຈຳອາທິດຂອງຕົນ (ກະປະຈຳ / ພັກໝູນ N ມື້ຕາມຕາຕະລາງ), week = ຈັນ–ອາທິດ ຂອງອາທິດນີ້ຕາມຕາຕະລາງກະ
+ * (app: ໂປຣໄຟລ໌ ແລະ ເຄື່ອງແບບປະຈຳວັນ — ມື້ພັກທີ່ປ່ຽນທຸກອາທິດ)
  */
 const getMyAttendance = async (req, res) => {
     try {
@@ -358,6 +360,8 @@ const getMyAttendance = async (req, res) => {
         const period = workCalendar_1.PERIOD.test(month) ? month : (0, workCalendar_1.currentPeriod)();
         const { start, end, dates } = (0, workCalendar_1.monthOf)(period);
         const today = (0, workCalendar_1.todayLao)();
+        const monday = (0, moment_1.default)(today, "YYYY-MM-DD").isoWeekday(1);
+        const week = Array.from({ length: 7 }, (_, i) => monday.clone().add(i, "day").format("YYYY-MM-DD"));
         // ຈຸດສະແກນອ່ານພ້ອມກັບສ່ວນອື່ນ (ບໍລິສັດ + ເປີດສາຂາບໍ່ — ຈຳໄວ້)
         const zonesOf = async () => {
             const [company, { useBranches }] = await Promise.all([(0, workCalendar_1.findCompany)(), (0, workSchedule_1.hrFeatures)()]);
@@ -367,7 +371,7 @@ const getMyAttendance = async (req, res) => {
             (0, workCalendar_1.findCompany)(),
             (0, payrollRules_1.loadPayrollSettings)(),
             (0, workCalendar_1.attendanceByEmployee)([employee._uuid], start, end),
-            (0, workSchedule_1.loadSchedule)(start, end, [employee._uuid]),
+            (0, workSchedule_1.loadSchedule)(week[0] < start ? week[0] : start, week[6] > end ? week[6] : end, [employee._uuid]),
             activeDayOf(employee, (0, workCalendar_1.nowLao)()),
             zonesOf(),
         ]);
@@ -375,6 +379,7 @@ const getMyAttendance = async (req, res) => {
         const { stats, states, plans } = (0, workSchedule_1.monthStatsOf)(emp, rows, dates, sched, today, settings.late_grace_minutes);
         const zone = zones?.own ?? null;
         const { plan } = active;
+        const usual = (0, workSchedule_1.usualScheduleOf)(sched, emp, today);
         res.status(200).json({
             employee: employeeRef(employee),
             company: company && {
@@ -403,6 +408,20 @@ const getMyAttendance = async (req, res) => {
                 overnight: plan.rules.overnight,
                 record: (0, exports.presentAttendance)(active.row),
             },
+            schedule: {
+                work_start: usual.rules.start,
+                work_end: usual.rules.end,
+                break_start: usual.rules.breakStart,
+                break_end: usual.rules.breakEnd,
+                days_off: usual.rules.daysOff,
+                weekly_off: usual.weeklyOff,
+                shift: usual.shift,
+                uses_shifts: sched.useShifts,
+            },
+            week: week.map((date) => {
+                const p = (0, workSchedule_1.planOf)(sched, emp, date);
+                return { date, workday: p.workday, holiday: p.holiday, shift: p.shift };
+            }),
             period,
             days: dates.map((date, i) => ({
                 date,
@@ -725,7 +744,7 @@ const getMyHolidays = async (req, res) => {
             }),
             (0, workSchedule_1.loadSchedule)(today, today, [self.employee._uuid]),
         ]);
-        const rules = (0, workSchedule_1.baseRulesOf)(sched, self.employee);
+        const { rules } = (0, workSchedule_1.usualScheduleOf)(sched, self.employee);
         const data = rows.map((r) => {
             const date = String(r.holiday_date);
             return {

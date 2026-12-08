@@ -3,7 +3,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.publicZone = exports.scanZonesOf = exports.branchZone = exports.headOfficeZone = exports.monthStatsOf = exports.workdaysFor = exports.planOf = exports.baseRulesOf = exports.branchOn = exports.loadSchedule = exports.shiftRulesOf = exports.branchRulesOf = exports.shiftRefOf = exports.hrFeatures = void 0;
+exports.publicZone = exports.scanZonesOf = exports.branchZone = exports.headOfficeZone = exports.monthStatsOf = exports.workdaysFor = exports.usualScheduleOf = exports.planOf = exports.baseRulesOf = exports.branchOn = exports.loadSchedule = exports.shiftRulesOf = exports.branchRulesOf = exports.shiftRefOf = exports.hrFeatures = void 0;
 const moment_1 = __importDefault(require("moment"));
 const sequelize_1 = require("sequelize");
 const branch_1 = __importDefault(require("../../models/branch"));
@@ -118,6 +118,20 @@ const planOf = (sched, emp, date) => {
     return { date, workday: !holiday && !base.daysOff.includes(weekday), holiday, rules: base, shift: null, branch_id, rostered: false };
 };
 exports.planOf = planOf;
+/**
+ * ເວລາ ແລະ ວັນພັກປະຈຳອາທິດຕາມປົກກະຕິຂອງຄົນ (ບໍ່ນັບຕາຕະລາງກະ ແລະ ວັນພັກລັດຖະການ): ກະປະຈຳ (ບໍລິສັດເປີດກະ) ຫຼື ສາຂາ / ບໍລິສັດ.
+ * weeklyOff = ກະພັກໝູນ — ພັກ N ມື້/ອາທິດ ຕາມຕາຕະລາງກະ (rules.daysOff ວ່າງ)
+ */
+const usualScheduleOf = (sched, emp, date) => {
+    const base = (0, exports.baseRulesOf)(sched, emp, date);
+    const fixed = sched.useShifts && emp.shift_id ? sched.shifts.get(Number(emp.shift_id)) : undefined;
+    return {
+        rules: fixed ? (0, exports.shiftRulesOf)(fixed, base.daysOff) : base,
+        shift: fixed ? (0, exports.shiftRefOf)(fixed) : null,
+        weeklyOff: fixed?.weekly_off ? Number(fixed.weekly_off) : null,
+    };
+};
+exports.usualScheduleOf = usualScheduleOf;
 /** ມື້ເຮັດວຽກຂອງຄົນໃນລາຍການວັນທີ */
 const workdaysFor = (sched, emp, dates) => dates.filter((d) => (0, exports.planOf)(sched, emp, d).workday);
 exports.workdaysFor = workdaysFor;

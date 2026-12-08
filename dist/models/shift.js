@@ -12,6 +12,8 @@ const tenant_1 = require("../utils/tenant");
  * work_end ກ່ອນ/ເທົ່າ work_start = ກະຂ້າມທ່ຽງຄືນ (ເຊັ່ນ 22:00–06:00: ອອກວຽກມື້ຖັດໄປ, ນັບເປັນມື້ທີ່ເລີ່ມກະ).
  * break_* = ເວລາພັກ (ບໍ່ບັງຄັບ, ຢູ່ພາຍໃນກະ — ຫຼັງທ່ຽງຄືນໄດ້). days_off = ວັນພັກປະຈຳອາທິດຂອງຄົນທີ່ຢູ່ກະນີ້ປະຈຳ
  * ("6,0"; null = ຕາມສາຂາ / ບໍລິສັດ) — ຕາຕະລາງກະ (tbl_shift_roster) ທັບໄດ້ສະເໝີ.
+ * weekly_off = ພັກໝູນ: ຈຳນວນມື້ພັກຕໍ່ອາທິດ (ຈັນ–ອາທິດ) ທີ່ຫົວໜ້າໝາຍເອງໃນຕາຕະລາງກະ (ໂຮງໝໍ, ຄລິນິກ) — ມີຄ່າ = days_off "" (ບໍ່ມີວັນພັກປະຈຳ,
+ * ທຸກມື້ເປັນມື້ເຮັດວຽກຈົນກວ່າຈະໝາຍພັກ); ໃຊ້ເປັນເປົ້າໝາຍຂອງຕົວນັບມື້ພັກໃນຕາຕະລາງ ແລະ ສະແດງໃນ app. null = ບໍ່ແມ່ນກະພັກໝູນ.
  * allowance = ເງິນອຸດໜູນກະ (ກີບ) ຕໍ່ມື້ທີ່ມາວຽກໃນກະນີ້ — ເຂົ້າໃບເງິນເດືອນເອງ (0 = ບໍ່ມີ).
  * color = ສີຂອງກະໃນຕາຕະລາງ (#rrggbb). status 1 ເປີດ, 0 ປິດ (ເລືອກໃໝ່ບໍ່ໄດ້ ແຕ່ປະຫວັດ/ຕາຕະລາງເກົ່າຍັງໃຊ້ໄດ້)
  */
@@ -27,6 +29,7 @@ Shift.init({
     break_start: sequelize_1.DataTypes.STRING(5),
     break_end: sequelize_1.DataTypes.STRING(5),
     days_off: sequelize_1.DataTypes.STRING(20),
+    weekly_off: sequelize_1.DataTypes.TINYINT,
     allowance: { type: sequelize_1.DataTypes.DECIMAL(15, 2), allowNull: false, defaultValue: 0 },
     sort: { type: sequelize_1.DataTypes.INTEGER, allowNull: false, defaultValue: 0 },
     status: { type: sequelize_1.DataTypes.TINYINT, allowNull: false, defaultValue: 1 },

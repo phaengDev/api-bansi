@@ -21,19 +21,23 @@ const workSchedule_1 = require("./workSchedule");
 const workInput_1 = require("./workInput");
 /**
  * ກະເຮັດວຽກ (tbl_shift) ແລະ ຕາຕະລາງໝູນກະ (tbl_shift_roster) — ໃຊ້ເມື່ອບໍລິສັດເປີດ use_shifts.
- * ກະ: ລະຫັດສັ້ນ (ເຊັ່ນ A, B, N), ຊື່, ສີ, ເວລາ (ຂ້າມທ່ຽງຄືນໄດ້), ພັກ, ວັນພັກປະຈຳອາທິດ (ບໍ່ຕັ້ງ = ຕາມສາຂາ/ບໍລິສັດ),
- * ເງິນອຸດໜູນຕໍ່ມື້ທີ່ມາວຽກ. ຕາຕະລາງ: ກະຂອງແຕ່ລະຄົນແຕ່ລະມື້ (ທັບກະປະຈຳ) ຫຼື ມື້ພັກ
+ * ກະ: ລະຫັດສັ້ນ (ເຊັ່ນ A, B, N), ຊື່, ສີ, ເວລາ (ຂ້າມທ່ຽງຄືນໄດ້), ພັກ, ວັນພັກປະຈຳອາທິດ (ບໍ່ຕັ້ງ = ຕາມສາຂາ/ບໍລິສັດ)
+ * ຫຼື ພັກໝູນ N ມື້/ອາທິດ ຕາມຕາຕະລາງ, ເງິນອຸດໜູນຕໍ່ມື້ທີ່ມາວຽກ. ຕາຕະລາງ: ກະຂອງແຕ່ລະຄົນແຕ່ລະມື້ (ທັບກະປະຈຳ) ຫຼື ມື້ພັກ
  */
 const text = (value, max) => String(value ?? "").trim().slice(0, max) || null;
 /** ຕາຕະລາງກະ: ເບິ່ງ / ບັນທຶກໄດ້ເທື່ອລະບໍ່ເກີນ */
 const MAX_ROSTER_DAYS = 62;
 const MAX_ROSTER_ITEMS = 5000;
+/** ວັນພັກຂອງກະ (own_days_off): 0 ຕາມສາຂາ/ບໍລິສັດ, 1 ວັນພັກປະຈຳອາທິດຂອງກະເອງ, 2 ພັກໝູນ N ມື້/ອາທິດ ຕາມຕາຕະລາງ */
+const DAYS_OFF_OWN = 1;
+const DAYS_OFF_ROTATING = 2;
 const present = (row, staff = 0) => {
     const r = row.get({ plain: true });
     return {
         ...r,
         allowance: Math.round(Number(r.allowance) || 0),
         days_off: r.days_off === null ? null : String(r.days_off).split(",").filter((d) => d !== "").map(Number),
+        weekly_off: r.weekly_off === null || r.weekly_off === undefined ? null : Number(r.weekly_off),
         overnight: r.work_end <= r.work_start,
         /** ພະນັກງານທີ່ໃຊ້ກະນີ້ເປັນກະປະຈຳ */
         staff,
@@ -72,8 +76,17 @@ const parseInput = async (body, existing) => {
     const rest = (0, workInput_1.parseBreak)(body, hours.work_start, hours.work_end, "ພັກ") ?? { break_start: null, break_end: null };
     if ((0, workInput_1.failed)(rest))
         return rest;
+    // ພັກໝູນ = ບໍ່ມີວັນພັກປະຈຳ ("") — ທຸກມື້ເປັນມື້ເຮັດວຽກ ຈົນກວ່າຈະໝາຍພັກໃນຕາຕະລາງ
     let daysOff = null;
-    if (Number(body.own_days_off) === 1) {
+    let weeklyOff = null;
+    const mode = Number(body.own_days_off);
+    if (mode === DAYS_OFF_ROTATING) {
+        weeklyOff = Number(body.weekly_off);
+        if (!Number.isInteger(weeklyOff) || weeklyOff < 1 || weeklyOff > 6)
+            return { error: "ຈຳນວນມື້ພັກຕໍ່ອາທິດ ຕ້ອງແມ່ນ 1–6 ມື້" };
+        daysOff = "";
+    }
+    else if (mode === DAYS_OFF_OWN) {
         const parsed = (0, workInput_1.parseDaysOff)(body.days_off);
         if ((0, workInput_1.failed)(parsed))
             return parsed;
@@ -89,6 +102,7 @@ const parseInput = async (body, existing) => {
         ...hours,
         ...rest,
         days_off: daysOff,
+        weekly_off: weeklyOff,
         allowance,
         sort: Number.isInteger(Number(body.sort)) ? Number(body.sort) : existing?.sort ?? 0,
         status: body.status === undefined ? existing?.status ?? 1 : Number(body.status) === 0 ? 0 : 1,
@@ -103,8 +117,9 @@ const bodyOf = (row) => ({
     work_end: row.work_end,
     break_start: row.break_start ?? "",
     break_end: row.break_end ?? "",
-    own_days_off: row.days_off === null ? 0 : 1,
+    own_days_off: row.weekly_off ? DAYS_OFF_ROTATING : row.days_off === null ? 0 : DAYS_OFF_OWN,
     days_off: row.days_off ?? "",
+    weekly_off: row.weekly_off,
     allowance: row.allowance,
     sort: row.sort,
     status: row.status,
@@ -193,7 +208,8 @@ const paidPeriods = async (dates) => {
 };
 /**
  * POST /shift/roster { start, end, branch_id?, department_id? } — ຕາຕະລາງກະຂອງພະນັກງານທີ່ເຮັດວຽກໃນຊ່ວງ:
- * ແຕ່ລະຄົນ: ກະປະຈຳ, ກະຂອງແຕ່ລະມື້ (shift_ids — null = ບໍ່ມີກະ/ພັກ), ເຮັດວຽກບໍ່ (workdays), ມາຈາກຕາຕະລາງບໍ່ (rostered)
+ * ແຕ່ລະຄົນ: ກະປະຈຳ, ກະຂອງແຕ່ລະມື້ (shift_ids — null = ບໍ່ມີກະ/ພັກ), ເຮັດວຽກບໍ່ (workdays), ມາຈາກຕາຕະລາງບໍ່ (rostered),
+ * ເຮັດວຽກບໍ່ຖ້າບໍ່ມີຕາຕະລາງ (base_workdays — ໜ້າເວັບນັບມື້ພັກຕອນທາສີ "ຕາມປົກກະຕິ"). shifts[].weekly_off = ເປົ້າໝາຍມື້ພັກຕໍ່ອາທິດ
  */
 const getRoster = async (req, res) => {
     try {
@@ -230,11 +246,12 @@ const getRoster = async (req, res) => {
             paidPeriods(dates),
         ]);
         const staff = employees.filter((e) => dates.some((d) => (0, workCalendar_1.employedOn)(e, d)));
+        const unrostered = { ...sched, roster: new Map() };
         res.status(200).json({
             start,
             end,
             use_shifts: sched.useShifts,
-            shifts: shifts.map(workSchedule_1.shiftRefOf).map((s, i) => ({ ...s, status: shifts[i].status })),
+            shifts: shifts.map(workSchedule_1.shiftRefOf).map((s, i) => ({ ...s, status: shifts[i].status, weekly_off: shifts[i].weekly_off ?? null })),
             days: dates.map((date) => ({ date, holiday: sched.holidays.get(date) ?? null, locked: paid.has(date) })),
             data: staff.map((e) => {
                 const plans = dates.map((d) => (0, workSchedule_1.planOf)(sched, e, d));
@@ -254,6 +271,7 @@ const getRoster = async (req, res) => {
                     shift_ids: plans.map((p) => p.shift?._uuid ?? null),
                     workdays: plans.map((p) => p.workday),
                     rostered: plans.map((p) => p.rostered),
+                    base_workdays: plans.map((p) => (p.rostered ? (0, workSchedule_1.planOf)(unrostered, e, p.date).workday : p.workday)),
                 };
             }),
         });

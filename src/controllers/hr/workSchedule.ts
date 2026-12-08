@@ -167,6 +167,20 @@ export const planOf = (sched: Schedule, emp: Pick<ScheduleEmployee, "_uuid" | "b
   return { date, workday: !holiday && !base.daysOff.includes(weekday), holiday, rules: base, shift: null, branch_id, rostered: false };
 };
 
+/**
+ * ເວລາ ແລະ ວັນພັກປະຈຳອາທິດຕາມປົກກະຕິຂອງຄົນ (ບໍ່ນັບຕາຕະລາງກະ ແລະ ວັນພັກລັດຖະການ): ກະປະຈຳ (ບໍລິສັດເປີດກະ) ຫຼື ສາຂາ / ບໍລິສັດ.
+ * weeklyOff = ກະພັກໝູນ — ພັກ N ມື້/ອາທິດ ຕາມຕາຕະລາງກະ (rules.daysOff ວ່າງ)
+ */
+export const usualScheduleOf = (sched: Schedule, emp: Pick<ScheduleEmployee, "_uuid" | "branch_id" | "shift_id">, date?: string) => {
+  const base = baseRulesOf(sched, emp, date);
+  const fixed = sched.useShifts && emp.shift_id ? sched.shifts.get(Number(emp.shift_id)) : undefined;
+  return {
+    rules: fixed ? shiftRulesOf(fixed, base.daysOff) : base,
+    shift: fixed ? shiftRefOf(fixed) : null,
+    weeklyOff: fixed?.weekly_off ? Number(fixed.weekly_off) : null,
+  };
+};
+
 /** ມື້ເຮັດວຽກຂອງຄົນໃນລາຍການວັນທີ */
 export const workdaysFor = (sched: Schedule, emp: ScheduleEmployee, dates: string[]) => dates.filter((d) => planOf(sched, emp, d).workday);
 
