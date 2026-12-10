@@ -173,6 +173,10 @@ import {
 import { getBirthdayWall, getMyBirthdayReplies, getMyBirthdays, getMyBirthdayWishes, replyBirthdayWish, sendBirthdayWish } from "../controllers/hr/birthdayController";
 import { announce, getMyNotifications, readAllMyNotifications, readMyNotification, streamMyNotifications, registerDeviceToken } from "../controllers/hr/notificationController";
 import { getMyWeather } from "../controllers/hr/weatherController";
+import {
+  addActivity, changeQuoteStatus, createQuote, crmFileUpload, deleteActivity, deleteQuote, downloadQuoteFile, getCrmSummary, getQuote, getQuotes,
+  updateFollowers, updateQuote,
+} from "../controllers/crm/crmController";
 
 const router = Router();
 
@@ -370,6 +374,19 @@ router.post("/bank-rec/open", openBankRec);
 router.post("/bank-rec/save", requirePermission("creates", "updates"), saveBankRec);
 router.delete("/bank-rec/:id", requirePermission("deletes"), deleteBankRec);
 // ຊັບສົມບັດຄົງທີ່ — ທະບຽນ, ຄ່າຫຼຸ້ຍຫ້ຽນລາຍເດືອນ, ຈຳໜ່າຍ, ຕາຕະລາງ
+// ================= CRM — ໃບສະເໜີລາຄາ ແລະ ການຕິດຕາມ (ເຫັນສະເພາະໃບຂອງຕົນ / ທີ່ຕິດຕາມ; ລະດັບສູງສຸດເຫັນທັງໝົດ)
+router.get("/crm/summary", getCrmSummary);
+router.get("/crm/quote/fetch", getQuotes);
+router.post("/crm/quote/create", requirePermission("creates"), crmFileUpload, createQuote);
+router.put("/crm/quote/:id/status", requirePermission("updates"), changeQuoteStatus);
+router.put("/crm/quote/:id/followers", requirePermission("updates"), updateFollowers);
+router.post("/crm/quote/:id/activity", requirePermission("creates", "updates"), addActivity);
+// ລຶບການຕິດຕາມຂອງຕົນເອງ = ສິດບັນທຶກ; ຂອງຄົນອື່ນ = ສິດລຶບ (ກວດໃນ deleteActivity)
+router.delete("/crm/activity/:id", requirePermission("creates", "updates", "deletes"), deleteActivity);
+router.get("/crm/quote/:id/file", downloadQuoteFile);
+router.get("/crm/quote/:id", getQuote);
+router.put("/crm/quote/:id", requirePermission("updates"), crmFileUpload, updateQuote);
+router.delete("/crm/quote/:id", requirePermission("deletes"), deleteQuote);
 // ================= ລະບົບສິນເຊື່ອ (sql/credit_system.sql) — ຜະລິດຕະພັນ, ລູກຄ້າ, ຫຼັກຊັບ, ຄຳຮ້ອງ → ອະນຸມັດ → ປ່ອຍກູ້, ສັນຍາ
 router.get("/credit/product", getProducts);
 router.post("/credit/product", requirePermission("creates"), createProduct);

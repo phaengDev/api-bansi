@@ -194,20 +194,7 @@ exports.subCategoryAccountId = subCategoryAccountId;
 const treasuryAccountId = async (treasuryId, isCash, t) => (await mappedAccountId("TREASURY_ACCOUNT", treasuryId, t)) ?? (0, exports.roleAccountId)(isCash ? "DEFAULT_CASH" : "DEFAULT_BANK", t);
 exports.treasuryAccountId = treasuryAccountId;
 /** ເລກທີໃບບັນທຶກ — ຮູບແບບຂອງ doc_code JOURNAL (ຕັ້ງຄ່າ → ເລກທີເອກະສານ) ຫຼື JV-YYYY-00001 */
-const nextEntryNumber = async (date, t) => {
-    const issued = await (0, docNumberingController_1.issueDocNumber)("JOURNAL", t);
-    if (issued?.number)
-        return issued.number;
-    const prefix = `JV-${(0, moment_1.default)(date).format("YYYY")}-`;
-    const last = await journalEntry_1.default.findOne({
-        where: { entry_number: { [sequelize_1.Op.like]: `${prefix}%` } },
-        order: [["entry_number", "DESC"]],
-        transaction: t,
-        lock: t.LOCK.UPDATE,
-    });
-    const seq = last ? Number(String(last.entry_number).slice(prefix.length)) || 0 : 0;
-    return `${prefix}${String(seq + 1).padStart(5, "0")}`;
-};
+const nextEntryNumber = (date, t) => (0, docNumberingController_1.docNumberOf)("JOURNAL", "JV", journalEntry_1.default, "entry_number", date, t);
 /**
  * ກວດ ແລະ ແປງແຖວຮ່າງເປັນແຖວ LAK — ບັນຊີຕ້ອງລົງລາຍການໄດ້ ແລະ ໃຊ້ງານຢູ່; ໜີ້ = ມີ ເປັນ LAK.
  * ເສດປັດຈາກການແປງສະກຸນ ໃສ່ແຖວໃຫຍ່ສຸດຂອງຝັ່ງທີ່ນ້ອຍກວ່າ

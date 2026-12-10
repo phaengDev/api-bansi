@@ -35,6 +35,7 @@ const COMPANY_UNIQUES = [
     ["tbl_partner", "uq_partner_company_code", ["company_id", "partner_code"]],
     ["tbl_partner_payment", "uq_partner_payment_company_number", ["company_id", "pay_number"]],
     ["tbl_partner_doc", "uq_partner_doc_company_number", ["company_id", "doc_number"]],
+    ["tbl_crm_quote", "uq_crm_quote_company_no", ["company_id", "quote_no"]],
     // ລະບົບສິນເຊື່ອ — ລູກຄ້າ CUS-000001, ຜະລິດຕະພັນ, ຄຳຮ້ອງ APP-000001, ຊັ້ນໜີ້ A–E ຂອງແຕ່ລະບໍລິສັດ
     ["tbl_loan_customer", "uq_loan_customer_company_code", ["company_id", "customer_code"]],
     ["tbl_loan_product", "uq_loan_product_company_code", ["company_id", "product_code"]],
@@ -52,6 +53,7 @@ const COMPANY_INDEXES = [
     ["tbl_account_movement", "idx_account_movement_company_date", ["company_id", "movement_date"]],
     ["tbl_partner_doc", "idx_partner_doc_company_due", ["company_id", "doc_kind", "status", "due_date"]],
     ["tbl_notification", "idx_notification_company_created", ["company_id", "createdAt"]],
+    ["tbl_crm_quote", "idx_crm_quote_company_follow", ["company_id", "status", "next_follow_up"]],
 ];
 /** ສ້າງ index ແລ້ວບັນທຶກລົງ map ຂອງຕາຕະລາງ (ໂຄງສ້າງທີ່ອ່ານໄວ້ຕອນເລີ່ມ ຍັງກົງກັບ DB) */
 const createIndex = async (indexes, table, name, columns, unique) => {

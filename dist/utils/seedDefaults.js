@@ -206,6 +206,9 @@ const INDEXES = [
     ["tbl_payroll_line", "idx_payroll_line_employee", ["employee_id"], false],
     ["tbl_notification", "idx_notification_employee", ["employee_id", "createdAt"], false],
     ["tbl_task", "idx_task_assigned_by", ["assigned_by_employee_id"], false],
+    ["tbl_crm_follower", "uq_crm_follower", ["quote_id", "employee_id"], true],
+    ["tbl_crm_follower", "idx_crm_follower_employee", ["employee_id"], false],
+    ["tbl_crm_activity", "idx_crm_activity_quote", ["quote_id", "happened_at"], false],
 ];
 /** [ຕາຕະລາງ, ຊື່ constraint, ຖັນ, ຕາຕະລາງປາຍທາງ, ຖັນປາຍທາງ] — sql/fix_tbl_transfer_money_fk.sql */
 const FOREIGN_KEYS = [
@@ -303,6 +306,9 @@ const ACCOUNT_MENUS = [
     { name_la: "ຕິດຕາມໜີ້ ແລະ ຮັບຊຳລະ", name_en: "Collections", name_cn: "催收与收款", icons: "fa-solid fa-phone-volume", path: "/credit/collections" },
     { name_la: "ຈັດຊັ້ນໜີ້ ແລະ ເງິນແຮ", name_en: "Classification & provisions", name_cn: "分类与拨备", icons: "fa-solid fa-layer-group", path: "/credit/classification" },
     { name_la: "ລາຍງານສິນເຊື່ອ", name_en: "Credit reports", name_cn: "信贷报表", icons: "fa-solid fa-chart-column", path: "/credit/reports" },
+    // CRM (2026-12-10) — ໃບສະເໜີລາຄາ ແລະ ການຕິດຕາມລູກຄ້າ
+    { name_la: "ພາບລວມ CRM", name_en: "CRM overview", name_cn: "客户关系概览", icons: "fa-solid fa-chart-line", path: "/crm/overview" },
+    { name_la: "ໃບສະເໜີລາຄາ", name_en: "Quotations", name_cn: "报价单", icons: "fa-solid fa-file-signature", path: "/crm/quotations" },
 ];
 /**
  * ສ່ວນກາງຂອງລະບົບ (ເອີ້ນເທື່ອດຽວຕອນເປີດ server, ບໍ່ມີບໍລິສັດໃນ context): index, ສະກຸນເງິນ, ລະດັບຜູ້ໃຊ້,

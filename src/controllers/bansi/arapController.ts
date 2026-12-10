@@ -12,7 +12,7 @@ import Currency from "../../models/currencyModel";
 import Banks from "../../models/bankModel";
 import { url } from "../../utils";
 import { actorOf, decodeId, pickFields, sendError, toDateOnly } from "./bansiHelpers";
-import { issueDocNumber } from "./docNumberingController";
+import { docNumberOf } from "./docNumberingController";
 import { MOVE_IN, MOVE_OUT, moveBalance } from "./accountMovement";
 import { computeTax, entryDateOf, isCashAccount, todayLao } from "./journalHelpers";
 import {
@@ -62,21 +62,6 @@ const fail = (res: Response, error: unknown, fallback: string) => {
     return;
   }
   sendError(res, error, fallback);
-};
-
-/** ເລກທີ: ຮູບແບບຈາກ ຕັ້ງຄ່າ → ເລກທີເອກະສານ (code) ຫຼື PREFIX-YYYY-00001 */
-const nextNumber = async (code: string, prefix: string, model: any, field: string, date: string, t: Transaction) => {
-  const issued = await issueDocNumber(code, t);
-  if (issued?.number) return issued.number;
-  const head = `${prefix}-${moment(date).format("YYYY")}-`;
-  const last: any = await model.findOne({
-    where: { [field]: { [Op.like]: `${head}%` } },
-    order: [[field, "DESC"]],
-    transaction: t,
-    lock: t.LOCK.UPDATE,
-  });
-  const seq = last ? Number(String(last[field]).slice(head.length)) || 0 : 0;
-  return `${head}${String(seq + 1).padStart(5, "0")}`;
 };
 
 /** ສະກຸນຂອງ id — ບໍ່ສົ່ງ = LAK (ຖ້າມີໃນ tbl_currency) */
@@ -372,7 +357,7 @@ export const createPartnerDoc = async (req: Request, res: Response) => {
     const doc: any = await PartnerDoc.create({
       ...input.fields,
       doc_kind: kind,
-      doc_number: await nextNumber(cfg.docCode, cfg.docPrefix, PartnerDoc, "doc_number", input.fields.doc_date, t),
+      doc_number: await docNumberOf(cfg.docCode, cfg.docPrefix, PartnerDoc, "doc_number", input.fields.doc_date, t),
       paid: 0,
       status: ACTIVE,
       created_by: actorId,
@@ -569,7 +554,7 @@ export const createPartnerPayment = async (req: Request, res: Response) => {
     const rate = await rateOf(currencyId, payDate.date, t);
     const payment: any = await PartnerPayment.create({
       pay_kind: kind,
-      pay_number: await nextNumber(cfg.payCode, cfg.payPrefix, PartnerPayment, "pay_number", payDate.date, t),
+      pay_number: await docNumberOf(cfg.payCode, cfg.payPrefix, PartnerPayment, "pay_number", payDate.date, t),
       partner_id: partner._uuid,
       pay_date: payDate.date,
       treasury_account_id: account._uuid,

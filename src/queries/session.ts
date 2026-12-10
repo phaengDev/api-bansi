@@ -5,7 +5,7 @@ import { remember, type RowOf } from "./remember";
  * ບັນຊີຜູ້ໃຊ້ທີ່ login — ທຸກ request ຕ້ອງກວດ (ຍັງເປີດໃຊ້ບໍ, ສິດ, ເມນູ, ພະນັກງານທີ່ຜູກ). ບໍ່ມີລະຫັດຜ່ານ: ບ່ອນທີ່ກວດລະຫັດ ອ່ານສົດເອງ
  */
 const FIELDS = [
-  "user_uuid", "user_name", "status", "creates", "updates", "deletes", "employee_id", "menu_access",
+  "user_uuid", "user_name", "type_user", "status", "creates", "updates", "deletes", "employee_id", "menu_access",
   "approve_leave", "approve_correction", "approve_advance", "approve_movement",
 ] as const;
 

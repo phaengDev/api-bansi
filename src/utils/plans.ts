@@ -45,6 +45,13 @@ export const MODULES = [
     ],
     api: ["/loan", "/credit"],
   },
+  // CRM — ກອບ "CRM": ໃບສະເໜີລາຄາໃຫ້ລູກຄ້າ (ລາຍຊື່ລູກຄ້າດຽວກັບບັນຊີ — /partner ບໍ່ປິດຕາມໂມດູນ) ແລະ ຕິດຕາມຈົນໄດ້ຄຳຕອບ
+  {
+    code: "crm", name_la: "CRM", name_en: "CRM", icon: "fa-handshake", tone: "coral", requires: [],
+    description: "ໃບສະເໜີລາຄາ, ຕິດຕາມລູກຄ້າ (ໂທ / ນັດພົບ) ພ້ອມແຈ້ງເຕືອນມື້ນັດ, ຜູ້ຕິດຕາມນຳ ແລະ ພາບລວມການຂາຍ",
+    menus: ["/crm/overview", "/crm/quotations"],
+    api: ["/crm"],
+  },
   // ໂມດູນໃໝ່: ເພີ່ມອີກແຖວໃນນີ້ (code, ຊື່, ໄອຄອນ, ເມນູ, prefix ຂອງ API) — office ແລະ ເວັບ bansi ອ່ານຈາກນີ້ເອງ
 ] as const;
 

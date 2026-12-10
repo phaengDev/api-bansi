@@ -8,6 +8,7 @@ import { scheduleBirthdayNotifications } from "./controllers/hr/notificationCont
 import { scheduleWorkPlanReminders } from "./controllers/hr/myWorkPlanController";
 import { scheduleCheckoutReminders } from "./controllers/hr/checkoutReminder";
 import { scheduleMovementApply } from "./controllers/hr/movementController";
+import { scheduleCrmReminders } from "./controllers/crm/crmController";
 import { networkInterfaces } from "os";
 
 const PORT = process.env.PORT || 8888;
@@ -72,6 +73,8 @@ async function startServer() {
     scheduleCheckoutReminders();
     // ການເຄື່ອນໄຫວພະນັກງານທີ່ອະນຸມັດແລ້ວ ແລະ ຮອດວັນມີຜົນ → ປ່ຽນຂໍ້ມູນພະນັກງານເອງ (ທຸກຊົ່ວໂມງ)
     scheduleMovementApply();
+    // CRM: ຮອດມື້ນັດຕິດຕາມໃບສະເໜີລາຄາ → ແຈ້ງເຈົ້າຂອງ + ຜູ້ຕິດຕາມ (ທຸກຊົ່ວໂມງ ຕັ້ງແຕ່ 08:00)
+    scheduleCrmReminders();
     app.listen(PORT, () => {
         console.log(`🚀 Server running at:`);
         console.log(`   Local:   http://localhost:${PORT}`);

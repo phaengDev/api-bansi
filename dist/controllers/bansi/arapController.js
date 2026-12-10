@@ -90,21 +90,6 @@ const fail = (res, error, fallback) => {
     }
     (0, bansiHelpers_1.sendError)(res, error, fallback);
 };
-/** ເລກທີ: ຮູບແບບຈາກ ຕັ້ງຄ່າ → ເລກທີເອກະສານ (code) ຫຼື PREFIX-YYYY-00001 */
-const nextNumber = async (code, prefix, model, field, date, t) => {
-    const issued = await (0, docNumberingController_1.issueDocNumber)(code, t);
-    if (issued?.number)
-        return issued.number;
-    const head = `${prefix}-${(0, moment_1.default)(date).format("YYYY")}-`;
-    const last = await model.findOne({
-        where: { [field]: { [sequelize_1.Op.like]: `${head}%` } },
-        order: [[field, "DESC"]],
-        transaction: t,
-        lock: t.LOCK.UPDATE,
-    });
-    const seq = last ? Number(String(last[field]).slice(head.length)) || 0 : 0;
-    return `${head}${String(seq + 1).padStart(5, "0")}`;
-};
 /** ສະກຸນຂອງ id — ບໍ່ສົ່ງ = LAK (ຖ້າມີໃນ tbl_currency) */
 const currencyIdOf = async (value, t) => {
     if (value)
@@ -406,7 +391,7 @@ const createPartnerDoc = async (req, res) => {
         const doc = await partnerDoc_1.default.create({
             ...input.fields,
             doc_kind: kind,
-            doc_number: await nextNumber(cfg.docCode, cfg.docPrefix, partnerDoc_1.default, "doc_number", input.fields.doc_date, t),
+            doc_number: await (0, docNumberingController_1.docNumberOf)(cfg.docCode, cfg.docPrefix, partnerDoc_1.default, "doc_number", input.fields.doc_date, t),
             paid: 0,
             status: ACTIVE,
             created_by: actorId,
@@ -612,7 +597,7 @@ const createPartnerPayment = async (req, res) => {
         const rate = await (0, glCore_1.rateOf)(currencyId, payDate.date, t);
         const payment = await partnerPayment_1.default.create({
             pay_kind: kind,
-            pay_number: await nextNumber(cfg.payCode, cfg.payPrefix, partnerPayment_1.default, "pay_number", payDate.date, t),
+            pay_number: await (0, docNumberingController_1.docNumberOf)(cfg.payCode, cfg.payPrefix, partnerPayment_1.default, "pay_number", payDate.date, t),
             partner_id: partner._uuid,
             pay_date: payDate.date,
             treasury_account_id: account._uuid,

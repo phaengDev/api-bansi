@@ -3,8 +3,9 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.nextDocNumber = exports.issueDocNumber = exports.formatDocNumber = exports.updateDocNumbering = exports.createDocNumbering = exports.getDocNumberingOption = exports.getDocNumberings = void 0;
+exports.nextDocNumber = exports.docNumberOf = exports.issueDocNumber = exports.formatDocNumber = exports.updateDocNumbering = exports.createDocNumbering = exports.getDocNumberingOption = exports.getDocNumberings = void 0;
 const moment_1 = __importDefault(require("moment"));
+const sequelize_1 = require("sequelize");
 const docNumbering_1 = __importDefault(require("../../models/docNumbering"));
 const journalType_1 = __importDefault(require("../../models/journalType"));
 const bansiHelpers_1 = require("./bansiHelpers");
@@ -57,6 +58,25 @@ const issueDocNumber = async (code, t) => {
     return { number, sequence: seq };
 };
 exports.issueDocNumber = issueDocNumber;
+/**
+ * ເລກທີຂອງເອກະສານ: ຮູບແບບຂອງ doc_code (ຕັ້ງຄ່າ → ເລກທີເອກະສານ) ຖ້າມີ, ບໍ່ດັ່ງນັ້ນ PREFIX-YYYY-00001 ຕໍ່ຈາກເລກສຸດທ້າຍ
+ * ຂອງປີນັ້ນໃນ `field` ຂອງ `model` (ລັອກແຖວ ກັນສອງຄົນໄດ້ເລກຊ້ຳ)
+ */
+const docNumberOf = async (code, prefix, model, field, date, t) => {
+    const issued = await (0, exports.issueDocNumber)(code, t);
+    if (issued?.number)
+        return issued.number;
+    const head = `${prefix}-${(0, moment_1.default)(date).format("YYYY")}-`;
+    const last = await model.findOne({
+        where: { [field]: { [sequelize_1.Op.like]: `${head}%` } },
+        order: [[field, "DESC"]],
+        transaction: t,
+        lock: t.LOCK.UPDATE,
+    });
+    const seq = last ? Number(String(last[field]).slice(head.length)) || 0 : 0;
+    return `${head}${String(seq + 1).padStart(5, "0")}`;
+};
+exports.docNumberOf = docNumberOf;
 /** POST /doc-numbering/next/:code — ອອກເລກທີໃໝ່ (ໂມດູນອື່ນເອີ້ນ issueDocNumber ໂດຍກົງພາຍໃນ transaction ຂອງມັນ) */
 const nextDocNumber = async (req, res) => {
     const t = await docNumbering_1.default.sequelize.transaction();

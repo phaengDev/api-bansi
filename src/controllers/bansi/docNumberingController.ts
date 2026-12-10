@@ -1,6 +1,6 @@
 import { Request, Response } from "express";
 import moment from "moment";
-import { Transaction } from "sequelize";
+import { ModelStatic, Op, Transaction } from "sequelize";
 import DocNumbering from "../../models/docNumbering";
 import JournalType from "../../models/journalType";
 import { createCrudHandlers, sendError } from "./bansiHelpers";
@@ -56,6 +56,24 @@ export const issueDocNumber = async (code: string, t: Transaction) => {
   const number = formatDocNumber(row, seq, now);
   await row.update({ next_number: seq + 1, period_key: key, updatedAt: new Date() }, { transaction: t });
   return { number, sequence: seq };
+};
+
+/**
+ * ເລກທີຂອງເອກະສານ: ຮູບແບບຂອງ doc_code (ຕັ້ງຄ່າ → ເລກທີເອກະສານ) ຖ້າມີ, ບໍ່ດັ່ງນັ້ນ PREFIX-YYYY-00001 ຕໍ່ຈາກເລກສຸດທ້າຍ
+ * ຂອງປີນັ້ນໃນ `field` ຂອງ `model` (ລັອກແຖວ ກັນສອງຄົນໄດ້ເລກຊ້ຳ)
+ */
+export const docNumberOf = async (code: string, prefix: string, model: ModelStatic<any>, field: string, date: string, t: Transaction) => {
+  const issued = await issueDocNumber(code, t);
+  if (issued?.number) return issued.number;
+  const head = `${prefix}-${moment(date).format("YYYY")}-`;
+  const last: any = await model.findOne({
+    where: { [field]: { [Op.like]: `${head}%` } },
+    order: [[field, "DESC"]],
+    transaction: t,
+    lock: t.LOCK.UPDATE,
+  });
+  const seq = last ? Number(String(last[field]).slice(head.length)) || 0 : 0;
+  return `${head}${String(seq + 1).padStart(5, "0")}`;
 };
 
 /** POST /doc-numbering/next/:code — ອອກເລກທີໃໝ່ (ໂມດູນອື່ນເອີ້ນ issueDocNumber ໂດຍກົງພາຍໃນ transaction ຂອງມັນ) */

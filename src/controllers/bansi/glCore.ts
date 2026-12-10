@@ -9,7 +9,7 @@ import FiscalYear from "../../models/fiscalYear";
 import AccountSetting from "../../models/accountSetting";
 import ExchangeRate from "../../models/exchangeRate";
 import Currency from "../../models/currencyModel";
-import { issueDocNumber } from "./docNumberingController";
+import { docNumberOf } from "./docNumberingController";
 import { companySql } from "../../utils/tenant";
 import { round2 } from "../../utils/money";
 import { isBaseCurrencyId } from "../../queries/currencies";
@@ -220,19 +220,7 @@ export type EntryInput = {
 };
 
 /** ເລກທີໃບບັນທຶກ — ຮູບແບບຂອງ doc_code JOURNAL (ຕັ້ງຄ່າ → ເລກທີເອກະສານ) ຫຼື JV-YYYY-00001 */
-const nextEntryNumber = async (date: string, t: Transaction) => {
-  const issued = await issueDocNumber("JOURNAL", t);
-  if (issued?.number) return issued.number;
-  const prefix = `JV-${moment(date).format("YYYY")}-`;
-  const last: any = await JournalEntry.findOne({
-    where: { entry_number: { [Op.like]: `${prefix}%` } },
-    order: [["entry_number", "DESC"]],
-    transaction: t,
-    lock: t.LOCK.UPDATE,
-  });
-  const seq = last ? Number(String(last.entry_number).slice(prefix.length)) || 0 : 0;
-  return `${prefix}${String(seq + 1).padStart(5, "0")}`;
-};
+const nextEntryNumber = (date: string, t: Transaction) => docNumberOf("JOURNAL", "JV", JournalEntry, "entry_number", date, t);
 
 /**
  * ກວດ ແລະ ແປງແຖວຮ່າງເປັນແຖວ LAK — ບັນຊີຕ້ອງລົງລາຍການໄດ້ ແລະ ໃຊ້ງານຢູ່; ໜີ້ = ມີ ເປັນ LAK.
