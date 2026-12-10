@@ -283,9 +283,12 @@ const scanAttendance = async (req, res) => {
                 if (type === "out")
                     return reject("ຍັງບໍ່ໄດ້ສະແກນເຂົ້າວຽກມື້ນີ້");
                 kind = "in";
+                // ມື້ລາເຄິ່ງມື້ (ອະນຸມັດແລ້ວ): ເຄິ່ງທີ່ລາຍັງຢູ່ (half_leave), ມາຊ້າທຽບສະເພາະເຄິ່ງທີ່ຕ້ອງມາວຽກ
+                const half = (0, workCalendar_1.halfOf)(row);
                 const values = {
                     check_in: at, ...checkIn, status: workCalendar_1.PRESENT, shift_id: shiftId,
-                    ...(0, workCalendar_1.lateEarlyOf)(rules, date, at, row?.check_out ?? null, workday),
+                    ...(half ? { source: workCalendar_1.BY_SCAN } : {}),
+                    ...(0, workCalendar_1.lateEarlyOf)(rules, date, at, row?.check_out ?? null, workday, half),
                 };
                 saved = row
                     ? await row.update({ ...values, updatedAt: new Date() }, { transaction: t })
@@ -301,7 +304,7 @@ const scanAttendance = async (req, res) => {
                 saved = await row.update({
                     check_out: at, out_latitude: lat, out_longitude: lng, out_distance: distance, out_accuracy: accuracy, out_branch_id: zone.branch_id,
                     shift_id: shiftId,
-                    ...(0, workCalendar_1.lateEarlyOf)(rules, date, row.check_in, at, workday),
+                    ...(0, workCalendar_1.lateEarlyOf)(rules, date, row.check_in, at, workday, (0, workCalendar_1.halfOf)(row)),
                     updatedAt: new Date(),
                 }, { transaction: t });
             }
@@ -407,6 +410,8 @@ const getMyAttendance = async (req, res) => {
                 shift: plan.shift,
                 overnight: plan.rules.overnight,
                 record: (0, exports.presentAttendance)(active.row),
+                // ລາເຄິ່ງມື້ມື້ນີ້: ເຄິ່ງທີ່ລາ + ເວລາທີ່ຕ້ອງມາວຽກ
+                half: (0, workCalendar_1.halfRefOf)(plan.rules, active.row),
             },
             schedule: {
                 work_start: usual.rules.start,
@@ -430,6 +435,7 @@ const getMyAttendance = async (req, res) => {
                 shift: plans[i].shift,
                 state: states[i],
                 record: (0, exports.presentAttendance)(rows.get(date)),
+                half: (0, workCalendar_1.halfRefOf)(plans[i].rules, rows.get(date)),
             })),
             summary: stats,
             // ນາທີຜ່ອນຜັນ — ມາຊ້າ/ອອກກ່ອນບໍ່ເກີນນີ້ບໍ່ນັບ (ໜ້າເວັບພື້ນທີ່ຂອງຂ້ອຍ)
@@ -466,6 +472,7 @@ const getDailyAttendance = async (req, res) => {
             return {
                 employee: employeeRef(e),
                 record: (0, exports.presentAttendance)(row),
+                half: (0, workCalendar_1.halfRefOf)(plan.rules, row),
                 plan: planRef(plan),
                 state: (0, workCalendar_1.dayStateOf)(date, plan.workday, true, row, today, settings.late_grace_minutes),
             };
@@ -516,11 +523,15 @@ const getMonthlyAttendance = async (req, res) => {
         const staff = employees.filter((e) => dates.some((d) => (0, workCalendar_1.employedOn)(e, d)) && inBranch(branch, e));
         const [rows, lookups] = await Promise.all([(0, workCalendar_1.attendanceByEmployee)(staff.map((e) => e._uuid), start, end), lookupsOf(sched)]);
         const data = staff.map((e) => {
-            const { stats, states, plans } = (0, workSchedule_1.monthStatsOf)(e, rows.get(e._uuid) ?? new Map(), dates, sched, today, settings.late_grace_minutes);
+            const own = rows.get(e._uuid) ?? new Map();
+            const { stats, states, plans } = (0, workSchedule_1.monthStatsOf)(e, own, dates, sched, today, settings.late_grace_minutes);
+            // ລາເຄິ່ງມື້ (1 ເຊົ້າ | 2 ບ່າຍ, 0 = ບໍ່ແມ່ນ) ລຽງຕາມ days — ສົ່ງສະເພາະຄົນທີ່ມີ
+            const halves = dates.map((d) => (0, workCalendar_1.halfOf)(own.get(d)));
             return {
                 employee: employeeRef(e),
                 stats,
                 states,
+                ...(halves.some(Boolean) ? { halves } : {}),
                 ...(sched.useShifts ? { shift_ids: plans.map((p) => p.shift?._uuid ?? null) } : {}),
             };
         });
@@ -596,6 +607,7 @@ const getEmployeeAttendance = async (req, res) => {
                 plan: planRef(plans[i]),
                 state: states[i],
                 record: (0, exports.presentAttendance)(rows.get(date)),
+                half: (0, workCalendar_1.halfRefOf)(plans[i].rules, rows.get(date)),
                 locked: !!lockedOn(date),
             })),
             summary: stats,
@@ -658,9 +670,12 @@ const saveAttendance = async (req, res) => {
         const times = status === workCalendar_1.PRESENT
             ? { ...keep(row?.check_in, inText, "in"), ...keep(row?.check_out, outText, "out") }
             : { ...keep(null, "", "in"), ...keep(null, "", "out") };
+        // ມື້ລາເຄິ່ງມື້: ບັນທຶກມາວຽກ = ເຄິ່ງທີ່ລາຍັງຢູ່ (ທຽບເວລາສະເພາະເຄິ່ງທີ່ມາວຽກ); ບັນທຶກລາພັກ = ລາທັງມື້ (ລຶບເຄິ່ງມື້ອອກ)
+        const half = status === workCalendar_1.PRESENT ? (0, workCalendar_1.halfOf)(row) : 0;
         const values = {
             ...times,
-            ...(status === workCalendar_1.PRESENT ? (0, workCalendar_1.lateEarlyOf)(plan.rules, date, times.check_in, times.check_out, plan.workday) : { late_minutes: 0, early_minutes: 0 }),
+            ...(status === workCalendar_1.PRESENT ? (0, workCalendar_1.lateEarlyOf)(plan.rules, date, times.check_in, times.check_out, plan.workday, half) : { late_minutes: 0, early_minutes: 0 }),
+            ...(half ? {} : { half_leave: null, half_leave_status: null }),
             status,
             source: workCalendar_1.BY_HR,
             shift_id: plan.shift?._uuid ?? null,

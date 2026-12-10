@@ -3,7 +3,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.decideLeaveAsLead = exports.rejectLeave = exports.revokeLeave = exports.approveLeave = exports.getLeaveBalance = exports.getLeaves = exports.downloadLeaveFile = exports.openLeaveFile = exports.getMyLeaveFileLink = exports.getMyLeaveFile = exports.cancelMyLeave = exports.createMyLeave = exports.getMyLeaves = exports.setLeaveQuota = exports.getLeaveQuota = exports.leaveBalances = exports.balancesOf = exports.leaveFileInclude = exports.leadInclude = exports.LEAD_REJECTED = exports.LEAD_APPROVED = exports.LEAD_WAITING = void 0;
+exports.decideLeaveAsLead = exports.rejectLeave = exports.revokeLeave = exports.approveLeave = exports.createLeave = exports.getLeaveBalance = exports.getLeaves = exports.downloadLeaveFile = exports.openLeaveFile = exports.getMyLeaveFileLink = exports.getMyLeaveFile = exports.cancelMyLeave = exports.createMyLeave = exports.getMyLeaves = exports.setLeaveQuota = exports.getLeaveQuota = exports.leaveBalances = exports.balancesOf = exports.leaveSpanText = exports.leaveDaysOf = exports.halfDayOf = exports.leaveFileInclude = exports.leadInclude = exports.LEAD_REJECTED = exports.LEAD_APPROVED = exports.LEAD_WAITING = void 0;
 const approvers_1 = require("./approvers");
 const crypto_1 = require("crypto");
 const path_1 = __importDefault(require("path"));
@@ -33,7 +33,7 @@ const group_1 = require("../../queries/group");
 /**
  * ຄຳຂໍລາພັກ:
  * - ພະນັກງານ (app ມືຖື): GET/POST /leave/me, PUT /leave/me/cancel/:id — ສະເພາະຄຳຂໍຂອງຕົນເອງ (ບັນຊີຕ້ອງຜູກກັບພະນັກງານ)
- * - HR: POST /leave/fetch, POST /leave/balance, PUT /leave/approve/:id (ບັນທຶກລາພັກລົງ tbl_attendance ທຸກມື້ເຮັດວຽກໃນຊ່ວງ),
+ * - HR: POST /leave/fetch, POST /leave/balance, POST /leave/create (ບັນທຶກແທນ = ອະນຸມັດທັນທີ), PUT /leave/approve/:id (ບັນທຶກລາພັກລົງ tbl_attendance ທຸກມື້ເຮັດວຽກໃນຊ່ວງ),
  *   PUT /leave/reject/:id, PUT /leave/revoke/:id (ຖອນການອະນຸມັດ — ລຶບມື້ລາອອກຈາກການເຂົ້າວຽກ)
  * ເດືອນທີ່ຈ່າຍເງິນເດືອນແລ້ວ ຂໍ/ອະນຸມັດລາພັກບໍ່ໄດ້ (ຄືກັບການແກ້ການເຂົ້າວຽກ).
  * ປະເພດ (tbl_leave_type) ມີຂີດຈຳກັດມື້ເຮັດວຽກຕໍ່ປີ / ຕໍ່ຄັ້ງ (ນັບຄຳຂໍທີ່ລໍຖ້າ + ອະນຸມັດແລ້ວ) — ເກີນ = ຍັງຂໍໄດ້ ແລະ ແຈ້ງພະນັກງານ;
@@ -55,6 +55,8 @@ exports.LEAD_WAITING = 1;
 exports.LEAD_APPROVED = 2;
 exports.LEAD_REJECTED = 3;
 const STATUSES = [PENDING, APPROVED, REJECTED, CANCELLED];
+/** tbl_leave_request.source — 1 ພະນັກງານຂໍເອງ, 2 HR ບັນທຶກແທນ (ໃບລາເຈ້ຍ) */
+const FROM_HR = 2;
 /** status ຂອງ tbl_attendance ທີ່ຈະບັນທຶກ (leave_type) — app ລຸ້ນເກົ່າສົ່ງຄ່ານີ້ແທນ leave_type_id */
 const LEAVE_TYPES = [workCalendar_1.PAID_LEAVE, workCalendar_1.UNPAID_LEAVE];
 const TYPE_ORDER = [["sort", "ASC"], ["_uuid", "ASC"]];
@@ -83,10 +85,29 @@ exports.leaveFileInclude = {
     attributes: ["_uuid", "leave_id", "original_name", "mime_type", "file_size", "createdAt"],
     order: [["_uuid", "ASC"]],
 };
+/** ເຄິ່ງມື້ຂອງຄຳຂໍ (1 ເຊົ້າ | 2 ບ່າຍ) ຫຼື 0 = ທັງມື້ */
+const halfDayOf = (row) => {
+    const half = Number(row.half_day) || 0;
+    return workCalendar_1.HALF_LEAVES.includes(half) ? half : 0;
+};
+exports.halfDayOf = halfDayOf;
+/** ມື້ທີ່ນັບຂອງຄຳຂໍ (ສິດ / ສະຫຼຸບ / API): ລາເຄິ່ງມື້ = 0.5, ນອກນັ້ນ = days */
+const leaveDaysOf = (row) => ((0, exports.halfDayOf)(row) ? 0.5 : Number(row.days) || 0);
+exports.leaveDaysOf = leaveDaysOf;
+/** ວັນທີ + ຈຳນວນມື້ຂອງຄຳຂໍ (ແຈ້ງເຕືອນ / ໜ້າອະນຸມັດ) — ເຊັ່ນ "10/12/2026 – 12/12/2026 · 3 ມື້", "10/12/2026 · ລາເຄິ່ງເຊົ້າ (0.5 ມື້)" */
+const leaveSpanText = (row, days = (0, exports.leaveDaysOf)(row)) => {
+    const half = (0, exports.halfDayOf)(row);
+    const from = (0, moment_1.default)(String(row.start_date), "YYYY-MM-DD").format("DD/MM/YYYY");
+    const to = (0, moment_1.default)(String(row.end_date), "YYYY-MM-DD").format("DD/MM/YYYY");
+    return half ? `${from} · ${(0, workCalendar_1.halfText)(half)} (0.5 ມື້)` : `${from} – ${to} · ${days} ມື້`;
+};
+exports.leaveSpanText = leaveSpanText;
 const present = (row) => {
     const { employee, lead, ...r } = row.get({ plain: true });
     return {
         ...r,
+        days: (0, exports.leaveDaysOf)(r),
+        half_day: (0, exports.halfDayOf)(r) || null,
         files: r.files ?? [],
         lead_name: lead ? (0, approvers_1.fullName)(lead) : null,
         employee: employee ? { ...employee, profile_url: (0, hrHelpers_1.profileUrl)(employee.profile) } : null,
@@ -143,6 +164,18 @@ const lockedPeriod = async (start, end, t) => {
     return periods.length ? periods.sort()[0] : null;
 };
 const lockedMessage = (period) => `ເງິນເດືອນເດືອນ ${(0, moment_1.default)(`${period}-01`).format("MM/YYYY")} ຈ່າຍ ຫຼື ສົ່ງໃຫ້ບັນຊີແລ້ວ — ຂໍ ຫຼື ອະນຸມັດລາພັກໃນຮອບນັ້ນບໍ່ໄດ້`;
+/** ລາເຄິ່ງມື້ທີ່ສົ່ງມາ (half_day 1 | 2; ບໍ່ສົ່ງ / 0 = ທັງມື້) — ໄດ້ສະເພາະຄຳຂໍ 1 ມື້ */
+const parseHalf = (body, range) => {
+    const raw = body.half_day;
+    if (raw === undefined || raw === null || raw === "" || Number(raw) === 0)
+        return { half: 0 };
+    const half = Number(raw);
+    if (!workCalendar_1.HALF_LEAVES.includes(half))
+        return { error: "ເລືອກລາເຄິ່ງມື້ບໍ່ຖືກຕ້ອງ" };
+    if (range.start !== range.end)
+        return { error: "ລາເຄິ່ງມື້ໄດ້ສະເພາະຄຳຂໍ 1 ມື້ — ລາຫຼາຍມື້ໃຫ້ເລືອກທັງມື້" };
+    return { half };
+};
 /** ວັນທີເລີ່ມ / ສິ້ນສຸດ (ບໍ່ສົ່ງວັນສິ້ນສຸດ = ມື້ດຽວ) */
 const parseRange = (body) => {
     const start = (0, bansiHelpers_1.toDateOnly)(body.start_date);
@@ -156,9 +189,11 @@ const parseRange = (body) => {
     return { start, end };
 };
 /**
- * ບັນທຶກລາພັກລົງ tbl_attendance ທຸກມື້ເຮັດວຽກໃນຊ່ວງທີ່ເປັນພະນັກງານຢູ່ (ລວມມື້ທີ່ຍັງບໍ່ຮອດ) — ມື້ທີ່ສະແກນມາວຽກແລ້ວ ບໍ່ທັບ ແລະ ບໍ່ນັບ
+ * ບັນທຶກລາພັກລົງ tbl_attendance ທຸກມື້ເຮັດວຽກໃນຊ່ວງທີ່ເປັນພະນັກງານຢູ່ (ລວມມື້ທີ່ຍັງບໍ່ຮອດ) — ມື້ທີ່ສະແກນມາວຽກແລ້ວ ບໍ່ທັບ ແລະ ບໍ່ນັບ.
+ * half = ລາເຄິ່ງມື້ (1 ມື້): ມື້ທີ່ສະແກນແລ້ວກໍ່ບັນທຶກ (ເຊັ່ນ ມາຕອນເຊົ້າ ແລ້ວລາເຄິ່ງບ່າຍ) — ຮັກສາການສະແກນ ແລະ ຄິດມາຊ້າ / ອອກກ່ອນ
+ * ໃໝ່ສະເພາະເຄິ່ງທີ່ມາວຽກ; ຍັງບໍ່ສະແກນ = ແຖວລາພັກ + half_leave (ສະແກນອີກເຄິ່ງພາຍຫຼັງ)
  */
-const writeLeaveDays = async (employee, start, end, leaveType, reason, actor, t) => {
+const writeLeaveDays = async (employee, start, end, leaveType, reason, actor, t, half = 0) => {
     const locked = await lockedPeriod(start, end, t);
     if (locked)
         return { error: lockedMessage(locked) };
@@ -179,12 +214,28 @@ const writeLeaveDays = async (employee, start, end, leaveType, reason, actor, t)
         status: leaveType,
         source: workCalendar_1.BY_HR,
         note: `ລາພັກ: ${reason}`.slice(0, 255),
+        half_leave: half || null,
+        half_leave_status: half ? leaveType : null,
         updatedbyid: actor,
     };
     const worked = [];
     const applied = [];
+    const sched = half ? await (0, workSchedule_1.loadSchedule)(start, end, [Number(employee._uuid)], t) : null;
     for (const date of dates) {
         const current = byDate.get(date);
+        if (half && current && Number(current.status) === workCalendar_1.PRESENT && current.check_in) {
+            // ມາວຽກແລ້ວ (ເຄິ່ງໜຶ່ງ) — ເພີ່ມເຄິ່ງທີ່ລາ, ຄິດເວລາໃໝ່ຕາມເຄິ່ງທີ່ຕ້ອງມາວຽກ
+            const plan = (0, workSchedule_1.planOf)(sched, employee, date);
+            await current.update({
+                half_leave: half,
+                half_leave_status: leaveType,
+                ...(0, workCalendar_1.lateEarlyOf)(plan.rules, date, current.check_in, current.check_out, plan.workday, half),
+                updatedbyid: actor,
+                updatedAt: new Date(),
+            }, { transaction: t });
+            applied.push(date);
+            continue;
+        }
         if (current && Number(current.status) === workCalendar_1.PRESENT && current.check_in) {
             worked.push(date);
             continue;
@@ -229,7 +280,7 @@ const daysInYear = async (row, year, t) => {
     const start = String(row.start_date);
     const end = String(row.end_date);
     if (start >= from && end <= to)
-        return Number(row.days) || 0;
+        return (0, exports.leaveDaysOf)(row);
     return (await workdaysIn(Number(row.employee_id), start > from ? start : from, end < to ? end : to, t)).length;
 };
 /** ມື້ຂອງປະເພດໃນປີ: used = ອະນຸມັດແລ້ວ, pending = ລໍຖ້າ — exceptId = ຄຳຂໍທີ່ກຳລັງກວດ (ບໍ່ນັບຕົວເອງ) */
@@ -283,15 +334,16 @@ const limitsFrom = (quotas, startDate, year) => {
  * ກວດຂີດຈຳກັດຂອງປະເພດ — ຕໍ່ຄັ້ງ: ມື້ເຮັດວຽກທັງໝົດຂອງຄຳຂໍ; ຕໍ່ປີ: ອະນຸມັດ + ລໍຖ້າ + ຄຳຂໍນີ້ (ແຍກຕາມປີເມື່ອຂ້າມປີ).
  * ຜ່ານ = null, ບໍ່ຜ່ານ = ຂໍ້ຄວາມບອກມື້ທີ່ເຫຼືອ
  */
-const quotaError = async (employeeId, type, dates, exceptId, t) => {
+const quotaError = async (employeeId, type, dates, exceptId, t, perDay = 1) => {
     if (!type)
         return null;
     const perRequest = Number(type.max_per_request) || 0;
-    if (perRequest && dates.length > perRequest) {
+    if (perRequest && dates.length * perDay > perRequest) {
         return `${type.name} ລາໄດ້ບໍ່ເກີນ ${perRequest} ມື້ຕໍ່ຄັ້ງ (ຄຳຂໍນີ້ ${dates.length} ມື້ເຮັດວຽກ)`;
     }
+    // perDay = ມື້ທີ່ນັບຕໍ່ມື້ເຮັດວຽກ (ລາເຄິ່ງມື້ = 0.5)
     const byYear = new Map();
-    dates.forEach((d) => byYear.set(d.slice(0, 4), (byYear.get(d.slice(0, 4)) ?? 0) + 1));
+    dates.forEach((d) => byYear.set(d.slice(0, 4), (byYear.get(d.slice(0, 4)) ?? 0) + perDay));
     for (const [year, count] of byYear) {
         const { limit } = (await limitsOf(employeeId, year, t))(type);
         if (limit === null)
@@ -424,6 +476,20 @@ const setLeaveQuota = async (req, res) => {
 };
 exports.setLeaveQuota = setLeaveQuota;
 /** ຄຳຂໍທີ່ລໍຖ້າ / ອະນຸມັດແລ້ວ ທີ່ຊ້ອນກັບຊ່ວງນີ້ */
+/** ບັນທຶກໄຟລ໌ໃບລາທີ່ອັບໂຫຼດ (ພະນັກງານແນບ / HR ແນບໃບທີ່ເຊັນແລ້ວ) — employeeId = ຜູ້ແນບເມື່ອພະນັກງານແນບເອງ */
+const saveLeaveFiles = (leaveId, uploads, employeeId, t) => uploads.length
+    ? leaveFile_1.default.bulkCreate(uploads.map((f) => ({
+        leave_id: leaveId,
+        file_name: f.filename,
+        original_name: (0, hrHelpers_1.originalNameOf)(f).slice(0, 255),
+        // app ສົ່ງ application/octet-stream — ເອົາຕາມນາມສະກຸນ (multer ກວດນາມສະກຸນແລ້ວ)
+        mime_type: LEAVE_MIME[path_1.default.extname(f.originalname).toLowerCase()] ?? f.mimetype?.slice(0, 100) ?? null,
+        file_size: f.size,
+        created_by_employee_id: employeeId,
+    })), { transaction: t })
+    : Promise.resolve([]);
+/** paid ທີ່ HR ເລືອກ (1 ໄດ້ເງິນເດືອນ / 0 ຕັດເງິນ) — ບໍ່ສົ່ງ = null (ຕາມປະເພດ) */
+const paidChoiceOf = (raw) => raw === undefined || raw === null || raw === "" ? null : Number(raw) === 1 || raw === true || raw === "true";
 const overlappingLeave = (employeeId, start, end, t) => leaveRequest_1.default.findOne({
     where: {
         employee_id: employeeId,
@@ -514,6 +580,10 @@ const createMyLeave = async (req, res) => {
         const range = parseRange(body);
         if ("error" in range)
             return fail(range.error);
+        const parsedHalf = parseHalf(body, range);
+        if ("error" in parsedHalf)
+            return fail(parsedHalf.error);
+        const { half } = parsedHalf;
         const reason = text(body.reason);
         if (!reason)
             return fail("ກະລຸນາປ້ອນເຫດຜົນການລາພັກ");
@@ -529,7 +599,7 @@ const createMyLeave = async (req, res) => {
         if (overlap)
             return fail(overlapMessage(overlap));
         // ເກີນຂີດຈຳກັດຂອງປະເພດ = ຍັງຂໍໄດ້ (ແຈ້ງພະນັກງານ) — HR ຕັດສິນຕອນອະນຸມັດວ່າ ໄດ້ / ບໍ່ໄດ້ເງິນເດືອນ
-        const overQuota = await quotaError(employee._uuid, resolved.type, workdays);
+        const overQuota = await quotaError(employee._uuid, resolved.type, workdays, undefined, undefined, half ? 0.5 : 1);
         // ລູກທີມ = ຫົວໜ້າທີມອະນຸມັດກ່ອນ
         const lead = await teamLeadOf(employee);
         const row = await leaveRequest_1.default.sequelize.transaction(async (t) => {
@@ -540,27 +610,18 @@ const createMyLeave = async (req, res) => {
                 start_date: range.start,
                 end_date: range.end,
                 days: workdays.length,
+                half_day: half || null,
                 reason,
                 status: PENDING,
                 lead_id: lead?._uuid ?? null,
                 lead_status: lead ? exports.LEAD_WAITING : null,
             }, { transaction: t });
-            if (uploads.length) {
-                await leaveFile_1.default.bulkCreate(uploads.map((f) => ({
-                    leave_id: created._uuid,
-                    file_name: f.filename,
-                    original_name: (0, hrHelpers_1.originalNameOf)(f).slice(0, 255),
-                    // app ສົ່ງ application/octet-stream — ເອົາຕາມນາມສະກຸນ (multer ກວດນາມສະກຸນແລ້ວ)
-                    mime_type: LEAVE_MIME[path_1.default.extname(f.originalname).toLowerCase()] ?? f.mimetype?.slice(0, 100) ?? null,
-                    file_size: f.size,
-                    created_by_employee_id: employee._uuid,
-                })), { transaction: t });
-            }
+            await saveLeaveFiles(created._uuid, uploads, employee._uuid, t);
             return created;
         });
         const saved = await leaveRequest_1.default.findByPk(row._uuid, { include: [typeInclude, exports.leaveFileInclude, exports.leadInclude] });
         const details = [
-            [resolved.type?.name, `${dayText(range.start)} – ${dayText(range.end)} · ${workdays.length} ມື້`].filter(Boolean).join(" · "),
+            [resolved.type?.name, (0, exports.leaveSpanText)({ start_date: range.start, end_date: range.end, days: workdays.length, half_day: half })].filter(Boolean).join(" · "),
             overQuota ? "⚠️ ເກີນສິດລາຂອງປະເພດນີ້" : null,
             uploads.length ? `📎 ແນບໃບລາ ${uploads.length} ໄຟລ໌` : null,
             reason,
@@ -749,12 +810,37 @@ const getLeaves = async (req, res) => {
 };
 exports.getLeaves = getLeaves;
 /**
- * POST /leave/balance { leave_id } (HR) — ມື້ທີ່ເຫຼືອຂອງແຕ່ລະປະເພດ ສຳລັບພະນັກງານຂອງຄຳຂໍ ໃນປີຂອງວັນທີເລີ່ມ
- * (ບໍ່ນັບຄຳຂໍນີ້ເອງ — ເບິ່ງວ່າອະນຸມັດໄດ້ຫຼືບໍ່)
+ * POST /leave/balance (HR) — ມື້ທີ່ເຫຼືອຂອງແຕ່ລະປະເພດ:
+ * - { leave_id }: ພະນັກງານຂອງຄຳຂໍ ໃນປີຂອງວັນທີເລີ່ມ (ບໍ່ນັບຄຳຂໍນີ້ເອງ — ເບິ່ງວ່າອະນຸມັດໄດ້ຫຼືບໍ່)
+ * - { employee_id, start_date?, end_date? } (ຟອມບັນທຶກແທນ): ປີຂອງວັນທີເລີ່ມ (ບໍ່ສົ່ງ = ປີນີ້) + workdays = ມື້ເຮັດວຽກແທ້ໃນຊ່ວງ
+ *   (ກະ, ວັນພັກ, ມື້ທີ່ເປັນພະນັກງານ) ແລະ overlap = ຂໍ້ຄວາມເມື່ອຊ້ຳກັບການລາທີ່ມີຢູ່
  */
 const getLeaveBalance = async (req, res) => {
     try {
-        const row = await leaveRequest_1.default.findByPk(Number(req.body?.leave_id) || 0);
+        const body = req.body || {};
+        if (!body.leave_id && body.employee_id) {
+            const employee = await employee_1.default.findByPk(Number(body.employee_id) || 0);
+            if (!employee) {
+                res.status(404).json({ message: "ບໍ່ພົບພະນັກງານ" });
+                return;
+            }
+            const parsed = body.start_date ? parseRange(body) : null;
+            const range = parsed && !("error" in parsed) ? parsed : null;
+            const year = range ? range.start.slice(0, 4) : yearOf(body.year);
+            const [data, days, overlap] = await Promise.all([
+                (0, exports.balancesOf)(employee._uuid, year),
+                range ? workdaysIn(employee, range.start, range.end) : Promise.resolve(null),
+                range ? overlappingLeave(employee._uuid, range.start, range.end) : Promise.resolve(null),
+            ]);
+            res.status(200).json({
+                year,
+                data,
+                workdays: days ? days.filter((d) => (0, workCalendar_1.employedOn)(employee, d)).length : null,
+                overlap: overlap ? overlapMessage(overlap) : null,
+            });
+            return;
+        }
+        const row = await leaveRequest_1.default.findByPk(Number(body.leave_id) || 0);
         if (!row) {
             res.status(404).json({ message: "ບໍ່ພົບຄຳຂໍລາພັກ" });
             return;
@@ -767,6 +853,109 @@ const getLeaveBalance = async (req, res) => {
     }
 };
 exports.getLeaveBalance = getLeaveBalance;
+/**
+ * POST /leave/create { employee_id, leave_type_id, start_date, end_date?, half_day?, reason, paid?, note? } (+ files) —
+ * HR ບັນທຶກລາພັກແທນພະນັກງານທີ່ບໍ່ໄດ້ໃຊ້ app (ຂຽນໃບລາເຈ້ຍ ແລ້ວພະນັກງານເຊັນ) = ອະນຸມັດທັນທີ: ບັນທຶກລົງ tbl_attendance ຄືກັບ
+ * PUT /leave/approve (ມື້ທີ່ສະແກນມາວຽກແລ້ວບໍ່ທັບ), ບໍ່ຜ່ານຫົວໜ້າທີມ. paid ບໍ່ສົ່ງ = ຕາມປະເພດ; ເກີນສິດ = ບັນທຶກໄດ້ (ແຈ້ງໃນຂໍ້ຄວາມ).
+ * files = ຮູບ / PDF ຂອງໃບລາທີ່ເຊັນແລ້ວ (≤ 5, ບໍ່ບັງຄັບ) — ບໍ່ສຳເລັດ = ລຶບໄຟລ໌ທີ່ອັບໂຫຼດມາ
+ */
+const createLeave = async (req, res) => {
+    const uploads = req.files ?? [];
+    const discard = () => uploads.forEach((f) => (0, hrHelpers_1.removeQuietly)(f.path));
+    const fail = (message, code = 400) => {
+        discard();
+        res.status(code).json({ message });
+    };
+    let t = null;
+    try {
+        const body = req.body || {};
+        const employee = await employee_1.default.findByPk(Number(body.employee_id) || 0);
+        if (!employee)
+            return fail("ບໍ່ພົບພະນັກງານ");
+        const resolved = await resolveType(body, Number(employee.gender));
+        if ("error" in resolved)
+            return fail(resolved.error);
+        if (!fitsGender(resolved.type, employee.gender))
+            return fail(onlyFor(resolved.type));
+        const range = parseRange(body);
+        if ("error" in range)
+            return fail(range.error);
+        const parsedHalf = parseHalf(body, range);
+        if ("error" in parsedHalf)
+            return fail(parsedHalf.error);
+        const { half } = parsedHalf;
+        const reason = text(body.reason);
+        if (!reason)
+            return fail("ກະລຸນາປ້ອນເຫດຜົນການລາພັກ");
+        if (employee.start_date && range.start < String(employee.start_date))
+            return fail("ວັນທີເລີ່ມຕ້ອງບໍ່ກ່ອນວັນເຂົ້າວຽກ");
+        const overlap = await overlappingLeave(employee._uuid, range.start, range.end);
+        if (overlap)
+            return fail(overlapMessage(overlap));
+        const paidChoice = paidChoiceOf(body.paid);
+        const leaveType = paidChoice === null ? resolved.status : (paidChoice ? workCalendar_1.PAID_LEAVE : workCalendar_1.UNPAID_LEAVE);
+        const workdays = (await workdaysIn(employee, range.start, range.end)).filter((d) => (0, workCalendar_1.employedOn)(employee, d));
+        const overQuota = await quotaError(employee._uuid, resolved.type, workdays, undefined, undefined, half ? 0.5 : 1);
+        const actor = Number((0, bansiHelpers_1.actorOf)(req)) || null;
+        const note = text(body.note);
+        t = await leaveRequest_1.default.sequelize.transaction();
+        const result = await writeLeaveDays(employee, range.start, range.end, leaveType, reason, actor, t, half);
+        if ("error" in result) {
+            await t.rollback();
+            t = null;
+            return fail(result.error);
+        }
+        const { applied, worked } = result;
+        const row = await leaveRequest_1.default.create({
+            employee_id: employee._uuid,
+            leave_type_id: resolved.type?._uuid ?? null,
+            leave_type: leaveType,
+            start_date: range.start,
+            end_date: range.end,
+            days: applied.length,
+            half_day: half || null,
+            reason,
+            status: APPROVED,
+            review_note: note,
+            reviewedbyid: actor,
+            reviewedAt: new Date(),
+            source: FROM_HR,
+            createdbyid: actor,
+        }, { transaction: t });
+        await saveLeaveFiles(row._uuid, uploads, null, t);
+        await t.commit();
+        t = null;
+        await (0, payrollController_1.syncDraftPayrollForDates)(applied, [Number(employee._uuid)]);
+        const counted = half ? 0.5 : applied.length;
+        await notifyLeave(row, "HR ບັນທຶກການລາພັກໃຫ້ທ່ານແລ້ວ ✅", [
+            [resolved.type?.name, (0, exports.leaveSpanText)(row, counted)].filter(Boolean).join(" · "),
+            leaveType === workCalendar_1.PAID_LEAVE ? "ໄດ້ເງິນເດືອນ" : "ບໍ່ໄດ້ເງິນເດືອນ (ຫັກເງິນເດືອນ)",
+            note,
+        ], actor).catch((error) => console.error("notify leave", error));
+        const saved = await findWithEmployee(row._uuid);
+        const notes = [
+            worked.length ? `ບໍ່ນັບ ${worked.length} ມື້ທີ່ມາວຽກແລ້ວ` : null,
+            overQuota ? `⚠️ ${overQuota}` : null,
+        ].filter(Boolean);
+        res.status(200).json({
+            message: `ບັນທຶກ ແລະ ອະນຸມັດລາພັກແລ້ວ ${counted} ມື້${notes.length ? ` (${notes.join(" · ")})` : ""}`,
+            over_quota: !!overQuota,
+            data: saved && present(saved),
+            worked,
+        });
+    }
+    catch (error) {
+        if (t)
+            await t.rollback();
+        discard();
+        if (error instanceof sequelize_1.UniqueConstraintError) {
+            res.status(409).json({ message: "ມີການບັນທຶກການເຂົ້າວຽກພ້ອມກັນ — ລອງໃໝ່ອີກຄັ້ງ" });
+            return;
+        }
+        (0, bansiHelpers_1.sendError)(res, error, "Error creating leave for employee");
+    }
+};
+exports.createLeave = createLeave;
 /**
  * PUT /leave/approve/:id { leave_type_id?, paid?, note? } — ອະນຸມັດ: ບັນທຶກ status ລາພັກ (HR ປ່ຽນປະເພດໄດ້) ລົງ tbl_attendance
  * ທຸກມື້ເຮັດວຽກໃນຊ່ວງທີ່ເປັນພະນັກງານຢູ່ (ລວມມື້ທີ່ຍັງບໍ່ຮອດ). ມື້ທີ່ສະແກນມາວຽກແລ້ວ ບໍ່ທັບ ແລະ ບໍ່ນັບ.
@@ -797,9 +986,7 @@ const approveLeave = async (req, res) => {
         if (changed && !type)
             return fail(400, "ບໍ່ພົບປະເພດການລາພັກ ຫຼື ປະເພດນີ້ປິດໃຊ້ງານແລ້ວ");
         // HR ເລືອກ ໄດ້ / ບໍ່ໄດ້ເງິນເດືອນ ເອງ (ເຊັ່ນ ລາເກີນສິດ = ຕັດເງິນ) — ບໍ່ສົ່ງ = ຕາມປະເພດ
-        const paidChoice = body.paid === undefined || body.paid === null || body.paid === ""
-            ? null
-            : Number(body.paid) === 1 || body.paid === true;
+        const paidChoice = paidChoiceOf(body.paid);
         const leaveType = paidChoice === null
             ? (type ? statusOfType(type) : Number(row.leave_type))
             : (paidChoice ? workCalendar_1.PAID_LEAVE : workCalendar_1.UNPAID_LEAVE);
@@ -811,10 +998,12 @@ const approveLeave = async (req, res) => {
         if (changed && type && !fitsGender(type, employee.gender))
             return fail(400, onlyFor(type));
         const actor = Number((0, bansiHelpers_1.actorOf)(req)) || null;
-        const result = await writeLeaveDays(employee, String(row.start_date), String(row.end_date), leaveType, row.reason, actor, t);
+        const half = (0, exports.halfDayOf)(row);
+        const result = await writeLeaveDays(employee, String(row.start_date), String(row.end_date), leaveType, row.reason, actor, t, half);
         if ("error" in result)
             return fail(400, result.error);
         const { applied, worked } = result;
+        const counted = half ? 0.5 : applied.length;
         await row.update({
             status: APPROVED,
             leave_type_id: type?._uuid ?? null,
@@ -829,13 +1018,13 @@ const approveLeave = async (req, res) => {
         done = true;
         await (0, payrollController_1.syncDraftPayrollForDates)(applied, [Number(row.employee_id)]);
         await notifyLeave(row, "ຄຳຂໍລາພັກໄດ້ຮັບການອະນຸມັດແລ້ວ ✅", [
-            [type?.name, `${dayText(row.start_date)} – ${dayText(row.end_date)} · ${applied.length} ມື້`].filter(Boolean).join(" · "),
+            [type?.name, (0, exports.leaveSpanText)(row, counted)].filter(Boolean).join(" · "),
             leaveType === workCalendar_1.PAID_LEAVE ? "ໄດ້ເງິນເດືອນ" : "ບໍ່ໄດ້ເງິນເດືອນ (ຫັກເງິນເດືອນ)",
             text(body.note),
         ], actor);
         const saved = await findWithEmployee(row._uuid);
         res.status(200).json({
-            message: worked.length ? `ອະນຸມັດແລ້ວ ${applied.length} ມື້ (ບໍ່ນັບ ${worked.length} ມື້ທີ່ມາວຽກແລ້ວ)` : `ອະນຸມັດແລ້ວ ${applied.length} ມື້`,
+            message: worked.length ? `ອະນຸມັດແລ້ວ ${counted} ມື້ (ບໍ່ນັບ ${worked.length} ມື້ທີ່ມາວຽກແລ້ວ)` : `ອະນຸມັດແລ້ວ ${counted} ມື້`,
             data: saved && present(saved),
             worked,
         });
@@ -874,6 +1063,31 @@ const revokeLeave = async (req, res) => {
         const locked = await lockedPeriod(start, end, t);
         if (locked)
             return fail(400, lockedMessage(locked));
+        if ((0, exports.halfDayOf)(row)) {
+            // ລາເຄິ່ງມື້: ມາວຽກອີກເຄິ່ງແລ້ວ = ເອົາເຄິ່ງທີ່ລາອອກ ແລະ ຄິດມາຊ້າ / ອອກກ່ອນ ທັງມື້ຄືນ; ຍັງບໍ່ສະແກນ = ລຶບແຖວ (ຄືລາທັງມື້)
+            const days = await attendance_1.default.findAll({
+                where: { employee_id: row.employee_id, work_date: { [sequelize_1.Op.between]: [start, end] }, half_leave: { [sequelize_1.Op.ne]: null } },
+                transaction: t,
+                lock: t.LOCK.UPDATE,
+            });
+            const employee = days.some((a) => Number(a.status) === workCalendar_1.PRESENT)
+                ? await employee_1.default.findByPk(row.employee_id, { transaction: t })
+                : null;
+            const sched = employee ? await (0, workSchedule_1.loadSchedule)(start, end, [Number(row.employee_id)], t) : null;
+            for (const day of days) {
+                if (Number(day.status) !== workCalendar_1.PRESENT || !employee) {
+                    await day.destroy({ transaction: t });
+                    continue;
+                }
+                const plan = (0, workSchedule_1.planOf)(sched, employee, String(day.work_date));
+                await day.update({
+                    half_leave: null,
+                    half_leave_status: null,
+                    ...(0, workCalendar_1.lateEarlyOf)(plan.rules, String(day.work_date), day.check_in, day.check_out, plan.workday),
+                    updatedAt: new Date(),
+                }, { transaction: t });
+            }
+        }
         await attendance_1.default.destroy({
             where: {
                 employee_id: row.employee_id,
@@ -960,7 +1174,7 @@ const decideLeaveAsLead = async (id, leadId, approve, note, res) => {
     if (approve) {
         await row.update({ lead_status: exports.LEAD_APPROVED, lead_note: note, lead_at: now, updatedAt: now });
         await (0, approvers_1.notifyApprovers)("leave", Number(row.employee_id), row._uuid, `🗓️ ${(0, approvers_1.fullName)(e)} ຂໍລາພັກ — ຫົວໜ້າທີມອະນຸມັດແລ້ວ`, [
-            [row.type?.name, `${dates} · ${row.days} ມື້`].filter(Boolean).join(" · "),
+            [row.type?.name, (0, exports.leaveSpanText)(row)].filter(Boolean).join(" · "),
             row.reason,
             note ? `ຫົວໜ້າ: ${note}` : null,
         ].filter(Boolean).join("\n"));

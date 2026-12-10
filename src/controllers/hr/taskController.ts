@@ -64,6 +64,10 @@ const commentCountInclude: any = { model: TaskComment, as: "comments", separate:
 const itemOrder: any = [[{ model: TaskItem, as: "items" }, "sort", "ASC"], [{ model: TaskItem, as: "items" }, "_uuid", "ASC"]];
 
 const text = (value: unknown, max: number) => String(value ?? "").trim().slice(0, max) || null;
+/** "12,15" (to_ids ຂອງຄອມເມັນ, assignee_ids ຂອງລາຍການຍ່ອຍ) → [12, 15]; ວ່າງ / null = [] */
+const idsOf = (value: string | null | undefined) => String(value ?? "").split(",").map(Number).filter((n) => n > 0);
+/** ລາຍການຍ່ອຍ → JSON (ເວັບ ແລະ app) */
+const itemOf = (i: any) => ({ _uuid: i._uuid, title: i.title, assignee_ids: idsOf(i.assignee_ids), done: Number(i.done) === 1, done_at: i.done_at, done_by: i.done_by });
 const dayText = (date: string) => moment(date).format("DD/MM/YYYY");
 const isOverdue = (r: { status: unknown; due_date: unknown }, today: string) =>
   !!r.due_date && Number(r.status) !== TASK_DONE && String(r.due_date) < today;
@@ -89,7 +93,7 @@ const present = (row: Task, today: string, starred = false, withItems = false) =
       .sort((a: any, b: any) => Number(b.is_lead) - Number(a.is_lead)),
     items_total: items.length,
     items_done: items.filter((i: any) => Number(i.done) === 1).length,
-    ...(withItems ? { items: items.map((i: any) => ({ _uuid: i._uuid, title: i.title, done: Number(i.done) === 1, done_at: i.done_at, done_by: i.done_by })), files } : {}),
+    ...(withItems ? { items: items.map(itemOf), files } : {}),
     files_total: files.length,
     comments_total: comments.length,
     starred,
@@ -360,7 +364,8 @@ export const getTask = async (req: Request<{ id: string }>, res: Response) => {
   }
 };
 
-type ItemInput = { _uuid: number | null; title: string; done: boolean };
+/** assigneeIds = ຜູ້ຮັບຜິດຊອບລາຍການນີ້ (ສະເພາະຄົນໃນວຽກ); [] = ທັງທີມ */
+type ItemInput = { _uuid: number | null; title: string; done: boolean; assigneeIds: number[] };
 type TaskInput = {
   values: { title: string; detail: string | null; project_id: number | null; priority: number; start_date: string | null; due_date: string | null };
   /** ສຳຄັນ / ດ່ວນ ທີ່ສົ່ງມາ (ທັງສອງ null = ລ້າງ — ຍັງບໍ່ໄດ້ຈັດ); null = ບໍ່ໄດ້ສົ່ງ (ຄຳຂໍແບບເກົ່າທີ່ໃຊ້ priority) */
@@ -409,7 +414,10 @@ const parseTask = async (body: any, currentIds: number[] = []): Promise<TaskInpu
   for (const item of rawItems) {
     const itemTitle = text(item?.title, 255);
     if (!itemTitle) continue;
-    items.push({ _uuid: Number(item?._uuid) || null, title: itemTitle, done: item?.done === true || Number(item?.done) === 1 });
+    // ຜູ້ຮັບຜິດຊອບຂອງລາຍການ — ຕັດຄົນທີ່ບໍ່ຢູ່ໃນວຽກອອກ (ເຊັ່ນ ຫາກໍ່ເອົາອອກຈາກວຽກ)
+    const itemPeople = [...new Set((Array.isArray(item?.assignee_ids) ? item.assignee_ids : []).map(Number))]
+      .filter((n) => assigneeIds.includes(n as number)) as number[];
+    items.push({ _uuid: Number(item?._uuid) || null, title: itemTitle, done: item?.done === true || Number(item?.done) === 1, assigneeIds: itemPeople });
   }
 
   return {
@@ -444,19 +452,21 @@ const syncItems = async (taskId: number, items: ItemInput[], t: Transaction) => 
   let touched = false;
   for (const [sort, item] of items.entries()) {
     const current = item._uuid ? byId.get(item._uuid) : undefined;
+    const people = item.assigneeIds.length ? item.assigneeIds.join(",") : null;
     if (current) {
       keep.add(current._uuid);
       const changed = Number(current.done) === 1 !== item.done;
-      if (changed || current.title !== item.title) touched = true;
+      if (changed || current.title !== item.title || (current.assignee_ids || null) !== people) touched = true;
       await current.update({
         title: item.title,
+        assignee_ids: people,
         sort,
         ...(changed ? { done: item.done ? 1 : 0, done_at: item.done ? new Date() : null, done_by: null } : {}),
         updatedAt: new Date(),
       }, { transaction: t });
     } else {
       touched = true;
-      await TaskItem.create({ task_id: taskId, title: item.title, sort, done: item.done ? 1 : 0, done_at: item.done ? new Date() : null }, { transaction: t });
+      await TaskItem.create({ task_id: taskId, title: item.title, assignee_ids: people, sort, done: item.done ? 1 : 0, done_at: item.done ? new Date() : null }, { transaction: t });
     }
   }
   const removed = existing.filter((i) => !keep.has(i._uuid)).map((i) => i._uuid);
@@ -791,8 +801,6 @@ const commentsOf = async (taskId: number, viewer: CommentViewer) => {
     };
   });
 };
-
-const idsOf = (value: string | null | undefined) => String(value ?? "").split(",").map(Number).filter((n) => n > 0);
 
 /** ຄົນທີ່ເລືອກແຈ້ງເຖິງ — ເອົາສະເພາະຜູ້ຮັບຜິດຊອບຂອງວຽກນີ້; ຫວ່າງ = ແຈ້ງທຸກຄົນ */
 const recipientsOf = async (taskId: number, raw: unknown) => {

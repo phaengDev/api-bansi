@@ -3,7 +3,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.attendanceByEmployee = exports.dayStateOf = exports.employedOn = exports.isWorkday = exports.holidaysBetween = exports.monthOf = exports.distanceMeters = exports.outIsNextDay = exports.atWorkDay = exports.lateEarlyOf = exports.minutesSince = exports.atLao = exports.clockOf = exports.currentPeriod = exports.todayLao = exports.nowLao = exports.workRulesOf = exports.buildRules = exports.workMinutesBetween = exports.windowOf = exports.parseDaysOff = exports.findCompany = exports.minutesOf = exports.HHMM = exports.PERIOD = exports.RESIGNED = exports.WORKING = exports.BY_HR = exports.BY_SCAN = exports.ATTENDANCE_STATUSES = exports.UNPAID_LEAVE = exports.PAID_LEAVE = exports.PRESENT = void 0;
+exports.attendanceByEmployee = exports.dayStateOf = exports.employedOn = exports.isWorkday = exports.holidaysBetween = exports.monthOf = exports.distanceMeters = exports.outIsNextDay = exports.atWorkDay = exports.lateEarlyOf = exports.minutesSince = exports.atLao = exports.clockOf = exports.currentPeriod = exports.todayLao = exports.nowLao = exports.workRulesOf = exports.buildRules = exports.workMinutesBetween = exports.halfRefOf = exports.dutyWindowOf = exports.windowOf = exports.parseDaysOff = exports.findCompany = exports.minutesOf = exports.HHMM = exports.PERIOD = exports.RESIGNED = exports.WORKING = exports.halfText = exports.halfOf = exports.HALF_LEAVES = exports.AFTERNOON_OFF = exports.MORNING_OFF = exports.BY_HR = exports.BY_SCAN = exports.ATTENDANCE_STATUSES = exports.UNPAID_LEAVE = exports.PAID_LEAVE = exports.PRESENT = void 0;
 const moment_1 = __importDefault(require("moment"));
 const sequelize_1 = require("sequelize");
 const company_1 = __importDefault(require("../../models/company"));
@@ -26,6 +26,22 @@ exports.ATTENDANCE_STATUSES = [exports.PRESENT, exports.PAID_LEAVE, exports.UNPA
 /** source ຂອງ tbl_attendance */
 exports.BY_SCAN = 1;
 exports.BY_HR = 2;
+/**
+ * ລາເຄິ່ງມື້ (tbl_attendance.half_leave / tbl_leave_request.half_day): 1 ລາເຄິ່ງເຊົ້າ (ມາວຽກຕອນບ່າຍ), 2 ລາເຄິ່ງບ່າຍ (ມາວຽກຕອນເຊົ້າ);
+ * null / 0 = ທັງມື້. ອີກເຄິ່ງຕ້ອງມາວຽກ ແລະ ສະແກນ — ບໍ່ສະແກນ = ຂາດວຽກເຄິ່ງມື້
+ */
+exports.MORNING_OFF = 1;
+exports.AFTERNOON_OFF = 2;
+exports.HALF_LEAVES = [exports.MORNING_OFF, exports.AFTERNOON_OFF];
+/** ເຄິ່ງມື້ຂອງແຖວ (1 | 2) ຫຼື 0 = ບໍ່ແມ່ນລາເຄິ່ງມື້ */
+const halfOf = (row) => {
+    const half = Number(row?.half_leave) || 0;
+    return exports.HALF_LEAVES.includes(half) ? half : 0;
+};
+exports.halfOf = halfOf;
+/** ຊື່ເຄິ່ງມື້ (ແຈ້ງເຕືອນ / ຂໍ້ຄວາມ) */
+const halfText = (half) => (half === exports.MORNING_OFF ? "ລາເຄິ່ງເຊົ້າ" : half === exports.AFTERNOON_OFF ? "ລາເຄິ່ງບ່າຍ" : "");
+exports.halfText = halfText;
 /** work_status ຂອງພະນັກງານ */
 exports.WORKING = 1;
 exports.RESIGNED = 2;
@@ -65,6 +81,34 @@ const windowOf = (rules) => {
     return { s, e, bs, be };
 };
 exports.windowOf = windowOf;
+/**
+ * ຊ່ວງທີ່ຕ້ອງເຮັດວຽກ (ນາທີນັບແຕ່ 00:00 ຂອງມື້ເຮັດວຽກ) — ທັງມື້ = ເລີ່ມ–ເລີກ. ລາເຄິ່ງມື້ແບ່ງທີ່ເວລາພັກ (ບໍລິສັດ / ສາຂາ / ກະ):
+ * ລາເຄິ່ງເຊົ້າ = ເລີກພັກ–ເລີກວຽກ, ລາເຄິ່ງບ່າຍ = ເລີ່ມວຽກ–ເລີ່ມພັກ; ບໍ່ມີເວລາພັກ = ແບ່ງເຄິ່ງກາງ
+ */
+const dutyWindowOf = (rules, half) => {
+    const { s, e, bs, be } = (0, exports.windowOf)(rules);
+    if (half !== exports.MORNING_OFF && half !== exports.AFTERNOON_OFF)
+        return { s, e };
+    const mid = Math.round((s + e) / 2);
+    const hasBreak = bs !== null && be !== null && s < bs && be < e;
+    return half === exports.MORNING_OFF ? { s: hasBreak ? be : mid, e } : { s, e: hasBreak ? bs : mid };
+};
+exports.dutyWindowOf = dutyWindowOf;
+const clockText = (minutes) => {
+    const m = ((minutes % 1440) + 1440) % 1440;
+    return `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+};
+/**
+ * ລາເຄິ່ງມື້ຂອງແຖວສຳລັບໜ້າເວັບ / app: half 1 ເຊົ້າ | 2 ບ່າຍ, paid, start–end = ເວລາທີ່ຕ້ອງມາວຽກ ("HH:mm") — ບໍ່ແມ່ນ = null
+ */
+const halfRefOf = (rules, row) => {
+    const half = (0, exports.halfOf)(row);
+    if (!half)
+        return null;
+    const { s, e } = (0, exports.dutyWindowOf)(rules, half);
+    return { half, paid: Number(row.half_leave_status) !== exports.UNPAID_LEAVE, start: clockText(s), end: clockText(e) };
+};
+exports.halfRefOf = halfRefOf;
 /** ນາທີທີ່ຊ່ວງ from–to (ນາທີນັບແຕ່ 00:00 ຂອງມື້ເຮັດວຽກ) ທັບກັບເວລາພັກ */
 const breakOverlap = (rules, from, to) => {
     const { bs, be } = (0, exports.windowOf)(rules);
@@ -109,14 +153,15 @@ exports.minutesSince = minutesSince;
 /**
  * ມາຊ້າ / ອອກກ່ອນເວລາ (ນາທີ) ຂອງມື້ເຮັດວຽກ date — ຄິດສະເພາະມື້ເຮັດວຽກ; ນາທີທີ່ຢູ່ໃນເວລາພັກບໍ່ນັບ
  * (ເຊັ່ນ ພັກ 12:00–13:00: ເຂົ້າ 12:30 = ຊ້າເທົ່າກັບ 08:00–12:00, ອອກ 12:30 = ອອກກ່ອນເທົ່າກັບ 13:00–17:00).
- * ກະຂ້າມທ່ຽງຄືນ: ເວລາອອກມື້ຖັດໄປ ທຽບກັບເວລາເລີກ + 24 ຊົ່ວໂມງ
+ * ກະຂ້າມທ່ຽງຄືນ: ເວລາອອກມື້ຖັດໄປ ທຽບກັບເວລາເລີກ + 24 ຊົ່ວໂມງ.
+ * half = ລາເຄິ່ງມື້ (halfOf ຂອງແຖວ): ທຽບກັບເຄິ່ງທີ່ຕ້ອງມາວຽກເທົ່ານັ້ນ (dutyWindowOf) — ເຊັ່ນ ລາເຄິ່ງເຊົ້າ ເຂົ້າ 13:00 ບໍ່ຊ້າ
  */
-const lateEarlyOf = (rules, date, checkIn, checkOut, workday) => {
+const lateEarlyOf = (rules, date, checkIn, checkOut, workday, half) => {
     if (!workday)
         return { late_minutes: 0, early_minutes: 0 };
     const inAt = (0, exports.minutesSince)(date, checkIn);
     const outAt = (0, exports.minutesSince)(date, checkOut);
-    const { s, e } = (0, exports.windowOf)(rules);
+    const { s, e } = (0, exports.dutyWindowOf)(rules, half);
     return {
         late_minutes: inAt !== null ? (0, exports.workMinutesBetween)(rules, s, Math.min(inAt, e)) : 0,
         early_minutes: outAt !== null ? (0, exports.workMinutesBetween)(rules, Math.max(outAt, s), e) : 0,
@@ -168,6 +213,11 @@ const dayStateOf = (date, workday, employed, row, today, grace) => {
         return "none";
     if (row) {
         const status = Number(row.status);
+        if ((0, exports.halfOf)(row) && status !== exports.PRESENT) {
+            if (date > today || !workday)
+                return Number(row.half_leave_status) === exports.UNPAID_LEAVE ? "unpaid" : "leave";
+            return date === today ? "pending" : "absent";
+        }
         if (status === exports.PAID_LEAVE)
             return "leave";
         if (status === exports.UNPAID_LEAVE)

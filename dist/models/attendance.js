@@ -13,7 +13,9 @@ const employee_1 = __importDefault(require("./employee"));
  * check_in / check_out ເປັນເວລາຈິງ (DATETIME), ພິກັດ + ໄລຍະຫ່າງຈາກບໍລິສັດ (ແມັດ) ເກັບໄວ້ກວດຄືນ.
  * late_minutes / early_minutes ຄິດຕອນບັນທຶກ ຈາກເວລາເຮັດວຽກຂອງມື້ນັ້ນ (ກະ / ສາຂາ / ບໍລິສັດ) ໃນຕອນນັ້ນ (ປ່ຽນເວລາພາຍຫຼັງ ປະຫວັດບໍ່ປ່ຽນ).
  * ກະຂ້າມທ່ຽງຄືນ: work_date = ມື້ເລີ່ມກະ, check_out ຢູ່ມື້ຖັດໄປ.
- * status: 1 ມາວຽກ, 2 ລາພັກ (ໄດ້ເງິນເດືອນ), 3 ລາພັກບໍ່ໄດ້ເງິນເດືອນ; source: 1 ສະແກນ (app), 2 HR ບັນທຶກ/ແກ້ໄຂ
+ * status: 1 ມາວຽກ, 2 ລາພັກ (ໄດ້ເງິນເດືອນ), 3 ລາພັກບໍ່ໄດ້ເງິນເດືອນ; source: 1 ສະແກນ (app), 2 HR ບັນທຶກ/ແກ້ໄຂ.
+ * ລາເຄິ່ງມື້: half_leave 1 ລາເຄິ່ງເຊົ້າ / 2 ລາເຄິ່ງບ່າຍ, half_leave_status 2 | 3 (ໄດ້ / ບໍ່ໄດ້ເງິນເດືອນ) — ຕອນອະນຸມັດ status = ລາພັກ,
+ * ສະແກນອີກເຄິ່ງແລ້ວ status = 1 (ມາຊ້າ/ອອກກ່ອນ ທຽບສະເພາະເຄິ່ງນັ້ນ); ຜ່ານມື້ໄປບໍ່ສະແກນ = ຂາດເຄິ່ງມື້ (workCalendar.dayStateOf)
  */
 class Attendance extends sequelize_1.Model {
 }
@@ -67,6 +69,10 @@ Attendance.init({
         defaultValue: 1
     },
     note: sequelize_1.DataTypes.STRING(255),
+    /** ລາເຄິ່ງມື້ (null = ບໍ່ແມ່ນ): 1 ເຄິ່ງເຊົ້າ, 2 ເຄິ່ງບ່າຍ — ຈາກຄຳຂໍລາທີ່ອະນຸມັດ */
+    half_leave: sequelize_1.DataTypes.TINYINT,
+    /** ເຄິ່ງທີ່ລາ ໄດ້ເງິນເດືອນ (2) ຫຼື ບໍ່ໄດ້ (3) */
+    half_leave_status: sequelize_1.DataTypes.TINYINT,
     updatedbyid: sequelize_1.DataTypes.INTEGER,
     createdAt: {
         type: sequelize_1.DataTypes.DATE,

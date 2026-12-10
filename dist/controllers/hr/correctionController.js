@@ -256,7 +256,8 @@ const approveCorrection = async (req, res) => {
         const actor = Number((0, bansiHelpers_1.actorOf)(req)) || null;
         const values = {
             ...times,
-            ...(0, workCalendar_1.lateEarlyOf)(plan.rules, date, times.check_in, times.check_out, plan.workday),
+            // ມື້ລາເຄິ່ງມື້: ເຄິ່ງທີ່ລາຍັງຢູ່ — ທຽບເວລາສະເພາະເຄິ່ງທີ່ມາວຽກ
+            ...(0, workCalendar_1.lateEarlyOf)(plan.rules, date, times.check_in, times.check_out, plan.workday, (0, workCalendar_1.halfOf)(current)),
             status: workCalendar_1.PRESENT,
             source: workCalendar_1.BY_HR,
             shift_id: plan.shift?._uuid ?? null,

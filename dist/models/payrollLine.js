@@ -30,6 +30,12 @@ const count = () => ({
     allowNull: false,
     defaultValue: 0
 });
+/** ມື້ທີ່ມີເຄິ່ງມື້ໄດ້ (ລາເຄິ່ງມື້ / ຂາດເຄິ່ງມື້) — ເກົ່າເປັນ INTEGER, autoSync ປ່ຽນ type ໃຫ້ (retype) */
+const halfDays = () => ({
+    type: sequelize_1.DataTypes.DECIMAL(6, 1),
+    allowNull: false,
+    defaultValue: 0
+});
 const mode = () => ({
     type: sequelize_1.DataTypes.TINYINT,
     allowNull: false,
@@ -65,10 +71,10 @@ PayrollLine.init({
     basic_salary: money(),
     workdays: count(),
     employed_days: count(),
-    present_days: count(),
-    leave_days: count(),
-    unpaid_days: count(),
-    absent_days: count(),
+    present_days: halfDays(),
+    leave_days: halfDays(),
+    unpaid_days: halfDays(),
+    absent_days: halfDays(),
     late_days: count(),
     late_minutes: count(),
     base_pay: money(),
@@ -131,5 +137,8 @@ PayrollLine.init({
 payroll_1.default.hasMany(PayrollLine, { foreignKey: "payroll_id", as: "lines", constraints: false });
 PayrollLine.belongsTo(payroll_1.default, { foreignKey: "payroll_id", as: "payroll", constraints: false });
 (0, tenant_1.companyScoped)(PayrollLine);
-(0, autoSync_1.autoSync)(PayrollLine, { rename: { deduction_auto: "deduction_mode", sso_auto: "sso_mode", tax_auto: "tax_mode" } });
+(0, autoSync_1.autoSync)(PayrollLine, {
+    rename: { deduction_auto: "deduction_mode", sso_auto: "sso_mode", tax_auto: "tax_mode" },
+    retype: ["present_days", "leave_days", "unpaid_days", "absent_days"],
+});
 exports.default = PayrollLine;

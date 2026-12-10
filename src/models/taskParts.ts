@@ -73,10 +73,15 @@ TaskAssignee.init(
   { sequelize, modelName: "TaskAssignee", tableName: "tbl_task_assignee", timestamps: true }
 );
 
+/**
+ * ລາຍການຍ່ອຍຂອງວຽກ. assignee_ids = ຜູ້ຮັບຜິດຊອບລາຍການນີ້ ("12,15" — ຕ້ອງເປັນຜູ້ຮັບຜິດຊອບຂອງວຽກ);
+ * null = ບໍ່ໄດ້ລະບຸ (ທັງທີມ). ໃຜໃນທີມກໍ່ໝາຍສຳເລັດໄດ້ຄືເກົ່າ
+ */
 export class TaskItem extends Model {
   public _uuid!: number;
   public task_id!: number;
   public title!: string;
+  public assignee_ids!: string | null;
   public done!: number;
   public done_at!: Date | null;
   public done_by!: number | null;
@@ -88,6 +93,7 @@ TaskItem.init(
     _uuid: id(),
     task_id: { type: DataTypes.INTEGER, allowNull: false },
     title: { type: DataTypes.STRING(255), allowNull: false },
+    assignee_ids: DataTypes.STRING(500),
     done: { type: DataTypes.TINYINT, allowNull: false, defaultValue: 0 },
     done_at: DataTypes.DATE,
     done_by: DataTypes.INTEGER,

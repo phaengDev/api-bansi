@@ -11,11 +11,16 @@ import LeaveType from "./leaveType";
  * leave_type = status ຂອງ tbl_attendance ທີ່ຈະບັນທຶກຕອນອະນຸມັດ: 2 ລາພັກ (ໄດ້ເງິນເດືອນ), 3 ລາພັກບໍ່ໄດ້ເງິນເດືອນ
  * (ຕາມ paid ຂອງປະເພດ).
  * status: 1 ລໍຖ້າ, 2 ອະນຸມັດ (ບັນທຶກລົງ tbl_attendance ທຸກມື້ເຮັດວຽກໃນຊ່ວງແລ້ວ), 3 ປະຕິເສດ, 4 ພະນັກງານຍົກເລີກ.
- * days = ມື້ເຮັດວຽກໃນຊ່ວງ (ຕອນຂໍ) / ມື້ທີ່ບັນທຶກລາພັກແທ້ (ຕອນອະນຸມັດ — ມື້ທີ່ມາວຽກແລ້ວບໍ່ນັບ)
+ * days = ມື້ເຮັດວຽກໃນຊ່ວງ (ຕອນຂໍ) / ມື້ທີ່ບັນທຶກລາພັກແທ້ (ຕອນອະນຸມັດ — ມື້ທີ່ມາວຽກແລ້ວບໍ່ນັບ).
+ * half_day = ລາເຄິ່ງມື້ (ສະເພາະຄຳຂໍ 1 ມື້): 1 ເຄິ່ງເຊົ້າ, 2 ເຄິ່ງບ່າຍ, null / 0 = ທັງມື້ — days ຍັງເປັນ 1 (ມື້ເຮັດວຽກ),
+ * ມື້ທີ່ນັບ (ສິດ / ສະຫຼຸບ / API) = 0.5 ຜ່ານ leaveDaysOf
  *
  * ອະນຸມັດ 2 ຂັ້ນ (ລູກທີມ): ຜູ້ຂໍມີຫົວໜ້າສາຍງານ (reports_to_id) ແລະ ບໍ່ມີລູກທີມເອງ = ຫົວໜ້າທີມອະນຸມັດກ່ອນ ແລ້ວຈຶ່ງ HR.
  * lead_id = ຫົວໜ້າທີມ ຕອນຂໍ (null = ບໍ່ມີຂັ້ນຫົວໜ້າ → HR ເລີຍ, ລວມທັງຄຳຂໍເກົ່າກ່ອນມີຂັ້ນນີ້);
  * lead_status: 1 ລໍຫົວໜ້າ (HR ອະນຸມັດ / ປະຕິເສດບໍ່ໄດ້), 2 ຫົວໜ້າອະນຸມັດແລ້ວ (ລໍ HR), 3 ຫົວໜ້າປະຕິເສດ (status = 3 ເລີຍ)
+ *
+ * source: 1 ພະນັກງານຂໍເອງ (app / ພື້ນທີ່ຂອງຂ້ອຍ), 2 HR ບັນທຶກແທນ (ໃບລາເຈ້ຍທີ່ພະນັກງານເຊັນ — ອະນຸມັດທັນທີ, ບໍ່ຜ່ານຫົວໜ້າທີມ);
+ * createdbyid = ຜູ້ໃຊ້ HR ທີ່ບັນທຶກ (source 2)
  */
 class LeaveRequest extends Model {
   public _uuid!: number;
@@ -25,6 +30,7 @@ class LeaveRequest extends Model {
   public start_date!: string;
   public end_date!: string;
   public days!: number;
+  public half_day!: number | null;
   public reason!: string;
   public status!: number;
   public review_note!: string | null;
@@ -34,6 +40,8 @@ class LeaveRequest extends Model {
   public lead_status!: number | null;
   public lead_note!: string | null;
   public lead_at!: Date | null;
+  public source!: number;
+  public createdbyid!: number | null;
   public createdAt!: Date;
   public updatedAt!: Date;
 }
@@ -68,6 +76,8 @@ LeaveRequest.init(
       allowNull: false,
       defaultValue: 0
     },
+    /** ລາເຄິ່ງມື້: 1 ເຄິ່ງເຊົ້າ, 2 ເຄິ່ງບ່າຍ (null = ທັງມື້) */
+    half_day: DataTypes.TINYINT,
     reason: {
       type: DataTypes.STRING(255),
       allowNull: false
@@ -84,6 +94,12 @@ LeaveRequest.init(
     lead_status: DataTypes.TINYINT,
     lead_note: DataTypes.STRING(255),
     lead_at: DataTypes.DATE,
+    source: {
+      type: DataTypes.TINYINT,
+      allowNull: false,
+      defaultValue: 1
+    },
+    createdbyid: DataTypes.INTEGER,
     createdAt: {
       type: DataTypes.DATE,
       defaultValue: DataTypes.NOW

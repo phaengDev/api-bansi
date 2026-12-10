@@ -612,6 +612,8 @@ router.get("/leave/me/file/:id/link", leaveController_1.getMyLeaveFileLink);
 router.get("/leave/file/download/:id", (0, permission_1.requirePermission)("updates"), leaveController_1.downloadLeaveFile);
 router.post("/leave/fetch", (0, permission_1.requirePermission)("updates"), leaveController_1.getLeaves);
 router.post("/leave/balance", (0, permission_1.requirePermission)("updates"), leaveController_1.getLeaveBalance);
+// HR ບັນທຶກລາພັກແທນ (ໃບລາເຈ້ຍທີ່ພະນັກງານເຊັນ) — ອະນຸມັດທັນທີ; ແນບຮູບໃບລາໄດ້ (field "files")
+router.post("/leave/create", (0, permission_1.requirePermission)("creates"), hrHelpers_1.leaveFileUpload, leaveController_1.createLeave);
 router.get("/leave/quota/:id", leaveController_1.getLeaveQuota);
 router.put("/leave/quota/:id", (0, permission_1.requirePermission)("updates"), leaveController_1.setLeaveQuota);
 router.put("/leave/approve/:id", (0, permission_1.requirePermission)("updates"), leaveController_1.approveLeave);

@@ -15,7 +15,10 @@ import { approveMovement, movementLines, movementNames, movementTitle, rejectMov
 import { decodeId, sendError } from "../bansi/bansiHelpers";
 import { selfEmployee, selfEmployeeId } from "./attendanceController";
 import { profileUrl } from "./hrHelpers";
-import { LEAD_APPROVED, LEAD_REJECTED, LEAD_WAITING, approveLeave, decideLeaveAsLead, leadInclude, leaveBalances, leaveFileInclude, rejectLeave } from "./leaveController";
+import {
+  LEAD_APPROVED, LEAD_REJECTED, LEAD_WAITING, approveLeave, decideLeaveAsLead, leadInclude, leaveBalances, leaveDaysOf, leaveFileInclude, leaveSpanText,
+  rejectLeave,
+} from "./leaveController";
 import { approveCorrection, rejectCorrection } from "./correctionController";
 import { advanceBalances, approveAdvance, rejectAdvance } from "./advanceController";
 import { APPROVAL_FLAGS, ApprovalKind, fullName } from "./approvers";
@@ -143,13 +146,13 @@ const itemsOf = async (kind: Kind, rows: any[]) => {
     let title = "";
     if (kind === "leave" || kind === "team") {
       title = r.type?.name ?? "ລາພັກ";
-      lines.push(`${day(r.start_date)} – ${day(r.end_date)} · ${r.days} ມື້`);
+      lines.push(leaveSpanText(r));
       if (pending && r.leave_type_id) {
         // ສິດທີ່ເຫຼືອຂອງປະເພດນີ້ (ບໍ່ນັບຄຳຂໍນີ້) — ໃຫ້ຜູ້ອະນຸມັດເຫັນກ່ອນຕັດສິນ
         const balance = (await balances!(r.employee_id, String(r.start_date).slice(0, 4), r._uuid)).find((b) => b._uuid === r.leave_type_id);
         if (balance && balance.remaining !== null) {
           lines.push(`ສິດ${balance.name}ເຫຼືອ ${balance.remaining} ມື້`);
-          if (Number(r.days) > balance.remaining) warn.push(`ເກີນສິດ ${Number(r.days) - balance.remaining} ມື້ — ອະນຸມັດແລ້ວຈະເປັນ ${balance.paid ? "ໄດ້ເງິນເດືອນຕາມປະເພດ" : "ບໍ່ໄດ້ເງິນເດືອນ"}`);
+          if (leaveDaysOf(r) > balance.remaining) warn.push(`ເກີນສິດ ${leaveDaysOf(r) - balance.remaining} ມື້ — ອະນຸມັດແລ້ວຈະເປັນ ${balance.paid ? "ໄດ້ເງິນເດືອນຕາມປະເພດ" : "ບໍ່ໄດ້ເງິນເດືອນ"}`);
         }
       }
       if (kind === "team") {

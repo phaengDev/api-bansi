@@ -9,12 +9,13 @@ import { limiter, tablesInDb } from "./schemaInfo";
  *   ປ່ຽນຊື່ ຫຼື ລຶບຟີວເກົ່າແລ້ວເພີ່ມຟີວໃໝ່
  * - ຟີວໃໝ່ໃນ model → ເພີ່ມຖັນ ຢູ່ຕຳແໜ່ງດຽວກັບໃນ model
  * - ຍ້າຍລຳດັບຟີວໃນ model → ຍ້າຍຖັນໃນ DB ໃຫ້ລຽງຕາມ
- * ບໍ່ລຶບຖັນທີ່ເອົາອອກຈາກ model, ບໍ່ປ່ຽນ type ຂອງຖັນທີ່ມີແລ້ວ, ບໍ່ສ້າງ foreign key constraint
+ * - retype ["ຖັນ"] → ປ່ຽນ type ຂອງຖັນທີ່ມີແລ້ວໃຫ້ຄື model ເມື່ອບໍ່ກົງ (ສະເພາະຖັນທີ່ບອກ — ໃຊ້ຂະຫຍາຍເທົ່ານັ້ນ ເຊັ່ນ INT → DECIMAL)
+ * ບໍ່ລຶບຖັນທີ່ເອົາອອກຈາກ model, ບໍ່ປ່ຽນ type ຂອງຖັນອື່ນທີ່ມີແລ້ວ, ບໍ່ສ້າງ foreign key constraint
  * (ຄື sql/create_bansi_settings.sql — ກັນສ້າງບໍ່ໄດ້ເພາະຕາຕະລາງປາຍທາງຍັງບໍ່ມີ ຫຼື type ບໍ່ກົງ)
  *
  * ໃຊ້: ທ້າຍໄຟລ໌ model ຂຽນ autoSync(Tax) ຫຼື autoSync(Tax, { rename: { name_la: "name" } })
  */
-type AutoSyncOptions = { rename?: Record<string, string> };
+type AutoSyncOptions = { rename?: Record<string, string>; retype?: string[] };
 
 const registry: { model: ModelStatic<any>; options: AutoSyncOptions }[] = [];
 
@@ -51,7 +52,7 @@ type Tables = Map<string, string>;
 const isBaseTable = (tables: Tables, table: string) => tables.get(table.toLowerCase()) === "BASE TABLE";
 
 /** known = ຖັນທີ່ອ່ານລ່ວງໜ້າ (SHOW CREATE TABLE) ຂອງຕາຕະລາງນີ້ — ບໍ່ມີ = ອ່ານເອງ */
-const syncTable = async (model: ModelStatic<any>, { rename = {} }: AutoSyncOptions, tables: Tables, known?: Promise<Map<string, string>>) => {
+const syncTable = async (model: ModelStatic<any>, { rename = {}, retype = [] }: AutoSyncOptions, tables: Tables, known?: Promise<Map<string, string>>) => {
   const qi = sequelize.getQueryInterface();
   const table = model.tableName;
   const fields = modelColumns(model);
@@ -98,6 +99,18 @@ const syncTable = async (model: ModelStatic<any>, { rename = {} }: AutoSyncOptio
     if (columns.has(field)) continue;
     await qi.addColumn(table, field, { ...attr, ...(i === 0 ? { first: true } : { after: fields[i - 1].field }) });
     log(`add ${field}`);
+  }
+
+  // ປ່ຽນ type ຂອງຖັນທີ່ບອກໄວ້ (retype) ເມື່ອ DB ຍັງເປັນ type ເກົ່າ — ຂໍ້ມູນເດີມຢູ່ຄືເກົ່າ (ຂະຫຍາຍເທົ່ານັ້ນ)
+  for (const field of retype) {
+    const definition = columns.get(field);
+    const attr = fields.find((f) => f.field === field)?.attr;
+    if (!definition || !attr) continue;
+    const wantedType = String((attr.type as any).toSql?.() ?? attr.type).toLowerCase().replace(/\s+/g, "");
+    const currentType = definition.split(" ")[0].toLowerCase();
+    if (currentType === wantedType) continue;
+    await qi.changeColumn(table, field, attr);
+    log(`retype ${field} ${currentType} → ${wantedType}`);
   }
 
   // ຖັນເກົ່າທີ່ເອົາອອກຈາກ model ແລ້ວ (autoSync ບໍ່ລຶບ) ແຕ່ຍັງ NOT NULL ແລະ ບໍ່ມີຄ່າຕັ້ງຕົ້ນ — model ບໍ່ສົ່ງຖັນນີ້ຕອນເພີ່ມແຖວ

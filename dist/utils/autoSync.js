@@ -35,7 +35,7 @@ const modelColumns = (model) => Object.entries(model.getAttributes())
 });
 const isBaseTable = (tables, table) => tables.get(table.toLowerCase()) === "BASE TABLE";
 /** known = ຖັນທີ່ອ່ານລ່ວງໜ້າ (SHOW CREATE TABLE) ຂອງຕາຕະລາງນີ້ — ບໍ່ມີ = ອ່ານເອງ */
-const syncTable = async (model, { rename = {} }, tables, known) => {
+const syncTable = async (model, { rename = {}, retype = [] }, tables, known) => {
     const qi = database_1.default.getQueryInterface();
     const table = model.tableName;
     const fields = modelColumns(model);
@@ -80,6 +80,19 @@ const syncTable = async (model, { rename = {} }, tables, known) => {
             continue;
         await qi.addColumn(table, field, { ...attr, ...(i === 0 ? { first: true } : { after: fields[i - 1].field }) });
         log(`add ${field}`);
+    }
+    // ປ່ຽນ type ຂອງຖັນທີ່ບອກໄວ້ (retype) ເມື່ອ DB ຍັງເປັນ type ເກົ່າ — ຂໍ້ມູນເດີມຢູ່ຄືເກົ່າ (ຂະຫຍາຍເທົ່ານັ້ນ)
+    for (const field of retype) {
+        const definition = columns.get(field);
+        const attr = fields.find((f) => f.field === field)?.attr;
+        if (!definition || !attr)
+            continue;
+        const wantedType = String(attr.type.toSql?.() ?? attr.type).toLowerCase().replace(/\s+/g, "");
+        const currentType = definition.split(" ")[0].toLowerCase();
+        if (currentType === wantedType)
+            continue;
+        await qi.changeColumn(table, field, attr);
+        log(`retype ${field} ${currentType} → ${wantedType}`);
     }
     // ຖັນເກົ່າທີ່ເອົາອອກຈາກ model ແລ້ວ (autoSync ບໍ່ລຶບ) ແຕ່ຍັງ NOT NULL ແລະ ບໍ່ມີຄ່າຕັ້ງຕົ້ນ — model ບໍ່ສົ່ງຖັນນີ້ຕອນເພີ່ມແຖວ
     // ຈຶ່ງ error "Field 'x' doesn't have a default value" (ເຊັ່ນ tbl_position.department_id ຫຼັງຕຳແໜ່ງບໍ່ຂຶ້ນກັບພະແນກ)

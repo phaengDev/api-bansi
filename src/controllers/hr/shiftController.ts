@@ -11,7 +11,7 @@ import { lockedDateChecker } from "./payCycle";
 import { actorOf, decodeId, sendError, toDateOnly } from "../bansi/bansiHelpers";
 import { profileUrl } from "./hrHelpers";
 import { syncDraftPayrollForDates, syncDraftPayrolls } from "./payrollController";
-import { PRESENT, employedOn, lateEarlyOf } from "./workCalendar";
+import { PRESENT, employedOn, halfOf, lateEarlyOf } from "./workCalendar";
 import { loadSchedule, planOf, shiftRefOf } from "./workSchedule";
 import { failed, parseBreak, parseColor, parseDaysOff, parseHours } from "./workInput";
 
@@ -349,7 +349,7 @@ export const saveRoster = async (req: Request, res: Response) => {
           const plan = planOf(sched, emp, String(row.work_date));
           await row.update({
             shift_id: plan.shift?._uuid ?? null,
-            ...lateEarlyOf(plan.rules, String(row.work_date), row.check_in, row.check_out, plan.workday),
+            ...lateEarlyOf(plan.rules, String(row.work_date), row.check_in, row.check_out, plan.workday, halfOf(row)),
           }, { transaction: t });
         }
       }

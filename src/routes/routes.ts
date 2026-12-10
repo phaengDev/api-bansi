@@ -131,7 +131,7 @@ import {
 import { getAccountingPending, getAdvanceRepayments, getPaidAdvances, getPaidPayrolls } from "../controllers/hr/accountingDesk";
 import { requireAccounting, requirePayAccess, requireSalaryOrAccounting } from "../middleware/accountingAccess";
 import {
-  getMyLeaves, createMyLeave, cancelMyLeave, getLeaves, getLeaveBalance, approveLeave, rejectLeave, revokeLeave, getLeaveQuota, setLeaveQuota,
+  getMyLeaves, createMyLeave, cancelMyLeave, getLeaves, getLeaveBalance, createLeave, approveLeave, rejectLeave, revokeLeave, getLeaveQuota, setLeaveQuota,
   getMyLeaveFile, getMyLeaveFileLink, openLeaveFile, downloadLeaveFile,
 } from "../controllers/hr/leaveController";
 import { getLeaveTypes, createLeaveType, updateLeaveType, deleteLeaveType } from "../controllers/hr/leaveTypeController";
@@ -703,6 +703,8 @@ router.get("/leave/me/file/:id/link", getMyLeaveFileLink);
 router.get("/leave/file/download/:id", requirePermission("updates"), downloadLeaveFile);
 router.post("/leave/fetch", requirePermission("updates"), getLeaves);
 router.post("/leave/balance", requirePermission("updates"), getLeaveBalance);
+// HR ບັນທຶກລາພັກແທນ (ໃບລາເຈ້ຍທີ່ພະນັກງານເຊັນ) — ອະນຸມັດທັນທີ; ແນບຮູບໃບລາໄດ້ (field "files")
+router.post("/leave/create", requirePermission("creates"), leaveFileUpload, createLeave);
 router.get("/leave/quota/:id", getLeaveQuota);
 router.put("/leave/quota/:id", requirePermission("updates"), setLeaveQuota);
 router.put("/leave/approve/:id", requirePermission("updates"), approveLeave);

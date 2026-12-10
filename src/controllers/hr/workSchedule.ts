@@ -7,7 +7,7 @@ import ShiftRoster from "../../models/shiftRoster";
 import { accountSetting } from "../bansi/accountSettingController";
 import { loadTimeline, valueAt, type Timeline } from "./movementTimeline";
 import {
-  PRESENT, buildRules, dayStateOf, employedOn, findCompany, holidaysBetween, parseDaysOff, workRulesOf,
+  PRESENT, UNPAID_LEAVE, buildRules, dayStateOf, employedOn, findCompany, halfOf, holidaysBetween, parseDaysOff, workRulesOf,
   type DayState, type EmploymentRef, type WorkRules,
 } from "./workCalendar";
 import type { CompanyRow } from "../../queries/settings";
@@ -234,13 +234,23 @@ export const monthStatsOf = (
     const row = rows.get(date);
     const state = dayStateOf(date, workday, employed, row, today, grace);
     if (!employed) return state;
-    if (state === "present" || state === "late") stats.present_days++;
-    if (state === "late") stats.late_days++;
-    if (state === "absent") stats.absent_days++;
-    if (state === "offwork") stats.offday_work_days++;
-    if (state === "pending" || state === "future") stats.pending_days++;
-    if (workday && state === "leave") stats.leave_days++;
-    if (workday && state === "unpaid") stats.unpaid_days++;
+    if (workday && halfOf(row)) {
+      // ລາເຄິ່ງມື້: ເຄິ່ງທີ່ລາ 0.5 (ໄດ້ / ບໍ່ໄດ້ເງິນ) + ອີກເຄິ່ງ 0.5 ຕາມສະຖານະ (ມາວຽກ / ຂາດ / ຍັງບໍ່ຮອດ)
+      if (Number(row!.half_leave_status) === UNPAID_LEAVE) stats.unpaid_days += 0.5;
+      else stats.leave_days += 0.5;
+      if (state === "present" || state === "late") stats.present_days += 0.5;
+      else if (state === "absent") stats.absent_days += 0.5;
+      else stats.pending_days += 0.5;
+      if (state === "late") stats.late_days++;
+    } else {
+      if (state === "present" || state === "late") stats.present_days++;
+      if (state === "late") stats.late_days++;
+      if (state === "absent") stats.absent_days++;
+      if (state === "offwork") stats.offday_work_days++;
+      if (state === "pending" || state === "future") stats.pending_days++;
+      if (workday && state === "leave") stats.leave_days++;
+      if (workday && state === "unpaid") stats.unpaid_days++;
+    }
     if (workday && row && Number(row.status) === PRESENT) {
       const late = Number(row.late_minutes) || 0;
       const early = Number(row.early_minutes) || 0;

@@ -22,6 +22,20 @@ export const ATTENDANCE_STATUSES = [PRESENT, PAID_LEAVE, UNPAID_LEAVE];
 /** source ຂອງ tbl_attendance */
 export const BY_SCAN = 1;
 export const BY_HR = 2;
+/**
+ * ລາເຄິ່ງມື້ (tbl_attendance.half_leave / tbl_leave_request.half_day): 1 ລາເຄິ່ງເຊົ້າ (ມາວຽກຕອນບ່າຍ), 2 ລາເຄິ່ງບ່າຍ (ມາວຽກຕອນເຊົ້າ);
+ * null / 0 = ທັງມື້. ອີກເຄິ່ງຕ້ອງມາວຽກ ແລະ ສະແກນ — ບໍ່ສະແກນ = ຂາດວຽກເຄິ່ງມື້
+ */
+export const MORNING_OFF = 1;
+export const AFTERNOON_OFF = 2;
+export const HALF_LEAVES = [MORNING_OFF, AFTERNOON_OFF];
+/** ເຄິ່ງມື້ຂອງແຖວ (1 | 2) ຫຼື 0 = ບໍ່ແມ່ນລາເຄິ່ງມື້ */
+export const halfOf = (row: { half_leave?: unknown } | null | undefined) => {
+  const half = Number(row?.half_leave) || 0;
+  return HALF_LEAVES.includes(half) ? half : 0;
+};
+/** ຊື່ເຄິ່ງມື້ (ແຈ້ງເຕືອນ / ຂໍ້ຄວາມ) */
+export const halfText = (half: number) => (half === MORNING_OFF ? "ລາເຄິ່ງເຊົ້າ" : half === AFTERNOON_OFF ? "ລາເຄິ່ງບ່າຍ" : "");
 
 /** work_status ຂອງພະນັກງານ */
 export const WORKING = 1;
@@ -75,6 +89,33 @@ export const windowOf = (rules: Pick<WorkRules, "start" | "end" | "breakStart" |
     if (be < bs) be += 1440;
   }
   return { s, e, bs, be };
+};
+
+/**
+ * ຊ່ວງທີ່ຕ້ອງເຮັດວຽກ (ນາທີນັບແຕ່ 00:00 ຂອງມື້ເຮັດວຽກ) — ທັງມື້ = ເລີ່ມ–ເລີກ. ລາເຄິ່ງມື້ແບ່ງທີ່ເວລາພັກ (ບໍລິສັດ / ສາຂາ / ກະ):
+ * ລາເຄິ່ງເຊົ້າ = ເລີກພັກ–ເລີກວຽກ, ລາເຄິ່ງບ່າຍ = ເລີ່ມວຽກ–ເລີ່ມພັກ; ບໍ່ມີເວລາພັກ = ແບ່ງເຄິ່ງກາງ
+ */
+export const dutyWindowOf = (rules: Pick<WorkRules, "start" | "end" | "breakStart" | "breakEnd">, half?: number | null) => {
+  const { s, e, bs, be } = windowOf(rules);
+  if (half !== MORNING_OFF && half !== AFTERNOON_OFF) return { s, e };
+  const mid = Math.round((s + e) / 2);
+  const hasBreak = bs !== null && be !== null && s < bs && be < e;
+  return half === MORNING_OFF ? { s: hasBreak ? be! : mid, e } : { s, e: hasBreak ? bs! : mid };
+};
+
+const clockText = (minutes: number) => {
+  const m = ((minutes % 1440) + 1440) % 1440;
+  return `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+};
+
+/**
+ * ລາເຄິ່ງມື້ຂອງແຖວສຳລັບໜ້າເວັບ / app: half 1 ເຊົ້າ | 2 ບ່າຍ, paid, start–end = ເວລາທີ່ຕ້ອງມາວຽກ ("HH:mm") — ບໍ່ແມ່ນ = null
+ */
+export const halfRefOf = (rules: Pick<WorkRules, "start" | "end" | "breakStart" | "breakEnd">, row: { half_leave?: unknown; half_leave_status?: unknown } | null | undefined) => {
+  const half = halfOf(row);
+  if (!half) return null;
+  const { s, e } = dutyWindowOf(rules, half);
+  return { half, paid: Number(row!.half_leave_status) !== UNPAID_LEAVE, start: clockText(s), end: clockText(e) };
 };
 
 /** ນາທີທີ່ຊ່ວງ from–to (ນາທີນັບແຕ່ 00:00 ຂອງມື້ເຮັດວຽກ) ທັບກັບເວລາພັກ */
@@ -132,13 +173,14 @@ export const minutesSince = (date: string, at: Date | string | null | undefined)
 /**
  * ມາຊ້າ / ອອກກ່ອນເວລາ (ນາທີ) ຂອງມື້ເຮັດວຽກ date — ຄິດສະເພາະມື້ເຮັດວຽກ; ນາທີທີ່ຢູ່ໃນເວລາພັກບໍ່ນັບ
  * (ເຊັ່ນ ພັກ 12:00–13:00: ເຂົ້າ 12:30 = ຊ້າເທົ່າກັບ 08:00–12:00, ອອກ 12:30 = ອອກກ່ອນເທົ່າກັບ 13:00–17:00).
- * ກະຂ້າມທ່ຽງຄືນ: ເວລາອອກມື້ຖັດໄປ ທຽບກັບເວລາເລີກ + 24 ຊົ່ວໂມງ
+ * ກະຂ້າມທ່ຽງຄືນ: ເວລາອອກມື້ຖັດໄປ ທຽບກັບເວລາເລີກ + 24 ຊົ່ວໂມງ.
+ * half = ລາເຄິ່ງມື້ (halfOf ຂອງແຖວ): ທຽບກັບເຄິ່ງທີ່ຕ້ອງມາວຽກເທົ່ານັ້ນ (dutyWindowOf) — ເຊັ່ນ ລາເຄິ່ງເຊົ້າ ເຂົ້າ 13:00 ບໍ່ຊ້າ
  */
-export const lateEarlyOf = (rules: WorkRules, date: string, checkIn: Date | null, checkOut: Date | null, workday: boolean) => {
+export const lateEarlyOf = (rules: WorkRules, date: string, checkIn: Date | null, checkOut: Date | null, workday: boolean, half?: number | null) => {
   if (!workday) return { late_minutes: 0, early_minutes: 0 };
   const inAt = minutesSince(date, checkIn);
   const outAt = minutesSince(date, checkOut);
-  const { s, e } = windowOf(rules);
+  const { s, e } = dutyWindowOf(rules, half);
   return {
     late_minutes: inAt !== null ? workMinutesBetween(rules, s, Math.min(inAt, e)) : 0,
     early_minutes: outAt !== null ? workMinutesBetween(rules, Math.max(outAt, s), e) : 0,
@@ -192,16 +234,22 @@ export const employedOn = (emp: EmploymentRef, date: string) =>
 
 /**
  * ສະຖານະຂອງມື້: present ມາວຽກ, late ມາຊ້າ (ເກີນນາທີຜ່ອນຜັນ), absent ຂາດວຽກ, leave ລາພັກ, unpaid ລາພັກບໍ່ໄດ້ເງິນ,
- * off ວັນພັກ, offwork ມາເຮັດວຽກວັນພັກ, pending ມື້ນີ້ຍັງບໍ່ສະແກນ, future ຍັງບໍ່ຮອດ, none ຍັງບໍ່ໄດ້ເຂົ້າວຽກ/ລາອອກແລ້ວ
+ * off ວັນພັກ, offwork ມາເຮັດວຽກວັນພັກ, pending ມື້ນີ້ຍັງບໍ່ສະແກນ, future ຍັງບໍ່ຮອດ, none ຍັງບໍ່ໄດ້ເຂົ້າວຽກ/ລາອອກແລ້ວ.
+ * ລາເຄິ່ງມື້ (record.half_leave) = ສະຖານະຂອງອີກເຄິ່ງທີ່ຕ້ອງມາວຽກ: ມາແລ້ວ present / late, ຍັງບໍ່ຮອດ leave / unpaid,
+ * ມື້ນີ້ຍັງບໍ່ສະແກນ pending, ຜ່ານມາແລ້ວບໍ່ສະແກນ absent (ຂາດເຄິ່ງມື້) — ບໍ່ມີສະຖານະໃໝ່ ໃຫ້ app ລຸ້ນເກົ່າໃຊ້ໄດ້
  */
 export type DayState = "present" | "late" | "absent" | "leave" | "unpaid" | "off" | "offwork" | "pending" | "future" | "none";
 
-type DayRow = { status: number; late_minutes: number } | null | undefined;
+type DayRow = { status: number; late_minutes: number; half_leave?: unknown; half_leave_status?: unknown } | null | undefined;
 
 export const dayStateOf = (date: string, workday: boolean, employed: boolean, row: DayRow, today: string, grace: number): DayState => {
   if (!employed) return "none";
   if (row) {
     const status = Number(row.status);
+    if (halfOf(row) && status !== PRESENT) {
+      if (date > today || !workday) return Number(row.half_leave_status) === UNPAID_LEAVE ? "unpaid" : "leave";
+      return date === today ? "pending" : "absent";
+    }
     if (status === PAID_LEAVE) return "leave";
     if (status === UNPAID_LEAVE) return "unpaid";
     if (!workday) return "offwork";

@@ -14,7 +14,7 @@ import { notify } from "./notificationController";
 import { syncDraftPayrollForDates } from "./payrollController";
 import { lockedPeriodOn } from "./payCycle";
 import {
-  BY_HR, HHMM, PRESENT, atWorkDay, clockOf, employedOn, lateEarlyOf, nowLao, outIsNextDay, todayLao,
+  BY_HR, HHMM, PRESENT, atWorkDay, clockOf, employedOn, halfOf, lateEarlyOf, nowLao, outIsNextDay, todayLao,
 } from "./workCalendar";
 import { loadSchedule, planOf } from "./workSchedule";
 
@@ -246,7 +246,8 @@ export const approveCorrection = async (req: Request<{ id: string }>, res: Respo
     const actor = Number(actorOf(req)) || null;
     const values = {
       ...times,
-      ...lateEarlyOf(plan.rules, date, times.check_in, times.check_out, plan.workday),
+      // ມື້ລາເຄິ່ງມື້: ເຄິ່ງທີ່ລາຍັງຢູ່ — ທຽບເວລາສະເພາະເຄິ່ງທີ່ມາວຽກ
+      ...lateEarlyOf(plan.rules, date, times.check_in, times.check_out, plan.workday, halfOf(current)),
       status: PRESENT,
       source: BY_HR,
       shift_id: plan.shift?._uuid ?? null,

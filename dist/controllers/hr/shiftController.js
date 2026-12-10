@@ -373,7 +373,7 @@ const saveRoster = async (req, res) => {
                     const plan = (0, workSchedule_1.planOf)(sched, emp, String(row.work_date));
                     await row.update({
                         shift_id: plan.shift?._uuid ?? null,
-                        ...(0, workCalendar_1.lateEarlyOf)(plan.rules, String(row.work_date), row.check_in, row.check_out, plan.workday),
+                        ...(0, workCalendar_1.lateEarlyOf)(plan.rules, String(row.work_date), row.check_in, row.check_out, plan.workday, (0, workCalendar_1.halfOf)(row)),
                     }, { transaction: t });
                 }
             }
