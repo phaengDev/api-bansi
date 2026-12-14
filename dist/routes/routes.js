@@ -289,6 +289,8 @@ router.post("/crm/quote/create", (0, permission_1.requirePermission)("creates"),
 router.put("/crm/quote/:id/status", (0, permission_1.requirePermission)("updates"), crmController_1.changeQuoteStatus);
 router.put("/crm/quote/:id/followers", (0, permission_1.requirePermission)("updates"), crmController_1.updateFollowers);
 router.post("/crm/quote/:id/activity", (0, permission_1.requirePermission)("creates", "updates"), crmController_1.addActivity);
+// ແກ້ການຕິດຕາມ = ສະເພາະຂອງຕົນເອງ (ກວດໃນ updateActivity)
+router.put("/crm/activity/:id", (0, permission_1.requirePermission)("creates", "updates"), crmController_1.updateActivity);
 // ລຶບການຕິດຕາມຂອງຕົນເອງ = ສິດບັນທຶກ; ຂອງຄົນອື່ນ = ສິດລຶບ (ກວດໃນ deleteActivity)
 router.delete("/crm/activity/:id", (0, permission_1.requirePermission)("creates", "updates", "deletes"), crmController_1.deleteActivity);
 router.get("/crm/quote/:id/file", crmController_1.downloadQuoteFile);

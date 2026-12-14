@@ -29,6 +29,7 @@ import { planOf } from "../../utils/plans";
  * - GET  /crm/quote/:id/file                                    ໄຟລ໌ Excel ຂອງໃບ (ເປີດສະແດງໃນລະບົບ / ດາວໂຫຼດ)
  * - PUT  /crm/quote/:id/status { action: send|won|lost|hold|reopen, reason?, next_follow_up? }
  * - POST /crm/quote/:id/activity { kind, note?, outcome?, happened_at?, next_follow_up? }  ບັນທຶກການຕິດຕາມ (ໂທ, ພົບ…)
+ * - PUT  /crm/activity/:id { kind, note, outcome, happened_at, next_follow_up }  ແກ້ການຕິດຕາມທີ່ຕົນເອງບັນທຶກ
  * - DELETE /crm/activity/:id                                    ລຶບການຕິດຕາມທີ່ຕົນເອງບັນທຶກ (ຫຼື ຜູ້ມີສິດລຶບ)
  * - PUT  /crm/quote/:id/followers { employee_ids }              ຜູ້ຕິດຕາມນຳ — ຄົນທີ່ເພີ່ມໃໝ່ໄດ້ຮັບແຈ້ງເຕືອນ
  * - DELETE /crm/quote/:id                                       ລຶບໄດ້ສະເພາະຮ່າງ (ອັນທີ່ສົ່ງແລ້ວ = ຍົກເລີກ)
@@ -567,6 +568,66 @@ export const addActivity = async (req: Request<{ id: string }>, res: Response) =
     await row.update(patch, { transaction: t });
     await t.commit();
     res.status(201).json({ data: { _uuid: activity._uuid } });
+  } catch (error) {
+    await rollback(t);
+    fail(res, error, "Error saving follow-up");
+  }
+};
+
+/**
+ * PUT /crm/activity/:id { kind, note, outcome, happened_at, next_follow_up } — ແກ້ການຕິດຕາມທີ່ຕົນເອງບັນທຶກ
+ * (ຊື່ຜູ້ບັນທຶກຕິດຢູ່ລາຍການ ຈຶ່ງແກ້ໄດ້ສະເພາະເຈົ້າຂອງ; ໃບທີ່ປິດແລ້ວ ກໍ່ແກ້ລາຍລະອຽດໄດ້).
+ * ມື້ນັດເທື່ອໜ້າ ແກ້ໄດ້ສະເພາະອັນລ່າສຸດຂອງໃບທີ່ຍັງເປີດ — ອັນເກົ່າ ມີອັນໃໝ່ກວ່າມາແທນແລ້ວ.
+ * ມື້ນັດຂອງໃບ ຄິດໃໝ່ຄືກັບບັນທຶກອັນນີ້ດ້ວຍມື້ໃໝ່ (ລຶບມື້ອອກ = ຄືກັບລຶບລາຍການ: ກັບໄປມື້ກ່ອນໜ້າ); "ຕິດຕາມລ່າສຸດ" ຄິດໃໝ່
+ */
+export const updateActivity = async (req: Request<{ id: string }>, res: Response) => {
+  const t = await sequelize.transaction();
+  try {
+    const viewer = await viewerOf(req);
+    const activity = await CrmActivity.findByPk(Number(decodeId(req)), { transaction: t });
+    if (!activity || !USER_KINDS.includes(activity.kind)) throw new CrmError("ບໍ່ພົບການຕິດຕາມ", 404);
+    const quote = await CrmQuote.findOne({
+      where: { [Op.and]: [{ _uuid: activity.quote_id }, await visibleWhere(viewer, "all")] }, transaction: t, lock: t.LOCK.UPDATE,
+    });
+    if (!quote) throw new CrmError("ບໍ່ພົບການຕິດຕາມ", 404);
+    if (Number(activity.user_id) !== viewer.userId) throw new CrmError("ແກ້ໄດ້ສະເພາະການຕິດຕາມທີ່ທ່ານບັນທຶກເອງ", 403);
+
+    const kind = String(req.body?.kind ?? activity.kind);
+    if (!USER_KINDS.includes(kind)) throw new CrmError("ກະລຸນາເລືອກປະເພດການຕິດຕາມ");
+    const note = text(req.body?.note, 2000);
+    const outcome = OUTCOMES.includes(Number(req.body?.outcome)) ? Number(req.body.outcome) : null;
+    if (!note && !outcome) throw new CrmError("ກະລຸນາບັນທຶກຜົນການຕິດຕາມ");
+    const happened = moment(req.body?.happened_at || activity.happened_at);
+    if (!happened.isValid() || happened.isAfter(moment().add(1, "hour"))) throw new CrmError("ເວລາທີ່ຕິດຕາມບໍ່ຖືກຕ້ອງ");
+
+    const oldNext = activity.next_follow_up ? String(activity.next_follow_up) : null;
+    const latest = !(await CrmActivity.count({ where: { quote_id: quote._uuid, _uuid: { [Op.gt]: activity._uuid } }, transaction: t }));
+    const nextEditable = latest && OPEN_STATUSES.includes(Number(quote.status));
+    const followUp = nextEditable && req.body && "next_follow_up" in req.body ? toDateOnly(req.body.next_follow_up) : oldNext;
+    // ມື້ເກົ່າທີ່ຜ່ານໄປແລ້ວ ຮັກສາໄວ້ໄດ້ (ແກ້ແຕ່ລາຍລະອຽດ); ມື້ໃໝ່ຕ້ອງບໍ່ກ່ອນມື້ນີ້
+    if (followUp && followUp !== oldNext && followUp < todayLao()) throw new CrmError("ມື້ນັດຕິດຕາມເທື່ອໜ້າຕ້ອງບໍ່ກ່ອນມື້ນີ້");
+
+    await activity.update({ kind, note, outcome, happened_at: happened.toDate(), next_follow_up: followUp }, { transaction: t });
+
+    const newest = await CrmActivity.findOne({
+      where: { quote_id: quote._uuid, kind: { [Op.in]: USER_KINDS } }, order: [["happened_at", "DESC"], ["_uuid", "DESC"]], transaction: t,
+    });
+    const patch: Record<string, unknown> = { last_activity_at: newest?.happened_at ?? null };
+    if (followUp !== oldNext) {
+      if (followUp) {
+        patch.next_follow_up = followUp;
+        if (Number(quote.status) === QUOTE_DRAFT) Object.assign(patch, { status: QUOTE_FOLLOWING, status_at: new Date(), sent_at: quote.sent_at ?? new Date() });
+      } else {
+        const before = await CrmActivity.findOne({ where: { quote_id: quote._uuid, _uuid: { [Op.lt]: activity._uuid } }, order: [["_uuid", "DESC"]], transaction: t });
+        const base = before?.next_follow_up ? String(before.next_follow_up) : null;
+        patch.next_follow_up = base && (base > todayLao() || Number(quote.status) === QUOTE_ON_HOLD) ? base : null;
+        // ຮ່າງ → ກຳລັງຕິດຕາມ ເພາະມື້ນັດຂອງອັນນີ້ → ກັບເປັນຮ່າງ
+        if (before?.kind === "create" && Number(quote.status) === QUOTE_FOLLOWING) Object.assign(patch, { status: QUOTE_DRAFT, sent_at: null, status_at: before.happened_at });
+      }
+    }
+    await quote.update(patch, { transaction: t });
+    await t.commit();
+    res.status(200).json({ data: { _uuid: activity._uuid } });
   } catch (error) {
     await rollback(t);
     fail(res, error, "Error saving follow-up");

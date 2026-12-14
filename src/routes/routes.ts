@@ -175,7 +175,7 @@ import { announce, getMyNotifications, readAllMyNotifications, readMyNotificatio
 import { getMyWeather } from "../controllers/hr/weatherController";
 import {
   addActivity, changeQuoteStatus, createQuote, crmFileUpload, deleteActivity, deleteQuote, downloadQuoteFile, getCrmSummary, getQuote, getQuotes,
-  updateFollowers, updateQuote,
+  updateActivity, updateFollowers, updateQuote,
 } from "../controllers/crm/crmController";
 
 const router = Router();
@@ -381,6 +381,8 @@ router.post("/crm/quote/create", requirePermission("creates"), crmFileUpload, cr
 router.put("/crm/quote/:id/status", requirePermission("updates"), changeQuoteStatus);
 router.put("/crm/quote/:id/followers", requirePermission("updates"), updateFollowers);
 router.post("/crm/quote/:id/activity", requirePermission("creates", "updates"), addActivity);
+// ແກ້ການຕິດຕາມ = ສະເພາະຂອງຕົນເອງ (ກວດໃນ updateActivity)
+router.put("/crm/activity/:id", requirePermission("creates", "updates"), updateActivity);
 // ລຶບການຕິດຕາມຂອງຕົນເອງ = ສິດບັນທຶກ; ຂອງຄົນອື່ນ = ສິດລຶບ (ກວດໃນ deleteActivity)
 router.delete("/crm/activity/:id", requirePermission("creates", "updates", "deletes"), deleteActivity);
 router.get("/crm/quote/:id/file", downloadQuoteFile);
