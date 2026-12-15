@@ -4,7 +4,7 @@ import Attendance from "../../models/attendance";
 import Employee from "../../models/employee";
 import Notification from "../../models/notification";
 import { notify } from "./notificationController";
-import { PRESENT, WORKING, employedOn, minutesSince, nowLao, windowOf } from "./workCalendar";
+import { ATT_NO_SCAN, PRESENT, WORKING, employedOn, minutesSince, nowLao, windowOf } from "./workCalendar";
 import { loadSchedule, planOf } from "./workSchedule";
 import { forEachCompany } from "../../utils/tenantSchema";
 import { currentCompanyId } from "../../utils/tenant";
@@ -31,7 +31,8 @@ const remindCheckout = async () => {
   const [people, sched] = await Promise.all([
     Employee.findAll({
       attributes: ["_uuid", "gender", "start_date", "end_date", "work_status", "branch_id", "shift_id"],
-      where: { _uuid: { [Op.in]: ids }, work_status: WORKING },
+      // ຄົນທີ່ບໍ່ຕ້ອງສະແກນ ສະແກນເຂົ້າເອງໄດ້ ແຕ່ບໍ່ຕ້ອງເຕືອນໃຫ້ສະແກນອອກ
+      where: { _uuid: { [Op.in]: ids }, work_status: WORKING, attendance_mode: { [Op.ne]: ATT_NO_SCAN } },
     }),
     loadSchedule(yesterday, today, ids),
   ]);

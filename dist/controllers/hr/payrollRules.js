@@ -10,6 +10,7 @@ const overtime_1 = __importDefault(require("../../models/overtime"));
 const salaryAdvance_1 = __importDefault(require("../../models/salaryAdvance"));
 const accountSettingController_1 = require("../bansi/accountSettingController");
 const settings_1 = require("../../queries/settings");
+const workCalendar_1 = require("./workCalendar");
 exports.DEFAULT_TAX_BRACKETS = [
     { upto: 2500000, rate: 0 },
     { upto: 5000000, rate: 5 },
@@ -198,7 +199,8 @@ const byMode = (mode, policyOn, computed, manual) => {
 /**
  * ຄິດເງິນເດືອນ 1 ຄົນ (ກີບ ບໍ່ມີທົດສະນິຍົມ):
  * - ເງິນເດືອນຕາມວັນ = ພື້ນຖານ × ມື້ທີ່ເປັນພະນັກງານ ÷ ມື້ເຮັດວຽກຂອງເດືອນ (ເຂົ້າ/ອອກກາງເດືອນ)
- * - ຫັກຂາດວຽກ = ຄ່າແຮງຕໍ່ມື້ × (ຂາດ + ລາບໍ່ໄດ້ເງິນ); ຫັກມາຊ້າ = ຄ່າແຮງຕໍ່ນາທີ × ນາທີ (ຫັກບໍ່ເກີນເງິນເດືອນຕາມວັນ)
+ * - ຫັກຂາດວຽກ = ຄ່າແຮງຕໍ່ມື້ × (ຂາດ + ລາບໍ່ໄດ້ເງິນ); ຫັກມາຊ້າ = ຄ່າແຮງຕໍ່ນາທີ × ນາທີ (ຫັກບໍ່ເກີນເງິນເດືອນຕາມວັນ);
+ *   ຄົນທີ່ຍົກເວັ້ນ (attendance_mode) ບໍ່ຫັກຂາດ ແລະ ຊ້າ — ຫັກແຕ່ລາບໍ່ໄດ້ເງິນ
  * - ລ່ວງເວລາ = ຄ່າແຮງຕໍ່ມື້ ÷ ຊົ່ວໂມງຕໍ່ມື້ × ຊົ່ວໂມງຄູນອັດຕາ + OT ທີ່ກຳນົດເງິນເອງ (ຫຼື ຈຳນວນທີ່ປ້ອນເອງທັງໝົດ)
  * - ເງິນເດືອນປ່ຽນກາງເດືອນ: ເງິນເດືອນຕາມວັນ = prorated_base (ແບ່ງຕາມມື້ — payTerms), ຄ່າແຮງຕໍ່ມື້ = ເງິນເດືອນສະເລ່ຍ ÷ ມື້ເຮັດວຽກ
  * - gross = ເງິນເດືອນຕາມວັນ − ຫັກ + ເງິນອຸດໜູນ (ຕາມປະເພດ + ປ້ອນເອງ) + ລ່ວງເວລາ + ເງິນອຸດໜູນກະ + ໂບນັດ
@@ -216,8 +218,11 @@ const computeLine = (line, settings, minutesPerDay) => {
     const base_pay = prorated !== null
         ? prorated
         : workdays > 0 ? Math.round((basic * Math.min(Number(line.employed_days) || 0, workdays)) / workdays) : basic;
-    const absenceWanted = byMode(line.deduction_mode, settings.deduct_absent, () => Math.round(daily * ((Number(line.absent_days) || 0) + (Number(line.unpaid_days) || 0))), line.absence_deduction);
-    const lateWanted = byMode(line.deduction_mode, settings.deduct_late, () => Math.round((daily / Math.max(1, minutesPerDay)) * (Number(line.late_minutes) || 0)), line.late_deduction);
+    // ຄົນທີ່ HR ຍົກເວັ້ນ (ບໍ່ຕ້ອງສະແກນ / ສະແກນແຕ່ບໍ່ຫັກ): ສູດບໍ່ຫັກຂາດ ແລະ ຊ້າ — ຈຳນວນທີ່ປ້ອນເອງ (MODE_MANUAL) ຍັງໃຊ້ໄດ້
+    const exempt = [workCalendar_1.ATT_NO_SCAN, workCalendar_1.ATT_NO_DEDUCT].includes(Number(line.attendance_mode));
+    const absentDays = exempt ? 0 : Number(line.absent_days) || 0;
+    const absenceWanted = byMode(line.deduction_mode, settings.deduct_absent, () => Math.round(daily * (absentDays + (Number(line.unpaid_days) || 0))), line.absence_deduction);
+    const lateWanted = byMode(line.deduction_mode, settings.deduct_late, () => (exempt ? 0 : Math.round((daily / Math.max(1, minutesPerDay)) * (Number(line.late_minutes) || 0))), line.late_deduction);
     const absence_deduction = Math.min(absenceWanted, base_pay);
     const late_deduction = Math.min(lateWanted, base_pay - absence_deduction);
     const allowance = kip(line.allowance);

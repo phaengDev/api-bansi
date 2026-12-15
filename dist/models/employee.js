@@ -62,6 +62,8 @@ Employee.init({
     branch_id: sequelize_1.DataTypes.INTEGER,
     /** 1 = ສະແກນເຂົ້າ-ອອກວຽກໄດ້ທຸກສາຂາ (ຜູ້ຈັດການ, ກວດກາ) — 0 = ສະເພາະສາຂາຂອງຕົນ */
     scan_any_branch: { type: sequelize_1.DataTypes.TINYINT, allowNull: false, defaultValue: 0 },
+    /** ຮູບແບບການເຂົ້າວຽກ (HR ຕັ້ງລາຍຄົນ): 0 ຕ້ອງສະແກນ, 1 ບໍ່ຕ້ອງສະແກນ (ຫົວໜ້າ/ຜູ້ບໍລິຫານ — ບໍ່ມີຂາດ/ຊ້າ), 2 ສະແກນ ແຕ່ບໍ່ຫັກຂາດ/ຊ້າ */
+    attendance_mode: { type: sequelize_1.DataTypes.TINYINT, allowNull: false, defaultValue: 0 },
     /** ກະປະຈຳ (tbl_shift) — null = ເວລາປົກກະຕິຂອງສາຂາ/ບໍລິສັດ; ໃຊ້ເມື່ອບໍລິສັດເປີດ use_shifts */
     shift_id: sequelize_1.DataTypes.INTEGER,
     nationality: sequelize_1.DataTypes.STRING(60),

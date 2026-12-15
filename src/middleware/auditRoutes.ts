@@ -40,7 +40,7 @@ const text = (...parts: unknown[]) => parts.filter((part) => part !== null && pa
 const INCOME_FIELDS = ["income_date", "incom_title", "acount_id_fk", "receive_type", "partner_id", "balances", "tax", "balance_income", "description", "status"];
 const EXPENSE_FIELDS = ["expense_date", "expense_title", "acount_id_fk", "pay_type", "partner_id", "payee_name", "bill_no", "subtotal", "tax", "balance_expense", "description", "status"];
 const DOC_FIELDS = ["doc_date", "due_date", "partner_id", "exchange_rate", "subtotal", "tax", "total", "status"];
-const EMPLOYEE_FIELDS = ["basic_salary", "bank_id", "bank_account_no", "department_id", "position_id", "branch_id", "shift_id", "scan_any_branch", "work_status", "start_date", "end_date"];
+const EMPLOYEE_FIELDS = ["basic_salary", "bank_id", "bank_account_no", "department_id", "position_id", "branch_id", "shift_id", "scan_any_branch", "attendance_mode", "work_status", "start_date", "end_date"];
 const BRANCH_FIELDS = ["branch_code", "name", "latitude", "longitude", "scan_radius", "work_start", "work_end", "break_start", "break_end", "days_off", "status"];
 const SHIFT_FIELDS = ["code", "name", "work_start", "work_end", "break_start", "break_end", "days_off", "allowance", "status"];
 const PAYROLL_LINE_FIELDS = ["allowance", "bonus", "overtime", "other_deduction", "advance_deduction", "tax", "sso_employee", "net", "note"];

@@ -196,6 +196,7 @@ const buildLine = (emp: any, attendance: Map<string, any>, ctx: Context, existin
     absent_days: stats.absent_days,
     late_days: stats.late_days,
     late_minutes: stats.late_minutes + stats.early_minutes,
+    attendance_mode: Number(emp.attendance_mode) || 0,
     ot_hours: ot.hours,
     ot_weighted_hours: ot.weighted,
     ot_fixed_amount: ot.fixed,

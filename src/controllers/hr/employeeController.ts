@@ -35,6 +35,7 @@ import {
   removeQuietly,
 } from "./hrHelpers";
 import { selfEmployee, selfEmployeeId } from "./attendanceController";
+import { ATT_MODES, ATT_NORMAL } from "./workCalendar";
 import { advanceBalanceOf, closeAdvancesOfResigned } from "./advanceController";
 import { syncDraftPayrolls } from "./payrollController";
 import { runAsSystem } from "../../utils/tenant";
@@ -220,6 +221,61 @@ export const getEmployeeOption = async (_req: Request, res: Response) => {
   }
 };
 
+/**
+ * GET /employee/attendance-mode — ພະນັກງານ (ຍັງເຮັດວຽກ) ທີ່ HR ຍົກເວັ້ນ: ບໍ່ຕ້ອງສະແກນ (1) ຫຼື ສະແກນແຕ່ບໍ່ຫັກເງິນ (2).
+ * ສ່ວນຫຼາຍມີ 1–2 ຄົນຕໍ່ບໍລິສັດ (ຫົວໜ້າ / ຜູ້ບໍລິຫານ) — ຄົນອື່ນ = ຕ້ອງສະແກນຕາມປົກກະຕິ
+ */
+export const getAttendanceModes = async (_req: Request, res: Response) => {
+  try {
+    const rows = await Employee.findAll({
+      where: { work_status: WORKING, attendance_mode: { [Op.ne]: ATT_NORMAL } },
+      attributes: ["_uuid", "emp_code", "first_name", "last_name", "gender", "profile", "attendance_mode", "updatedAt"],
+      include: [
+        { model: Department, as: "department", attributes: ["_uuid", "depart_name"] },
+        { model: Position, as: "position", attributes: ["_uuid", "position_name"] },
+      ],
+      order: [["emp_code", "ASC"]],
+    });
+    const data = rows.map((row) => {
+      const r: any = row.get({ plain: true });
+      return { ...r, profile_url: profileUrl(r.profile) };
+    });
+    res.status(200).json({ data });
+  } catch (error) {
+    sendError(res, error, "Error getting attendance modes");
+  }
+};
+
+/**
+ * PUT /employee/attendance-mode/:id { mode } — HR ຕັ້ງຮູບແບບການເຂົ້າວຽກຂອງ 1 ຄົນ (0 = ກັບມາສະແກນຕາມປົກກະຕິ).
+ * ເກັບປະຫວັດຜ່ານ AUDIT.employeeUpdate; ໃບເງິນເດືອນຮ່າງຄິດໃໝ່ທັນທີ (ໃບທີ່ຈ່າຍແລ້ວບໍ່ປ່ຽນ)
+ */
+export const setAttendanceMode = async (req: Request<{ id: string }>, res: Response) => {
+  try {
+    const mode = Number(req.body?.mode);
+    if (!ATT_MODES.includes(mode)) {
+      res.status(400).json({ message: "ຮູບແບບການເຂົ້າວຽກບໍ່ຖືກຕ້ອງ" });
+      return;
+    }
+    const row = await Employee.findByPk(Number(decodeId(req)), { attributes: ["_uuid", "work_status", "attendance_mode"] });
+    if (!row) {
+      res.status(404).json({ message: "ບໍ່ພົບພະນັກງານ" });
+      return;
+    }
+    if (mode !== ATT_NORMAL && Number(row.work_status) !== WORKING) {
+      res.status(400).json({ message: "ພະນັກງານຄົນນີ້ລາອອກແລ້ວ" });
+      return;
+    }
+    if (Number(row.attendance_mode) !== mode) {
+      await row.update({ attendance_mode: mode, updatedAt: new Date() });
+      await syncDraftPayrolls([row._uuid]);
+    }
+    res.status(200).json({ data: { _uuid: row._uuid, attendance_mode: mode } });
+  } catch (error) {
+    sendError(res, error, "Error saving attendance mode");
+  }
+};
+
 type EmployeeInput = Record<string, unknown>;
 
 const text = (value: unknown, max: number) => String(value ?? "").trim().slice(0, max) || null;
@@ -322,6 +378,11 @@ const parseInput = async (body: any, existing?: Employee, directEdit = false): P
     input.branch_id = branchId;
   }
   if (has("scan_any_branch")) input.scan_any_branch = Number(body.scan_any_branch) === 1 ? 1 : 0;
+  if (has("attendance_mode")) {
+    const mode = Number(body.attendance_mode) || ATT_NORMAL;
+    if (!ATT_MODES.includes(mode)) return { error: "ຮູບແບບການເຂົ້າວຽກບໍ່ຖືກຕ້ອງ" };
+    input.attendance_mode = mode;
+  }
   if (has("shift_id")) {
     const shiftId = Number(body.shift_id) || null;
     if (shiftId) {

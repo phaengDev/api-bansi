@@ -236,27 +236,42 @@ export const employedOn = (emp: EmploymentRef, date: string) =>
  * ສະຖານະຂອງມື້: present ມາວຽກ, late ມາຊ້າ (ເກີນນາທີຜ່ອນຜັນ), absent ຂາດວຽກ, leave ລາພັກ, unpaid ລາພັກບໍ່ໄດ້ເງິນ,
  * off ວັນພັກ, offwork ມາເຮັດວຽກວັນພັກ, pending ມື້ນີ້ຍັງບໍ່ສະແກນ, future ຍັງບໍ່ຮອດ, none ຍັງບໍ່ໄດ້ເຂົ້າວຽກ/ລາອອກແລ້ວ.
  * ລາເຄິ່ງມື້ (record.half_leave) = ສະຖານະຂອງອີກເຄິ່ງທີ່ຕ້ອງມາວຽກ: ມາແລ້ວ present / late, ຍັງບໍ່ຮອດ leave / unpaid,
- * ມື້ນີ້ຍັງບໍ່ສະແກນ pending, ຜ່ານມາແລ້ວບໍ່ສະແກນ absent (ຂາດເຄິ່ງມື້) — ບໍ່ມີສະຖານະໃໝ່ ໃຫ້ app ລຸ້ນເກົ່າໃຊ້ໄດ້
+ * ມື້ນີ້ຍັງບໍ່ສະແກນ pending, ຜ່ານມາແລ້ວບໍ່ສະແກນ absent (ຂາດເຄິ່ງມື້) — ບໍ່ມີສະຖານະໃໝ່ ໃຫ້ app ລຸ້ນເກົ່າໃຊ້ໄດ້.
+ * exempt = ຄົນທີ່ບໍ່ຕ້ອງສະແກນ (ATT_NO_SCAN): ມື້ເຮັດວຽກທີ່ບໍ່ໄດ້ສະແກນ (ຮອດແລ້ວ) — ບໍ່ແມ່ນຂາດ (app ລຸ້ນເກົ່າ = ຫວ່າງ)
  */
-export type DayState = "present" | "late" | "absent" | "leave" | "unpaid" | "off" | "offwork" | "pending" | "future" | "none";
+export type DayState = "present" | "late" | "absent" | "leave" | "unpaid" | "off" | "offwork" | "pending" | "future" | "none" | "exempt";
+
+/**
+ * ຮູບແບບການເຂົ້າວຽກຂອງແຕ່ລະຄົນ (tbl_employee.attendance_mode — HR ຕັ້ງ):
+ * ATT_NORMAL ຕ້ອງສະແກນ, ຂາດ/ຊ້າ ຫັກຕາມນະໂຍບາຍ; ATT_NO_SCAN ບໍ່ຕ້ອງສະແກນ (ຫົວໜ້າ/ຜູ້ບໍລິຫານ) — ບໍ່ມີຂາດ/ຊ້າ, ບໍ່ເຕືອນສະແກນອອກ;
+ * ATT_NO_DEDUCT ສະແກນຄືເກົ່າ (ເຫັນຂາດ/ຊ້າ) ແຕ່ເງິນເດືອນບໍ່ຫັກຂາດ/ຊ້າ. ລາບໍ່ໄດ້ເງິນ ຍັງຫັກທຸກແບບ
+ */
+export const ATT_NORMAL = 0;
+export const ATT_NO_SCAN = 1;
+export const ATT_NO_DEDUCT = 2;
+export const ATT_MODES = [ATT_NORMAL, ATT_NO_SCAN, ATT_NO_DEDUCT];
+export const noScanOf = (emp: { attendance_mode?: unknown } | null | undefined) => Number(emp?.attendance_mode) === ATT_NO_SCAN;
 
 type DayRow = { status: number; late_minutes: number; half_leave?: unknown; half_leave_status?: unknown } | null | undefined;
 
-export const dayStateOf = (date: string, workday: boolean, employed: boolean, row: DayRow, today: string, grace: number): DayState => {
+/** noScan = ບໍ່ຕ້ອງສະແກນ: ບໍ່ສະແກນ = exempt (ບໍ່ແມ່ນຂາດ / ລໍຖ້າ), ສະແກນຊ້າ = ມາວຽກ (ບໍ່ນັບຊ້າ) */
+export const dayStateOf = (date: string, workday: boolean, employed: boolean, row: DayRow, today: string, grace: number, noScan = false): DayState => {
   if (!employed) return "none";
   if (row) {
     const status = Number(row.status);
     if (halfOf(row) && status !== PRESENT) {
       if (date > today || !workday) return Number(row.half_leave_status) === UNPAID_LEAVE ? "unpaid" : "leave";
+      if (noScan) return "exempt";
       return date === today ? "pending" : "absent";
     }
     if (status === PAID_LEAVE) return "leave";
     if (status === UNPAID_LEAVE) return "unpaid";
     if (!workday) return "offwork";
-    return Number(row.late_minutes) > grace ? "late" : "present";
+    return !noScan && Number(row.late_minutes) > grace ? "late" : "present";
   }
   if (!workday) return "off";
   if (date > today) return "future";
+  if (noScan) return "exempt";
   return date === today ? "pending" : "absent";
 };
 

@@ -139,10 +139,11 @@ exports.workdaysFor = workdaysFor;
 const monthStatsOf = (emp, rows, dates, sched, today, grace) => {
     const stats = {
         workdays: 0, employed_days: 0, present_days: 0, late_days: 0, late_minutes: 0, early_minutes: 0,
-        leave_days: 0, unpaid_days: 0, absent_days: 0, offday_work_days: 0, pending_days: 0,
+        leave_days: 0, unpaid_days: 0, absent_days: 0, exempt_days: 0, offday_work_days: 0, pending_days: 0,
         shift_days: 0, shift_allowance: 0, minutes_per_day: sched.base.minutesPerDay,
     };
     let workMinutes = 0;
+    const noScan = (0, workCalendar_1.noScanOf)(emp);
     const plans = dates.map((date) => (0, exports.planOf)(sched, emp, date));
     const states = plans.map((plan) => {
         const { date, workday } = plan;
@@ -154,7 +155,7 @@ const monthStatsOf = (emp, rows, dates, sched, today, grace) => {
         if (workday && employed)
             stats.employed_days++;
         const row = rows.get(date);
-        const state = (0, workCalendar_1.dayStateOf)(date, workday, employed, row, today, grace);
+        const state = (0, workCalendar_1.dayStateOf)(date, workday, employed, row, today, grace, noScan);
         if (!employed)
             return state;
         if (workday && (0, workCalendar_1.halfOf)(row)) {
@@ -167,6 +168,8 @@ const monthStatsOf = (emp, rows, dates, sched, today, grace) => {
                 stats.present_days += 0.5;
             else if (state === "absent")
                 stats.absent_days += 0.5;
+            else if (state === "exempt")
+                stats.exempt_days += 0.5;
             else
                 stats.pending_days += 0.5;
             if (state === "late")
@@ -179,6 +182,8 @@ const monthStatsOf = (emp, rows, dates, sched, today, grace) => {
                 stats.late_days++;
             if (state === "absent")
                 stats.absent_days++;
+            if (state === "exempt")
+                stats.exempt_days++;
             if (state === "offwork")
                 stats.offday_work_days++;
             if (state === "pending" || state === "future")
@@ -189,8 +194,9 @@ const monthStatsOf = (emp, rows, dates, sched, today, grace) => {
                 stats.unpaid_days++;
         }
         if (workday && row && Number(row.status) === workCalendar_1.PRESENT) {
-            const late = Number(row.late_minutes) || 0;
-            const early = Number(row.early_minutes) || 0;
+            // ບໍ່ຕ້ອງສະແກນ = ສະແກນຊ້າ / ອອກກ່ອນ ບໍ່ນັບ
+            const late = noScan ? 0 : Number(row.late_minutes) || 0;
+            const early = noScan ? 0 : Number(row.early_minutes) || 0;
             if (late > grace)
                 stats.late_minutes += late;
             if (early > grace)

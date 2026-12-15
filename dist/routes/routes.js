@@ -97,6 +97,7 @@ const birthdayController_1 = require("../controllers/hr/birthdayController");
 const notificationController_1 = require("../controllers/hr/notificationController");
 const weatherController_1 = require("../controllers/hr/weatherController");
 const crmController_1 = require("../controllers/crm/crmController");
+const crmAppController_1 = require("../controllers/crm/crmAppController");
 const router = (0, express_1.Router)();
 // ================= public — ທຸກ route ທີ່ຢູ່ເທິງ router.use(verifyToken) ບໍ່ຕ້ອງ login
 router.post("/user/login", auth_1.login);
@@ -131,6 +132,8 @@ router.post("/app-release/publish", appReleaseController_1.requireReleaseKey, ap
 router.get("/task/file/open/:token", taskController_1.openTaskFile);
 // ໃບລາທີ່ແນບກັບຄຳຂໍລາພັກ — ລິ້ງເຊັນຊົ່ວຄາວ (ອອກໂດຍ GET /leave/me/file/:id/link)
 router.get("/leave/file/open/:token", leaveController_1.openLeaveFile);
+// ໄຟລ໌ Excel ຂອງໃບສະເໜີລາຄາ (CRM) ທີ່ app ພະນັກງານເປີດ — ລິ້ງເຊັນຊົ່ວຄາວ (ອອກໂດຍ GET /crm/me/quote/:id/file)
+router.get("/crm/file/open/:token", crmAppController_1.openCrmFile);
 router.get("/user/type", userController_1.getTypeUser);
 router.get("/currency", currencyController_1.getcurrency);
 router.use(auth_1.verifyToken);
@@ -284,6 +287,12 @@ router.delete("/bank-rec/:id", (0, permission_1.requirePermission)("deletes"), c
 // ຊັບສົມບັດຄົງທີ່ — ທະບຽນ, ຄ່າຫຼຸ້ຍຫ້ຽນລາຍເດືອນ, ຈຳໜ່າຍ, ຕາຕະລາງ
 // ================= CRM — ໃບສະເໜີລາຄາ ແລະ ການຕິດຕາມ (ເຫັນສະເພາະໃບຂອງຕົນ / ທີ່ຕິດຕາມ; ລະດັບສູງສຸດເຫັນທັງໝົດ)
 router.get("/crm/summary", crmController_1.getCrmSummary);
+// app ພະນັກງານ: ໃບທີ່ຮັບຜິດຊອບ / ຕິດຕາມ — ເບິ່ງ, ບັນທຶກການຕິດຕາມ / ຄອມເມັນ, ປິດ (ບໍ່ສ້າງ / ແກ້ໄຂ)
+router.get("/crm/me/quotes", crmAppController_1.getMyQuotes);
+router.get("/crm/me/quote/:id", crmAppController_1.getMyQuote);
+router.post("/crm/me/quote/:id/activity", crmAppController_1.addMyQuoteActivity);
+router.put("/crm/me/quote/:id/status", crmAppController_1.changeMyQuoteStatus);
+router.get("/crm/me/quote/:id/file", crmAppController_1.getMyQuoteFileLink);
 router.get("/crm/quote/fetch", crmController_1.getQuotes);
 router.post("/crm/quote/create", (0, permission_1.requirePermission)("creates"), crmController_1.crmFileUpload, crmController_1.createQuote);
 router.put("/crm/quote/:id/status", (0, permission_1.requirePermission)("updates"), crmController_1.changeQuoteStatus);
@@ -484,6 +493,9 @@ router.get("/employee/resume-line/file/:id", resumeController_1.downloadResumeFi
 router.get("/employee/fetch", hideEmployeeSalary, employeeController_1.getEmployees);
 router.get("/employee/expiring", hrSummaryController_1.getExpiring);
 router.get("/employee/option", hideEmployeeSalary, employeeController_1.getEmployeeOption);
+// ຮູບແບບການເຂົ້າວຽກລາຍຄົນ (ບໍ່ຕ້ອງສະແກນ / ສະແກນແຕ່ບໍ່ຫັກ) — HR ຕັ້ງ, ເກັບປະຫວັດຄືແກ້ພະນັກງານ
+router.get("/employee/attendance-mode", employeeController_1.getAttendanceModes);
+router.put("/employee/attendance-mode/:id", (0, permission_1.requirePermission)("updates"), auditRoutes_1.AUDIT.employeeUpdate, employeeController_1.setAttendanceMode);
 // ຂໍ້ມູນຂອງຕົນເອງ (app ມືຖືຂອງພະນັກງານ — ບັນຊີຕ້ອງຜູກກັບພະນັກງານ)
 router.get("/employee/me", employeeController_1.getMyEmployee);
 router.put("/employee/me/profile", hrHelpers_1.profileUpload, employeeController_1.updateMyProfilePhoto);

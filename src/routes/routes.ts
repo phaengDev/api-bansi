@@ -103,7 +103,7 @@ import {
   getDepartments, getDepartmentOption, createDepartment, updateDepartment, deleteDepartment, getProvinces,
 } from "../controllers/hr/departmentController";
 import {
-  getEmployees, getEmployeeOption, getMyEmployee, updateMyProfilePhoto, createEmployee, updateEmployee, deleteEmployee,
+  getEmployees, getEmployeeOption, getAttendanceModes, setAttendanceMode, getMyEmployee, updateMyProfilePhoto, createEmployee, updateEmployee, deleteEmployee,
   uploadEmployeeDocuments, updateEmployeeDocument, downloadEmployeeDocument, deleteEmployeeDocument, resetAppPassword,
 } from "../controllers/hr/employeeController";
 import { getCompany, saveCompany, getScanQr, saveScanQr, resolveMapLink, saveUniformPhoto, removeUniformPhoto } from "../controllers/hr/companyController";
@@ -177,6 +177,7 @@ import {
   addActivity, changeQuoteStatus, createQuote, crmFileUpload, deleteActivity, deleteQuote, downloadQuoteFile, getCrmSummary, getQuote, getQuotes,
   updateActivity, updateFollowers, updateQuote,
 } from "../controllers/crm/crmController";
+import { addMyQuoteActivity, changeMyQuoteStatus, getMyQuote, getMyQuoteFileLink, getMyQuotes, openCrmFile } from "../controllers/crm/crmAppController";
 
 const router = Router();
 
@@ -214,6 +215,8 @@ router.post("/app-release/publish", requireReleaseKey, apkUpload, createAppRelea
 router.get("/task/file/open/:token", openTaskFile);
 // ໃບລາທີ່ແນບກັບຄຳຂໍລາພັກ — ລິ້ງເຊັນຊົ່ວຄາວ (ອອກໂດຍ GET /leave/me/file/:id/link)
 router.get("/leave/file/open/:token", openLeaveFile);
+// ໄຟລ໌ Excel ຂອງໃບສະເໜີລາຄາ (CRM) ທີ່ app ພະນັກງານເປີດ — ລິ້ງເຊັນຊົ່ວຄາວ (ອອກໂດຍ GET /crm/me/quote/:id/file)
+router.get("/crm/file/open/:token", openCrmFile);
 router.get("/user/type", getTypeUser);
 router.get("/currency", getcurrency);
 
@@ -376,6 +379,12 @@ router.delete("/bank-rec/:id", requirePermission("deletes"), deleteBankRec);
 // ຊັບສົມບັດຄົງທີ່ — ທະບຽນ, ຄ່າຫຼຸ້ຍຫ້ຽນລາຍເດືອນ, ຈຳໜ່າຍ, ຕາຕະລາງ
 // ================= CRM — ໃບສະເໜີລາຄາ ແລະ ການຕິດຕາມ (ເຫັນສະເພາະໃບຂອງຕົນ / ທີ່ຕິດຕາມ; ລະດັບສູງສຸດເຫັນທັງໝົດ)
 router.get("/crm/summary", getCrmSummary);
+// app ພະນັກງານ: ໃບທີ່ຮັບຜິດຊອບ / ຕິດຕາມ — ເບິ່ງ, ບັນທຶກການຕິດຕາມ / ຄອມເມັນ, ປິດ (ບໍ່ສ້າງ / ແກ້ໄຂ)
+router.get("/crm/me/quotes", getMyQuotes);
+router.get("/crm/me/quote/:id", getMyQuote);
+router.post("/crm/me/quote/:id/activity", addMyQuoteActivity);
+router.put("/crm/me/quote/:id/status", changeMyQuoteStatus);
+router.get("/crm/me/quote/:id/file", getMyQuoteFileLink);
 router.get("/crm/quote/fetch", getQuotes);
 router.post("/crm/quote/create", requirePermission("creates"), crmFileUpload, createQuote);
 router.put("/crm/quote/:id/status", requirePermission("updates"), changeQuoteStatus);
@@ -578,6 +587,9 @@ router.get("/employee/resume-line/file/:id", downloadResumeFile);
 router.get("/employee/fetch", hideEmployeeSalary, getEmployees);
 router.get("/employee/expiring", getExpiring);
 router.get("/employee/option", hideEmployeeSalary, getEmployeeOption);
+// ຮູບແບບການເຂົ້າວຽກລາຍຄົນ (ບໍ່ຕ້ອງສະແກນ / ສະແກນແຕ່ບໍ່ຫັກ) — HR ຕັ້ງ, ເກັບປະຫວັດຄືແກ້ພະນັກງານ
+router.get("/employee/attendance-mode", getAttendanceModes);
+router.put("/employee/attendance-mode/:id", requirePermission("updates"), AUDIT.employeeUpdate, setAttendanceMode);
 // ຂໍ້ມູນຂອງຕົນເອງ (app ມືຖືຂອງພະນັກງານ — ບັນຊີຕ້ອງຜູກກັບພະນັກງານ)
 router.get("/employee/me", getMyEmployee);
 router.put("/employee/me/profile", profileUpload, updateMyProfilePhoto);

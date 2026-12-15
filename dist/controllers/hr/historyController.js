@@ -67,6 +67,7 @@ const getMyWorkHistory = async (req, res) => {
                     late_days: stats.late_days,
                     late_minutes: stats.late_minutes,
                     absent_days: stats.absent_days,
+                    exempt_days: stats.exempt_days,
                     leave_days: stats.leave_days,
                     unpaid_days: stats.unpaid_days,
                     offday_work_days: stats.offday_work_days,
@@ -75,7 +76,7 @@ const getMyWorkHistory = async (req, res) => {
             }
         }
         const sum = (key) => round2(months.reduce((n, m) => n + (Number(m[key]) || 0), 0));
-        const totals = Object.fromEntries(["workdays", "present_days", "late_days", "late_minutes", "absent_days", "leave_days", "unpaid_days", "offday_work_days", "ot_hours"].map((k) => [k, sum(k)]));
+        const totals = Object.fromEntries(["workdays", "present_days", "late_days", "late_minutes", "absent_days", "exempt_days", "leave_days", "unpaid_days", "offday_work_days", "ot_hours"].map((k) => [k, sum(k)]));
         // ອາຍຸງານ ນັບຮອດມື້ນີ້ (ລາອອກແລ້ວ = ຮອດມື້ລາອອກ)
         const until = e.end_date && String(e.end_date) < today ? String(e.end_date) : today;
         const from = startDate ? (0, moment_1.default)(startDate, "YYYY-MM-DD") : null;

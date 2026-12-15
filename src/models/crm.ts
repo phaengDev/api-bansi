@@ -19,7 +19,8 @@ import Currency from "./currencyModel";
  *   ເຫັນໄດ້: ຜູ້ສ້າງ, ເຈົ້າຂອງ, ຜູ້ຕິດຕາມ; ເຈົ້າຂອງບັນຊີບໍລິສັດ (type_user 1) ເຫັນທັງໝົດ
  * - CrmFollower: ຜູ້ຕິດຕາມນຳ (UNIQUE quote_id + employee_id)
  * - CrmActivity: ປະຫວັດການຕິດຕາມ. kind: call | meeting | email | message | visit | note (ຜູ້ໃຊ້ບັນທຶກ),
- *   create | send | status (ລະບົບບັນທຶກເອງ — status = ສະຖານະໃໝ່). outcome: 1 ດີ, 2 ລໍຖ້າ, 3 ບໍ່ດີ, 4 ບໍ່ຮັບສາຍ
+ *   create | send | status (ລະບົບບັນທຶກເອງ — status = ສະຖານະໃໝ່). outcome: 1 ດີ, 2 ລໍຖ້າ, 3 ບໍ່ດີ, 4 ບໍ່ຮັບສາຍ.
+ *   user_id = ຜູ້ໃຊ້ເວັບທີ່ບັນທຶກ; employee_id = ພະນັກງານທີ່ບັນທຶກຈາກ app (crmAppController — user_id = ບັນຊີເວັບທີ່ຜູກໄວ້ ຖ້າມີ)
  */
 
 const stamps = () => ({
@@ -118,6 +119,7 @@ export class CrmActivity extends Model {
   public happened_at!: Date;
   public next_follow_up!: string | null;
   public user_id!: number | null;
+  public employee_id!: number | null;
   public createdAt!: Date;
 }
 
@@ -132,6 +134,7 @@ CrmActivity.init(
     happened_at: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },
     next_follow_up: DataTypes.DATEONLY,
     user_id: DataTypes.INTEGER,
+    employee_id: DataTypes.INTEGER,
     ...stamps(),
   },
   { sequelize, modelName: "CrmActivity", tableName: "tbl_crm_activity", timestamps: true }
@@ -145,6 +148,7 @@ CrmQuote.hasMany(CrmFollower, { foreignKey: "quote_id", as: "followers", constra
 CrmQuote.hasMany(CrmActivity, { foreignKey: "quote_id", as: "activities", constraints: false });
 CrmFollower.belongsTo(Employee, { foreignKey: "employee_id", as: "employee", constraints: false });
 CrmActivity.belongsTo(Users, { foreignKey: "user_id", as: "user", constraints: false });
+CrmActivity.belongsTo(Employee, { foreignKey: "employee_id", as: "employee", constraints: false });
 
 companyScoped(CrmQuote);
 autoSync(CrmQuote);

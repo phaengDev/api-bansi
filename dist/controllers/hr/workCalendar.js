@@ -3,7 +3,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.attendanceByEmployee = exports.dayStateOf = exports.employedOn = exports.isWorkday = exports.holidaysBetween = exports.monthOf = exports.distanceMeters = exports.outIsNextDay = exports.atWorkDay = exports.lateEarlyOf = exports.minutesSince = exports.atLao = exports.clockOf = exports.currentPeriod = exports.todayLao = exports.nowLao = exports.workRulesOf = exports.buildRules = exports.workMinutesBetween = exports.halfRefOf = exports.dutyWindowOf = exports.windowOf = exports.parseDaysOff = exports.findCompany = exports.minutesOf = exports.HHMM = exports.PERIOD = exports.RESIGNED = exports.WORKING = exports.halfText = exports.halfOf = exports.HALF_LEAVES = exports.AFTERNOON_OFF = exports.MORNING_OFF = exports.BY_HR = exports.BY_SCAN = exports.ATTENDANCE_STATUSES = exports.UNPAID_LEAVE = exports.PAID_LEAVE = exports.PRESENT = void 0;
+exports.attendanceByEmployee = exports.dayStateOf = exports.noScanOf = exports.ATT_MODES = exports.ATT_NO_DEDUCT = exports.ATT_NO_SCAN = exports.ATT_NORMAL = exports.employedOn = exports.isWorkday = exports.holidaysBetween = exports.monthOf = exports.distanceMeters = exports.outIsNextDay = exports.atWorkDay = exports.lateEarlyOf = exports.minutesSince = exports.atLao = exports.clockOf = exports.currentPeriod = exports.todayLao = exports.nowLao = exports.workRulesOf = exports.buildRules = exports.workMinutesBetween = exports.halfRefOf = exports.dutyWindowOf = exports.windowOf = exports.parseDaysOff = exports.findCompany = exports.minutesOf = exports.HHMM = exports.PERIOD = exports.RESIGNED = exports.WORKING = exports.halfText = exports.halfOf = exports.HALF_LEAVES = exports.AFTERNOON_OFF = exports.MORNING_OFF = exports.BY_HR = exports.BY_SCAN = exports.ATTENDANCE_STATUSES = exports.UNPAID_LEAVE = exports.PAID_LEAVE = exports.PRESENT = void 0;
 const moment_1 = __importDefault(require("moment"));
 const sequelize_1 = require("sequelize");
 const company_1 = __importDefault(require("../../models/company"));
@@ -208,7 +208,19 @@ exports.isWorkday = isWorkday;
 const employedOn = (emp, date) => (!emp.start_date || String(emp.start_date) <= date)
     && (Number(emp.work_status) !== exports.RESIGNED || (!!emp.end_date && String(emp.end_date) >= date));
 exports.employedOn = employedOn;
-const dayStateOf = (date, workday, employed, row, today, grace) => {
+/**
+ * ຮູບແບບການເຂົ້າວຽກຂອງແຕ່ລະຄົນ (tbl_employee.attendance_mode — HR ຕັ້ງ):
+ * ATT_NORMAL ຕ້ອງສະແກນ, ຂາດ/ຊ້າ ຫັກຕາມນະໂຍບາຍ; ATT_NO_SCAN ບໍ່ຕ້ອງສະແກນ (ຫົວໜ້າ/ຜູ້ບໍລິຫານ) — ບໍ່ມີຂາດ/ຊ້າ, ບໍ່ເຕືອນສະແກນອອກ;
+ * ATT_NO_DEDUCT ສະແກນຄືເກົ່າ (ເຫັນຂາດ/ຊ້າ) ແຕ່ເງິນເດືອນບໍ່ຫັກຂາດ/ຊ້າ. ລາບໍ່ໄດ້ເງິນ ຍັງຫັກທຸກແບບ
+ */
+exports.ATT_NORMAL = 0;
+exports.ATT_NO_SCAN = 1;
+exports.ATT_NO_DEDUCT = 2;
+exports.ATT_MODES = [exports.ATT_NORMAL, exports.ATT_NO_SCAN, exports.ATT_NO_DEDUCT];
+const noScanOf = (emp) => Number(emp?.attendance_mode) === exports.ATT_NO_SCAN;
+exports.noScanOf = noScanOf;
+/** noScan = ບໍ່ຕ້ອງສະແກນ: ບໍ່ສະແກນ = exempt (ບໍ່ແມ່ນຂາດ / ລໍຖ້າ), ສະແກນຊ້າ = ມາວຽກ (ບໍ່ນັບຊ້າ) */
+const dayStateOf = (date, workday, employed, row, today, grace, noScan = false) => {
     if (!employed)
         return "none";
     if (row) {
@@ -216,6 +228,8 @@ const dayStateOf = (date, workday, employed, row, today, grace) => {
         if ((0, exports.halfOf)(row) && status !== exports.PRESENT) {
             if (date > today || !workday)
                 return Number(row.half_leave_status) === exports.UNPAID_LEAVE ? "unpaid" : "leave";
+            if (noScan)
+                return "exempt";
             return date === today ? "pending" : "absent";
         }
         if (status === exports.PAID_LEAVE)
@@ -224,12 +238,14 @@ const dayStateOf = (date, workday, employed, row, today, grace) => {
             return "unpaid";
         if (!workday)
             return "offwork";
-        return Number(row.late_minutes) > grace ? "late" : "present";
+        return !noScan && Number(row.late_minutes) > grace ? "late" : "present";
     }
     if (!workday)
         return "off";
     if (date > today)
         return "future";
+    if (noScan)
+        return "exempt";
     return date === today ? "pending" : "absent";
 };
 exports.dayStateOf = dayStateOf;

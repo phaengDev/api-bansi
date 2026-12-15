@@ -213,7 +213,7 @@ export const aiTools = (req: Request, employeeId: number, today: string, onPlans
     betaTool({
       name: "get_my_attendance",
       description:
-        "The employee's attendance for one month: every day with its state (present, late, absent, leave, day off, holiday, pending) and check-in/out times, plus the month summary (workdays, present, late days and minutes, absent days, leave days). Use for questions like how many days absent or late this month.",
+        "The employee's attendance for one month: every day with its state (present, late, absent, leave, day off, holiday, pending, exempt = this person does not need to scan, so a day without a scan is not an absence) and check-in/out times, plus the month summary (workdays, present, late days and minutes, absent days, leave days). Use for questions like how many days absent or late this month.",
       inputSchema: monthSchema,
       run: (args) => lookup(getMyAttendance, req, monthArg(args.month)),
     }),

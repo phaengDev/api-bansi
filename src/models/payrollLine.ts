@@ -33,6 +33,8 @@ class PayrollLine extends Model {
   public absent_days!: number;
   public late_days!: number;
   public late_minutes!: number;
+  /** ສຳເນົາຮູບແບບການເຂົ້າວຽກຂອງພະນັກງານ (ATT_* ໃນ workCalendar) — 1 / 2 = ບໍ່ຫັກຂາດ/ຊ້າ */
+  public attendance_mode!: number;
   public base_pay!: string;
   public absence_deduction!: string;
   public late_deduction!: string;
@@ -128,6 +130,8 @@ PayrollLine.init(
     absent_days: halfDays(),
     late_days: count(),
     late_minutes: count(),
+    /** ສຳເນົາ tbl_employee.attendance_mode ຕອນຄິດ: 1 ບໍ່ຕ້ອງສະແກນ / 2 ສະແກນແຕ່ບໍ່ຫັກ = ບໍ່ຫັກຂາດ ແລະ ຊ້າ (ລາບໍ່ໄດ້ເງິນຍັງຫັກ) */
+    attendance_mode: { type: DataTypes.TINYINT, allowNull: false, defaultValue: 0 },
     base_pay: money(),
     absence_deduction: money(),
     late_deduction: money(),

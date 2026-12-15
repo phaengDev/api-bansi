@@ -35,6 +35,8 @@ class Employee extends Model {
   public reports_to_id!: number | null;
   public branch_id!: number | null;
   public scan_any_branch!: number;
+  /** ຮູບແບບການເຂົ້າວຽກ — ATT_NORMAL 0 / ATT_NO_SCAN 1 / ATT_NO_DEDUCT 2 (workCalendar.ts) */
+  public attendance_mode!: number;
   public shift_id!: number | null;
   // ---- ຂໍ້ມູນເພີ່ມເຕີມ (ບໍ່ບັງຄັບ — ບໍລິສັດທີ່ບໍ່ໃຊ້ ປະໄວ້ຫວ່າງ) ----
   public nationality!: string | null;
@@ -125,6 +127,8 @@ Employee.init(
     branch_id: DataTypes.INTEGER,
     /** 1 = ສະແກນເຂົ້າ-ອອກວຽກໄດ້ທຸກສາຂາ (ຜູ້ຈັດການ, ກວດກາ) — 0 = ສະເພາະສາຂາຂອງຕົນ */
     scan_any_branch: { type: DataTypes.TINYINT, allowNull: false, defaultValue: 0 },
+    /** ຮູບແບບການເຂົ້າວຽກ (HR ຕັ້ງລາຍຄົນ): 0 ຕ້ອງສະແກນ, 1 ບໍ່ຕ້ອງສະແກນ (ຫົວໜ້າ/ຜູ້ບໍລິຫານ — ບໍ່ມີຂາດ/ຊ້າ), 2 ສະແກນ ແຕ່ບໍ່ຫັກຂາດ/ຊ້າ */
+    attendance_mode: { type: DataTypes.TINYINT, allowNull: false, defaultValue: 0 },
     /** ກະປະຈຳ (tbl_shift) — null = ເວລາປົກກະຕິຂອງສາຂາ/ບໍລິສັດ; ໃຊ້ເມື່ອບໍລິສັດເປີດ use_shifts */
     shift_id: DataTypes.INTEGER,
     nationality: DataTypes.STRING(60),

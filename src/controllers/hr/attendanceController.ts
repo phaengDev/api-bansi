@@ -18,7 +18,7 @@ import { notifyAllWorking } from "./notificationController";
 import {
   ATTENDANCE_STATUSES, BY_HR, BY_SCAN, HHMM, PERIOD, PRESENT, WORKING,
   atWorkDay, attendanceByEmployee, clockOf, currentPeriod, dayStateOf, distanceMeters, employedOn, findCompany,
-  halfOf, halfRefOf, isWorkday, lateEarlyOf, minutesSince, monthOf, nowLao, outIsNextDay, todayLao, windowOf,
+  halfOf, halfRefOf, isWorkday, lateEarlyOf, minutesSince, monthOf, noScanOf, nowLao, outIsNextDay, todayLao, windowOf,
   type DayState,
 } from "./workCalendar";
 import {
@@ -62,6 +62,8 @@ const employeeRef = (row: any) => {
     work_status: e.work_status,
     branch_id: e.branch_id ?? null,
     shift_id: e.shift_id ?? null,
+    /** ຮູບແບບການເຂົ້າວຽກ (ATT_*): 1 ບໍ່ຕ້ອງສະແກນ, 2 ສະແກນແຕ່ບໍ່ຫັກ */
+    attendance_mode: Number(e.attendance_mode) || 0,
   };
 };
 
@@ -487,7 +489,7 @@ export const getDailyAttendance = async (req: Request, res: Response) => {
         record: presentAttendance(row),
         half: halfRefOf(plan.rules, row),
         plan: planRef(plan),
-        state: dayStateOf(date, plan.workday, true, row, today, settings.late_grace_minutes),
+        state: dayStateOf(date, plan.workday, true, row, today, settings.late_grace_minutes, noScanOf(e)),
       };
     });
 

@@ -7,7 +7,7 @@ import ShiftRoster from "../../models/shiftRoster";
 import { accountSetting } from "../bansi/accountSettingController";
 import { loadTimeline, valueAt, type Timeline } from "./movementTimeline";
 import {
-  PRESENT, UNPAID_LEAVE, buildRules, dayStateOf, employedOn, findCompany, halfOf, holidaysBetween, parseDaysOff, workRulesOf,
+  PRESENT, UNPAID_LEAVE, buildRules, dayStateOf, employedOn, findCompany, halfOf, holidaysBetween, noScanOf, parseDaysOff, workRulesOf,
   type DayState, type EmploymentRef, type WorkRules,
 } from "./workCalendar";
 import type { CompanyRow } from "../../queries/settings";
@@ -79,7 +79,7 @@ export type Schedule = HrFeatures & {
 };
 
 /** ພະນັກງານທີ່ຕ້ອງໃຊ້ຄິດເວລາ */
-export type ScheduleEmployee = EmploymentRef & { _uuid: number; branch_id?: number | null; shift_id?: number | null };
+export type ScheduleEmployee = EmploymentRef & { _uuid: number; branch_id?: number | null; shift_id?: number | null; attendance_mode?: number | null };
 
 /**
  * ໂຫຼດທຸກຢ່າງທີ່ຕ້ອງໃຊ້ຄິດເວລາເຮັດວຽກໃນຊ່ວງ start–end — employeeIds = ຕາຕະລາງກະສະເພາະຄົນເຫຼົ່ານີ້ (null = ທຸກຄົນ)
@@ -197,6 +197,8 @@ export type MonthStats = {
   leave_days: number;
   unpaid_days: number;
   absent_days: number;
+  /** ມື້ເຮັດວຽກທີ່ບໍ່ໄດ້ສະແກນ ຂອງຄົນທີ່ບໍ່ຕ້ອງສະແກນ (ATT_NO_SCAN) — ບໍ່ແມ່ນຂາດ */
+  exempt_days: number;
   offday_work_days: number;
   /** ມື້ເຮັດວຽກທີ່ຍັງບໍ່ຮອດ (ລວມມື້ນີ້ທີ່ຍັງບໍ່ສະແກນ) */
   pending_days: number;
@@ -218,10 +220,11 @@ export const monthStatsOf = (
 ) => {
   const stats: MonthStats = {
     workdays: 0, employed_days: 0, present_days: 0, late_days: 0, late_minutes: 0, early_minutes: 0,
-    leave_days: 0, unpaid_days: 0, absent_days: 0, offday_work_days: 0, pending_days: 0,
+    leave_days: 0, unpaid_days: 0, absent_days: 0, exempt_days: 0, offday_work_days: 0, pending_days: 0,
     shift_days: 0, shift_allowance: 0, minutes_per_day: sched.base.minutesPerDay,
   };
   let workMinutes = 0;
+  const noScan = noScanOf(emp);
   const plans = dates.map((date) => planOf(sched, emp, date));
   const states: DayState[] = plans.map((plan) => {
     const { date, workday } = plan;
@@ -232,7 +235,7 @@ export const monthStatsOf = (
     }
     if (workday && employed) stats.employed_days++;
     const row = rows.get(date);
-    const state = dayStateOf(date, workday, employed, row, today, grace);
+    const state = dayStateOf(date, workday, employed, row, today, grace, noScan);
     if (!employed) return state;
     if (workday && halfOf(row)) {
       // ລາເຄິ່ງມື້: ເຄິ່ງທີ່ລາ 0.5 (ໄດ້ / ບໍ່ໄດ້ເງິນ) + ອີກເຄິ່ງ 0.5 ຕາມສະຖານະ (ມາວຽກ / ຂາດ / ຍັງບໍ່ຮອດ)
@@ -240,20 +243,23 @@ export const monthStatsOf = (
       else stats.leave_days += 0.5;
       if (state === "present" || state === "late") stats.present_days += 0.5;
       else if (state === "absent") stats.absent_days += 0.5;
+      else if (state === "exempt") stats.exempt_days += 0.5;
       else stats.pending_days += 0.5;
       if (state === "late") stats.late_days++;
     } else {
       if (state === "present" || state === "late") stats.present_days++;
       if (state === "late") stats.late_days++;
       if (state === "absent") stats.absent_days++;
+      if (state === "exempt") stats.exempt_days++;
       if (state === "offwork") stats.offday_work_days++;
       if (state === "pending" || state === "future") stats.pending_days++;
       if (workday && state === "leave") stats.leave_days++;
       if (workday && state === "unpaid") stats.unpaid_days++;
     }
     if (workday && row && Number(row.status) === PRESENT) {
-      const late = Number(row.late_minutes) || 0;
-      const early = Number(row.early_minutes) || 0;
+      // ບໍ່ຕ້ອງສະແກນ = ສະແກນຊ້າ / ອອກກ່ອນ ບໍ່ນັບ
+      const late = noScan ? 0 : Number(row.late_minutes) || 0;
+      const early = noScan ? 0 : Number(row.early_minutes) || 0;
       if (late > grace) stats.late_minutes += late;
       if (early > grace) stats.early_minutes += early;
       if (plan.shift && plan.shift.allowance > 0) {

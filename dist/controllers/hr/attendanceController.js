@@ -55,6 +55,8 @@ const employeeRef = (row) => {
         work_status: e.work_status,
         branch_id: e.branch_id ?? null,
         shift_id: e.shift_id ?? null,
+        /** ຮູບແບບການເຂົ້າວຽກ (ATT_*): 1 ບໍ່ຕ້ອງສະແກນ, 2 ສະແກນແຕ່ບໍ່ຫັກ */
+        attendance_mode: Number(e.attendance_mode) || 0,
     };
 };
 const decimal = (value) => (value === null || value === undefined ? null : Number(value));
@@ -474,7 +476,7 @@ const getDailyAttendance = async (req, res) => {
                 record: (0, exports.presentAttendance)(row),
                 half: (0, workCalendar_1.halfRefOf)(plan.rules, row),
                 plan: planRef(plan),
-                state: (0, workCalendar_1.dayStateOf)(date, plan.workday, true, row, today, settings.late_grace_minutes),
+                state: (0, workCalendar_1.dayStateOf)(date, plan.workday, true, row, today, settings.late_grace_minutes, (0, workCalendar_1.noScanOf)(e)),
             };
         });
         res.status(200).json({

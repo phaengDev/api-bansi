@@ -36,7 +36,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.deleteEmployeeDocument = exports.downloadEmployeeDocument = exports.uploadEmployeeDocuments = exports.updateEmployeeDocument = exports.DOC_TYPES = exports.deleteEmployee = exports.updateEmployee = exports.resetAppPassword = exports.createEmployee = exports.getEmployeeOption = exports.updateMyProfilePhoto = exports.getMyEmployee = exports.getEmployees = exports.findFull = void 0;
+exports.deleteEmployeeDocument = exports.downloadEmployeeDocument = exports.uploadEmployeeDocuments = exports.updateEmployeeDocument = exports.DOC_TYPES = exports.deleteEmployee = exports.updateEmployee = exports.resetAppPassword = exports.createEmployee = exports.setAttendanceMode = exports.getAttendanceModes = exports.getEmployeeOption = exports.updateMyProfilePhoto = exports.getMyEmployee = exports.getEmployees = exports.findFull = void 0;
 const planAccess_1 = require("../../middleware/planAccess");
 const path_1 = __importDefault(require("path"));
 const fs_1 = __importDefault(require("fs"));
@@ -70,6 +70,7 @@ const uploadFile_1 = require("../../utils/uploadFile");
 const bansiHelpers_1 = require("../bansi/bansiHelpers");
 const hrHelpers_1 = require("./hrHelpers");
 const attendanceController_1 = require("./attendanceController");
+const workCalendar_1 = require("./workCalendar");
 const advanceController_1 = require("./advanceController");
 const payrollController_1 = require("./payrollController");
 const tenant_1 = require("../../utils/tenant");
@@ -253,6 +254,63 @@ const getEmployeeOption = async (_req, res) => {
     }
 };
 exports.getEmployeeOption = getEmployeeOption;
+/**
+ * GET /employee/attendance-mode — ພະນັກງານ (ຍັງເຮັດວຽກ) ທີ່ HR ຍົກເວັ້ນ: ບໍ່ຕ້ອງສະແກນ (1) ຫຼື ສະແກນແຕ່ບໍ່ຫັກເງິນ (2).
+ * ສ່ວນຫຼາຍມີ 1–2 ຄົນຕໍ່ບໍລິສັດ (ຫົວໜ້າ / ຜູ້ບໍລິຫານ) — ຄົນອື່ນ = ຕ້ອງສະແກນຕາມປົກກະຕິ
+ */
+const getAttendanceModes = async (_req, res) => {
+    try {
+        const rows = await employee_1.default.findAll({
+            where: { work_status: WORKING, attendance_mode: { [sequelize_1.Op.ne]: workCalendar_1.ATT_NORMAL } },
+            attributes: ["_uuid", "emp_code", "first_name", "last_name", "gender", "profile", "attendance_mode", "updatedAt"],
+            include: [
+                { model: department_1.default, as: "department", attributes: ["_uuid", "depart_name"] },
+                { model: position_1.default, as: "position", attributes: ["_uuid", "position_name"] },
+            ],
+            order: [["emp_code", "ASC"]],
+        });
+        const data = rows.map((row) => {
+            const r = row.get({ plain: true });
+            return { ...r, profile_url: (0, hrHelpers_1.profileUrl)(r.profile) };
+        });
+        res.status(200).json({ data });
+    }
+    catch (error) {
+        (0, bansiHelpers_1.sendError)(res, error, "Error getting attendance modes");
+    }
+};
+exports.getAttendanceModes = getAttendanceModes;
+/**
+ * PUT /employee/attendance-mode/:id { mode } — HR ຕັ້ງຮູບແບບການເຂົ້າວຽກຂອງ 1 ຄົນ (0 = ກັບມາສະແກນຕາມປົກກະຕິ).
+ * ເກັບປະຫວັດຜ່ານ AUDIT.employeeUpdate; ໃບເງິນເດືອນຮ່າງຄິດໃໝ່ທັນທີ (ໃບທີ່ຈ່າຍແລ້ວບໍ່ປ່ຽນ)
+ */
+const setAttendanceMode = async (req, res) => {
+    try {
+        const mode = Number(req.body?.mode);
+        if (!workCalendar_1.ATT_MODES.includes(mode)) {
+            res.status(400).json({ message: "ຮູບແບບການເຂົ້າວຽກບໍ່ຖືກຕ້ອງ" });
+            return;
+        }
+        const row = await employee_1.default.findByPk(Number((0, bansiHelpers_1.decodeId)(req)), { attributes: ["_uuid", "work_status", "attendance_mode"] });
+        if (!row) {
+            res.status(404).json({ message: "ບໍ່ພົບພະນັກງານ" });
+            return;
+        }
+        if (mode !== workCalendar_1.ATT_NORMAL && Number(row.work_status) !== WORKING) {
+            res.status(400).json({ message: "ພະນັກງານຄົນນີ້ລາອອກແລ້ວ" });
+            return;
+        }
+        if (Number(row.attendance_mode) !== mode) {
+            await row.update({ attendance_mode: mode, updatedAt: new Date() });
+            await (0, payrollController_1.syncDraftPayrolls)([row._uuid]);
+        }
+        res.status(200).json({ data: { _uuid: row._uuid, attendance_mode: mode } });
+    }
+    catch (error) {
+        (0, bansiHelpers_1.sendError)(res, error, "Error saving attendance mode");
+    }
+};
+exports.setAttendanceMode = setAttendanceMode;
 const text = (value, max) => String(value ?? "").trim().slice(0, max) || null;
 /**
  * ຂໍ້ມູນຈາກ body (multipart — ທຸກຄ່າເປັນຂໍ້ຄວາມ). existing = ແຖວເດີມຕອນແກ້ໄຂ: ຖັນທີ່ບໍ່ສົ່ງມາ ໃຊ້ຄ່າເດີມກວດ
@@ -367,6 +425,12 @@ const parseInput = async (body, existing, directEdit = false) => {
     }
     if (has("scan_any_branch"))
         input.scan_any_branch = Number(body.scan_any_branch) === 1 ? 1 : 0;
+    if (has("attendance_mode")) {
+        const mode = Number(body.attendance_mode) || workCalendar_1.ATT_NORMAL;
+        if (!workCalendar_1.ATT_MODES.includes(mode))
+            return { error: "ຮູບແບບການເຂົ້າວຽກບໍ່ຖືກຕ້ອງ" };
+        input.attendance_mode = mode;
+    }
     if (has("shift_id")) {
         const shiftId = Number(body.shift_id) || null;
         if (shiftId) {
