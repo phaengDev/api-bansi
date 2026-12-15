@@ -85,6 +85,15 @@ export const presentAttendance = (row: Attendance | null | undefined) => {
   };
 };
 
+/**
+ * ແຖວການເຂົ້າວຽກທີ່ສົ່ງໃຫ້ເຈົ້າຕົວ (app): ຄົນທີ່ HR ຕັ້ງໃຫ້ບໍ່ຕ້ອງສະແກນ ບໍ່ມີມາຊ້າ / ອອກກ່ອນ — app ບໍ່ສະແດງ ແລະ ບໍ່ເວົ້າ
+ * "ມາຊ້າ" (ລຸ້ນເກົ່າກໍ່ຄືກັນ). ໃນ DB ຍັງເກັບນາທີຈິງໄວ້ (HR ເຫັນໃນໜ້າເວັບ ຖ້າປ່ຽນກັບມາສະແກນປົກກະຕິ)
+ */
+const selfAttendance = (row: Attendance | null | undefined, noScan: boolean) => {
+  const record = presentAttendance(row);
+  return record && noScan ? { ...record, late_minutes: 0, early_minutes: 0 } : record;
+};
+
 /** ກະກາງຄືນ: ສະແກນອອກໄດ້ຮອດ (ນາທີ) ຫຼັງເວລາເລີກກະ — ກາຍນີ້ = ການສະແກນຂອງມື້ໃໝ່ */
 const OVERNIGHT_OUT_WINDOW = 6 * 60;
 
@@ -326,7 +335,7 @@ export const scanAttendance = async (req: Request, res: Response) => {
       // ບໍ່ລໍຖ້າ — ການສະແກນຕ້ອງໄວ; ບໍ່ມີໃບຮ່າງຂອງເດືອນ = ບໍ່ເຮັດຫຍັງ
       void syncDraftPayrollForDates([date], [employee._uuid]);
 
-      const record = presentAttendance(saved);
+      const record = selfAttendance(saved, noScanOf(employee));
       res.status(200).json({
         message: kind === "in" ? "ສະແກນເຂົ້າວຽກສຳເລັດ" : "ສະແກນອອກວຽກສຳເລັດ",
         data: {
@@ -396,6 +405,7 @@ export const getMyAttendance = async (req: Request, res: Response) => {
     const zone = zones?.own ?? null;
     const { plan } = active;
     const usual = usualScheduleOf(sched, emp, today);
+    const noScan = noScanOf(emp);
 
     res.status(200).json({
       employee: employeeRef(employee),
@@ -423,7 +433,7 @@ export const getMyAttendance = async (req: Request, res: Response) => {
         holiday: plan.holiday,
         shift: plan.shift,
         overnight: plan.rules.overnight,
-        record: presentAttendance(active.row),
+        record: selfAttendance(active.row, noScan),
         // ລາເຄິ່ງມື້ມື້ນີ້: ເຄິ່ງທີ່ລາ + ເວລາທີ່ຕ້ອງມາວຽກ
         half: halfRefOf(plan.rules, active.row),
       },
@@ -448,7 +458,7 @@ export const getMyAttendance = async (req: Request, res: Response) => {
         holiday: plans[i].holiday,
         shift: plans[i].shift,
         state: states[i],
-        record: presentAttendance(rows.get(date)),
+        record: selfAttendance(rows.get(date), noScan),
         half: halfRefOf(plans[i].rules, rows.get(date)),
       })),
       summary: stats,

@@ -77,6 +77,14 @@ const presentAttendance = (row) => {
     };
 };
 exports.presentAttendance = presentAttendance;
+/**
+ * ແຖວການເຂົ້າວຽກທີ່ສົ່ງໃຫ້ເຈົ້າຕົວ (app): ຄົນທີ່ HR ຕັ້ງໃຫ້ບໍ່ຕ້ອງສະແກນ ບໍ່ມີມາຊ້າ / ອອກກ່ອນ — app ບໍ່ສະແດງ ແລະ ບໍ່ເວົ້າ
+ * "ມາຊ້າ" (ລຸ້ນເກົ່າກໍ່ຄືກັນ). ໃນ DB ຍັງເກັບນາທີຈິງໄວ້ (HR ເຫັນໃນໜ້າເວັບ ຖ້າປ່ຽນກັບມາສະແກນປົກກະຕິ)
+ */
+const selfAttendance = (row, noScan) => {
+    const record = (0, exports.presentAttendance)(row);
+    return record && noScan ? { ...record, late_minutes: 0, early_minutes: 0 } : record;
+};
 /** ກະກາງຄືນ: ສະແກນອອກໄດ້ຮອດ (ນາທີ) ຫຼັງເວລາເລີກກະ — ກາຍນີ້ = ການສະແກນຂອງມື້ໃໝ່ */
 const OVERNIGHT_OUT_WINDOW = 6 * 60;
 /**
@@ -313,7 +321,7 @@ const scanAttendance = async (req, res) => {
             await t.commit();
             // ບໍ່ລໍຖ້າ — ການສະແກນຕ້ອງໄວ; ບໍ່ມີໃບຮ່າງຂອງເດືອນ = ບໍ່ເຮັດຫຍັງ
             void (0, payrollController_1.syncDraftPayrollForDates)([date], [employee._uuid]);
-            const record = (0, exports.presentAttendance)(saved);
+            const record = selfAttendance(saved, (0, workCalendar_1.noScanOf)(employee));
             res.status(200).json({
                 message: kind === "in" ? "ສະແກນເຂົ້າວຽກສຳເລັດ" : "ສະແກນອອກວຽກສຳເລັດ",
                 data: {
@@ -385,6 +393,7 @@ const getMyAttendance = async (req, res) => {
         const zone = zones?.own ?? null;
         const { plan } = active;
         const usual = (0, workSchedule_1.usualScheduleOf)(sched, emp, today);
+        const noScan = (0, workCalendar_1.noScanOf)(emp);
         res.status(200).json({
             employee: employeeRef(employee),
             company: company && {
@@ -411,7 +420,7 @@ const getMyAttendance = async (req, res) => {
                 holiday: plan.holiday,
                 shift: plan.shift,
                 overnight: plan.rules.overnight,
-                record: (0, exports.presentAttendance)(active.row),
+                record: selfAttendance(active.row, noScan),
                 // ລາເຄິ່ງມື້ມື້ນີ້: ເຄິ່ງທີ່ລາ + ເວລາທີ່ຕ້ອງມາວຽກ
                 half: (0, workCalendar_1.halfRefOf)(plan.rules, active.row),
             },
@@ -436,7 +445,7 @@ const getMyAttendance = async (req, res) => {
                 holiday: plans[i].holiday,
                 shift: plans[i].shift,
                 state: states[i],
-                record: (0, exports.presentAttendance)(rows.get(date)),
+                record: selfAttendance(rows.get(date), noScan),
                 half: (0, workCalendar_1.halfRefOf)(plans[i].rules, rows.get(date)),
             })),
             summary: stats,
