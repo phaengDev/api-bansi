@@ -18,6 +18,8 @@ class SalaryAdvance extends Model {
   public employee_id!: number;
   public requested_amount!: string;
   public amount!: string;
+  /** ສະກຸນເງິນເດືອນຂອງບໍລິສັດຕອນຂໍ (null = ກີບ) — ຈ່າຍ / ຮັບຄືນ / ຫັກໃນເງິນເດືອນ ເປັນສະກຸນນີ້ */
+  public currency_id!: number | null;
   public installments!: number;
   public monthly_deduction!: string;
   public start_period!: string;
@@ -55,6 +57,7 @@ SalaryAdvance.init(
     },
     requested_amount: money(),
     amount: money(),
+    currency_id: DataTypes.INTEGER,
     installments: {
       type: DataTypes.TINYINT,
       allowNull: false,

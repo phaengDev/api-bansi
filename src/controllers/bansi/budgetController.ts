@@ -177,8 +177,13 @@ const spendOf = (rows: any[], convert: Converter) => {
   return { byCategory, bySub, missingRate };
 };
 
-/** ຄ່າໃຊ້ຈ່າຍເງິນເດືອນຂອງບໍລິສັດ = ເງິນເດືອນລວມ + ປກສ ສ່ວນບໍລິສັດ (ກົງກັບແຖວລາຍຈ່າຍໃນໃບລົງບັນຊີ PAYROLL) */
-const payrollCost = (row: any) => round2((Number(row.total_gross) || 0) + (Number(row.total_sso_employer) || 0));
+/**
+ * ຄ່າໃຊ້ຈ່າຍເງິນເດືອນຂອງບໍລິສັດເປັນກີບ = ເງິນເດືອນລວມ + ປກສ ສ່ວນບໍລິສັດ (ກົງກັບແຖວລາຍຈ່າຍໃນໃບລົງບັນຊີ PAYROLL);
+ * ໃບສະກຸນຕ່າງປະເທດ = ເງິນເດືອນລວມ × ອັດຕາຂອງໃບ + ປກສ ບໍລິສັດ (ກີບ)
+ */
+const payrollCost = (row: any) => (Number(row.currency_id) > 0
+  ? round2(round2((Number(row.total_gross) || 0) * (Number(row.fx_rate) || 0)) + (Number(row.total_sso_employer_lak) || 0))
+  : round2((Number(row.total_gross) || 0) + (Number(row.total_sso_employer) || 0)));
 
 /** ໃບເງິນເດືອນທີ່ຈ່າຍແລ້ວໃນປີການເງິນ ຖ້າປະເພດນີ້ (ຫຼື ທຸກປະເພດ) ຮັບເງິນເດືອນ — ຍັງບໍ່ໄດ້ຕັ້ງປະເພດ = ບໍ່ນັບ */
 const payrollsIn = async (fiscal: Fiscal, onlyCategory?: number) => {
@@ -186,7 +191,7 @@ const payrollsIn = async (fiscal: Fiscal, onlyCategory?: number) => {
   if (!categoryId || (onlyCategory && onlyCategory !== categoryId)) return { categoryId: null, rows: [] as any[] };
   const rows = await Payroll.findAll({
     where: { status: 2, pay_date: { [Op.between]: [fiscal.start_date, fiscal.end_date] } },
-    attributes: ["_uuid", "number", "pay_date", "period", "description", "total_gross", "total_sso_employer"],
+    attributes: ["_uuid", "number", "pay_date", "period", "description", "total_gross", "total_sso_employer", "currency_id", "fx_rate", "total_sso_employer_lak"],
     order: [["pay_date", "DESC"]],
     raw: true,
   });

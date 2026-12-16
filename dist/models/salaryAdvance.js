@@ -33,6 +33,7 @@ SalaryAdvance.init({
     },
     requested_amount: money(),
     amount: money(),
+    currency_id: sequelize_1.DataTypes.INTEGER,
     installments: {
         type: sequelize_1.DataTypes.TINYINT,
         allowNull: false,

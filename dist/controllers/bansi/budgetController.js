@@ -190,8 +190,13 @@ const spendOf = (rows, convert) => {
     }
     return { byCategory, bySub, missingRate };
 };
-/** ຄ່າໃຊ້ຈ່າຍເງິນເດືອນຂອງບໍລິສັດ = ເງິນເດືອນລວມ + ປກສ ສ່ວນບໍລິສັດ (ກົງກັບແຖວລາຍຈ່າຍໃນໃບລົງບັນຊີ PAYROLL) */
-const payrollCost = (row) => (0, glCore_1.round2)((Number(row.total_gross) || 0) + (Number(row.total_sso_employer) || 0));
+/**
+ * ຄ່າໃຊ້ຈ່າຍເງິນເດືອນຂອງບໍລິສັດເປັນກີບ = ເງິນເດືອນລວມ + ປກສ ສ່ວນບໍລິສັດ (ກົງກັບແຖວລາຍຈ່າຍໃນໃບລົງບັນຊີ PAYROLL);
+ * ໃບສະກຸນຕ່າງປະເທດ = ເງິນເດືອນລວມ × ອັດຕາຂອງໃບ + ປກສ ບໍລິສັດ (ກີບ)
+ */
+const payrollCost = (row) => (Number(row.currency_id) > 0
+    ? (0, glCore_1.round2)((0, glCore_1.round2)((Number(row.total_gross) || 0) * (Number(row.fx_rate) || 0)) + (Number(row.total_sso_employer_lak) || 0))
+    : (0, glCore_1.round2)((Number(row.total_gross) || 0) + (Number(row.total_sso_employer) || 0)));
 /** ໃບເງິນເດືອນທີ່ຈ່າຍແລ້ວໃນປີການເງິນ ຖ້າປະເພດນີ້ (ຫຼື ທຸກປະເພດ) ຮັບເງິນເດືອນ — ຍັງບໍ່ໄດ້ຕັ້ງປະເພດ = ບໍ່ນັບ */
 const payrollsIn = async (fiscal, onlyCategory) => {
     const { budget_category_id: categoryId } = await (0, payrollRules_1.loadPayrollSettings)();
@@ -199,7 +204,7 @@ const payrollsIn = async (fiscal, onlyCategory) => {
         return { categoryId: null, rows: [] };
     const rows = await payroll_1.default.findAll({
         where: { status: 2, pay_date: { [sequelize_1.Op.between]: [fiscal.start_date, fiscal.end_date] } },
-        attributes: ["_uuid", "number", "pay_date", "period", "description", "total_gross", "total_sso_employer"],
+        attributes: ["_uuid", "number", "pay_date", "period", "description", "total_gross", "total_sso_employer", "currency_id", "fx_rate", "total_sso_employer_lak"],
         order: [["pay_date", "DESC"]],
         raw: true,
     });

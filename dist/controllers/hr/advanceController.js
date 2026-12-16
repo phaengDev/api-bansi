@@ -60,6 +60,7 @@ const notificationController_1 = require("./notificationController");
 const payrollController_1 = require("./payrollController");
 const payCycle_1 = require("./payCycle");
 const payrollRules_1 = require("./payrollRules");
+const payCurrency_1 = require("./payCurrency");
 const workCalendar_1 = require("./workCalendar");
 const accountingDesk_1 = require("./accountingDesk");
 const accountingAccess_1 = require("../../middleware/accountingAccess");
@@ -68,9 +69,11 @@ const accountingAccess_1 = require("../../middleware/accountingAccess");
  * - ພະນັກງານ (app ມືຖື): GET/POST /advance/me, PUT /advance/me/cancel/:id — ສະເພາະຂອງຕົນເອງ, ຕາມເງື່ອນໄຂຢູ່ຕັ້ງຄ່າເງິນເດືອນ
  * - HR: POST /advance/fetch, GET /advance/:id, POST /advance/create, PUT /advance/approve|reject|cancel/:id,
  *   PUT /advance/pay|unpay/:id, PUT /advance/schedule/:id, POST /advance/repay/:id, DELETE /advance/repayment/:id
- * ຈ່າຍເງິນ = ເງິນອອກຈາກບັນຊີເງິນຄັງສະກຸນກີບ + ລົງບັນຊີ ໜີ້ ເງິນລ່ວງໜ້າພະນັກງານ. ຫັກຄືນຜ່ານເງິນເດືອນ (payrollRules → ໃບເງິນເດືອນ):
+ * ຈ່າຍເງິນ = ເງິນອອກຈາກບັນຊີເງິນຄັງສະກຸນຂອງໃບເບີກ + ລົງບັນຊີ ໜີ້ ເງິນລ່ວງໜ້າພະນັກງານ. ຫັກຄືນຜ່ານເງິນເດືອນ (payrollRules → ໃບເງິນເດືອນ):
  * ຈ່າຍເງິນເດືອນ = applyPayrollRepayments, ຍົກເລີກການຈ່າຍ = reversePayrollRepayments.
  * ບໍລິສັດທີ່ບໍ່ມີໂມດູນບັນຊີ (companyHasAccounting): HR ຈ່າຍ / ຮັບຄືນ ຈົບເລີຍ — ບໍ່ເລືອກບັນຊີເງິນຄັງ ແລະ ບໍ່ລົງບັນຊີ (account_id = null)
+ * ສະກຸນ: ໃບເບີກໃໝ່ = ສະກຸນເງິນເດືອນໃນຕັ້ງຄ່າ (currency_id, null = ກີບ) — ຍອດ, ການຫັກຈາກເງິນເດືອນ ແລະ ບັນຊີທີ່ຈ່າຍ / ຮັບຄືນ ເປັນສະກຸນນັ້ນ
+ * (ປ່ຽນສະກຸນເງິນເດືອນບໍ່ໄດ້ ຂະນະມີໃບເບີກ ລໍຖ້າ / ອະນຸມັດ / ກຳລັງຫັກ)
  */
 const PENDING = 1;
 const APPROVED = 2;
@@ -96,13 +99,19 @@ const employeeInclude = {
     ],
 };
 const n = (value) => Number(value) || 0;
-const kipText = (value) => `₭ ${Math.round(n(value)).toLocaleString("en-US")}`;
+/** ຍອດເງິນ (ປັດ 2 ຕຳແໜ່ງ — ໃບກີບເປັນຈຳນວນເຕັມຢູ່ແລ້ວ) */
+const money = (value) => (0, payCurrency_1.roundMoney)(value, 2);
 const text = (value) => String(value ?? "").trim().slice(0, 255) || null;
-const leftOf = (row) => Math.max(0, Math.round(n(row.amount) - n(row.repaid)));
+const leftOf = (row) => Math.max(0, money(n(row.amount) - n(row.repaid)));
+/** ສະກຸນຂອງໃບເບີກ (null = ກີບ) */
+const fxOf = (row) => (row ? (0, payCurrency_1.currencyFx)(row.currency_id) : Promise.resolve(payCurrency_1.BASE_FX));
+/** ປັດຂຶ້ນ / ລົງ ຕາມທົດສະນິຍົມຂອງສະກຸນ */
+const ceilTo = (value, decimals) => Math.ceil((0, payCurrency_1.roundMoney)(value * 10 ** decimals, 6)) / 10 ** decimals;
+const floorTo = (value, decimals) => Math.floor((0, payCurrency_1.roundMoney)(value * 10 ** decimals, 6)) / 10 ** decimals;
 const periodText = (period) => (0, moment_1.default)(`${period}-01`).format("MM/YYYY");
 const docNumber = (id) => `ADV-${String(id).padStart(5, "0")}`;
-/** ຫັກຕໍ່ເດືອນ — ປັດຂຶ້ນ ບໍ່ໃຫ້ເຫຼືອເສດໃນງວດສຸດທ້າຍ */
-const monthlyOf = (amount, installments) => Math.ceil(amount / Math.max(1, installments));
+/** ຫັກຕໍ່ເດືອນ — ປັດຂຶ້ນ (ຕາມທົດສະນິຍົມຂອງສະກຸນ) ບໍ່ໃຫ້ເຫຼືອເສດໃນງວດສຸດທ້າຍ */
+const monthlyOf = (amount, installments, decimals) => ceilTo(amount / Math.max(1, installments), decimals);
 const present = (row) => {
     const { employee, repayments, account, ...r } = row.get({ plain: true });
     return {
@@ -153,8 +162,8 @@ const exposureOf = async (employeeId, excludeId, t) => {
     });
     return rows.reduce((sum, r) => sum + leftOf(r), 0);
 };
-/** ຍອດສູງສຸດທີ່ເບີກໄດ້ຕາມຕັ້ງຄ່າ (null = ບໍ່ຈຳກັດ) */
-const limitOf = (basicSalary, percent) => (percent > 0 ? Math.floor((n(basicSalary) * percent) / 100) : null);
+/** ຍອດສູງສຸດທີ່ເບີກໄດ້ຕາມຕັ້ງຄ່າ (null = ບໍ່ຈຳກັດ) — ເງິນເດືອນພື້ນຖານເປັນສະກຸນເງິນເດືອນ */
+const limitOf = (basicSalary, percent, decimals) => (percent > 0 ? floorTo((n(basicSalary) * percent) / 100, decimals) : null);
 const notifyAdvance = (row, title, lines, actor, push = true) => (0, notificationController_1.notify)([{
         employee_id: Number(row.employee_id),
         type: "advance",
@@ -164,8 +173,8 @@ const notifyAdvance = (row, title, lines, actor, push = true) => (0, notificatio
         createdbyid: actor,
         push,
     }]);
-/** ບັນຊີເງິນຄັງທີ່ຮັບ/ຈ່າຍເງິນເບີກ (ລັອກແຖວ) — ຕ້ອງເປີດໃຊ້ງານ ແລະ ເປັນສະກຸນກີບ */
-const lakAccountOf = async (accountId, t) => {
+/** ບັນຊີເງິນຄັງທີ່ຮັບ/ຈ່າຍເງິນເບີກ (ລັອກແຖວ) — ຕ້ອງເປີດໃຊ້ງານ ແລະ ເປັນສະກຸນຂອງໃບເບີກ */
+const cashAccountOf = async (accountId, fx, t) => {
     const account = await treasuryAcount_1.default.findByPk(accountId, { transaction: t, lock: t.LOCK.UPDATE });
     if (!account || Number(account.status) !== 1)
         return { error: "ບັນຊີເງິນຄັງບໍ່ມີ ຫຼື ປິດໃຊ້ງານແລ້ວ" };
@@ -173,8 +182,9 @@ const lakAccountOf = async (accountId, t) => {
         include: [{ model: currencyModel_1.default, as: "currency", attributes: ["_id", "name"] }],
         transaction: t,
     });
-    if (!(0, glCore_1.isBaseCurrency)(type?.currency))
-        return { error: "ເງິນເບີກລ່ວງໜ້າໃຊ້ໄດ້ສະເພາະບັນຊີສະກຸນກີບ (LAK)" };
+    if ((await (0, payCurrency_1.currencyFx)(type?.currency?._id)).currency_id !== fx.currency_id) {
+        return { error: `ເງິນເບີກນີ້ເປັນສະກຸນ ${fx.code} — ໃຊ້ໄດ້ສະເພາະບັນຊີສະກຸນ ${fx.code}` };
+    }
     return account;
 };
 /** ເດືອນຮ່າງທີ່ກະທົບຈາກການປ່ຽນເງິນເບີກຂອງຄົນນີ້ — ຄິດເງິນເດືອນຂອງຄົນນັ້ນໃໝ່ */
@@ -206,14 +216,16 @@ const getMyAdvances = async (req, res) => {
         const data = rows.map(present).map((r) => ({
             ...r, repayments: r.repayments?.filter((p) => Number(p.status ?? salaryAdvanceRepayment_1.REPAY_CONFIRMED) !== salaryAdvanceRepayment_1.REPAY_PENDING),
         }));
-        const limit = limitOf(employee.basic_salary, settings.advance_max_percent);
+        const fx = await (0, payCurrency_1.currencyFx)(settings.currency_id);
+        const limit = limitOf(employee.basic_salary, settings.advance_max_percent, fx.decimals);
         res.status(200).json({
             data,
-            balance: data.filter((r) => Number(r.status) === payrollRules_1.ADVANCE_ACTIVE).reduce((sum, r) => sum + r.balance, 0),
+            balance: money(data.filter((r) => Number(r.status) === payrollRules_1.ADVANCE_ACTIVE).reduce((sum, r) => sum + r.balance, 0)),
+            currency: (0, payCurrency_1.fxJson)(fx),
             rules: {
                 enabled: settings.advance_enabled,
                 max_percent: settings.advance_max_percent,
-                max_amount: limit === null ? null : Math.max(0, limit - exposure),
+                max_amount: limit === null ? null : Math.max(0, money(limit - exposure)),
                 max_installments: settings.advance_max_installments,
                 start_period: startPeriod,
                 pending: data.some((r) => Number(r.status) === PENDING),
@@ -239,7 +251,8 @@ const createMyAdvance = async (req, res) => {
         if (!settings.advance_enabled)
             return fail("ບໍລິສັດປິດການຂໍເບີກເງິນລ່ວງໜ້າຜ່ານແອັບ — ຕິດຕໍ່ HR");
         const body = req.body || {};
-        const amount = Math.round(n(body.amount));
+        const fx = await (0, payCurrency_1.currencyFx)(settings.currency_id);
+        const amount = (0, payCurrency_1.roundMoney)(body.amount, fx.decimals);
         const installments = Number(body.installments ?? 1);
         const reason = text(body.reason);
         if (amount <= 0)
@@ -252,24 +265,25 @@ const createMyAdvance = async (req, res) => {
         if (await salaryAdvance_1.default.count({ where: { employee_id: employee._uuid, status: PENDING } })) {
             return fail("ທ່ານມີຄຳຂໍເບີກທີ່ລໍຖ້າອະນຸມັດຢູ່ແລ້ວ");
         }
-        const limit = limitOf(employee.basic_salary, settings.advance_max_percent);
+        const limit = limitOf(employee.basic_salary, settings.advance_max_percent, fx.decimals);
         if (limit !== null) {
-            const available = Math.max(0, limit - (await exposureOf(employee._uuid)));
+            const available = Math.max(0, money(limit - (await exposureOf(employee._uuid))));
             if (amount > available)
-                return fail(`ເບີກໄດ້ອີກບໍ່ເກີນ ${kipText(available)} (${settings.advance_max_percent}% ຂອງເງິນເດືອນ ລົບຍອດທີ່ຄ້າງຢູ່)`);
+                return fail(`ເບີກໄດ້ອີກບໍ່ເກີນ ${(0, payCurrency_1.moneyText)(available, fx)} (${settings.advance_max_percent}% ຂອງເງິນເດືອນ ລົບຍອດທີ່ຄ້າງຢູ່)`);
         }
         const row = await salaryAdvance_1.default.create({
             employee_id: employee._uuid,
             requested_amount: amount,
             amount,
             installments,
-            monthly_deduction: monthlyOf(amount, installments),
+            monthly_deduction: monthlyOf(amount, installments, fx.decimals),
+            currency_id: fx.currency_id,
             start_period: await openPeriodFrom(),
             reason,
             status: PENDING,
             source: FROM_APP,
         });
-        await (0, approvers_1.notifyApprovers)("advance", employee._uuid, row._uuid, `💵 ${(0, approvers_1.fullName)(employee)} ຂໍເບີກເງິນລ່ວງໜ້າ`, `${kipText(amount)} · ຜ່ອນ ${installments} ເດືອນ\n${reason}`);
+        await (0, approvers_1.notifyApprovers)("advance", employee._uuid, row._uuid, `💵 ${(0, approvers_1.fullName)(employee)} ຂໍເບີກເງິນລ່ວງໜ້າ`, `${(0, payCurrency_1.moneyText)(amount, fx)} · ຜ່ອນ ${installments} ເດືອນ\n${reason}`);
         res.status(200).json({ message: "ສົ່ງຄຳຂໍເບີກເງິນແລ້ວ — ລໍຖ້າ HR ອະນຸມັດ", data: present(row) });
     }
     catch (error) {
@@ -343,7 +357,7 @@ const getAdvances = async (req, res) => {
                 settled: countOf(SETTLED),
                 rejected: countOf(REJECTED),
                 cancelled: countOf(CANCELLED),
-                outstanding: Math.round(n(counts.find((c) => Number(c.status) === payrollRules_1.ADVANCE_ACTIVE)?.left)),
+                outstanding: money(counts.find((c) => Number(c.status) === payrollRules_1.ADVANCE_ACTIVE)?.left),
             },
         });
     }
@@ -368,8 +382,8 @@ const getAdvance = async (req, res) => {
 };
 exports.getAdvance = getAdvance;
 /** ຍອດ / ຈຳນວນງວດ / ເດືອນເລີ່ມຫັກ ຈາກຟອມຂອງ HR — ບໍ່ສົ່ງ = ຄ່າເດີມ */
-const scheduleOf = async (body, fallback) => {
-    const amount = body.amount === undefined || body.amount === "" ? fallback.amount : Math.round(n(body.amount));
+const scheduleOf = async (body, fallback, decimals) => {
+    const amount = body.amount === undefined || body.amount === "" ? fallback.amount : (0, payCurrency_1.roundMoney)(body.amount, decimals);
     const installments = body.installments === undefined || body.installments === "" ? fallback.installments : Number(body.installments);
     const wanted = String(body.start_period ?? fallback.start_period ?? "");
     if (amount <= 0)
@@ -393,7 +407,8 @@ const createAdvance = async (req, res) => {
         const reason = text(body.reason);
         if (!reason)
             return fail("ກະລຸນາປ້ອນເຫດຜົນ");
-        const schedule = await scheduleOf(body, { amount: 0, installments: 1 });
+        const fx = await (0, payCurrency_1.currencyFx)((await (0, payrollRules_1.loadPayrollSettings)()).currency_id);
+        const schedule = await scheduleOf(body, { amount: 0, installments: 1 }, fx.decimals);
         if ("error" in schedule)
             return fail(schedule.error);
         const actor = Number((0, bansiHelpers_1.actorOf)(req)) || null;
@@ -402,7 +417,8 @@ const createAdvance = async (req, res) => {
             requested_amount: schedule.amount,
             amount: schedule.amount,
             installments: schedule.installments,
-            monthly_deduction: monthlyOf(schedule.amount, schedule.installments),
+            monthly_deduction: monthlyOf(schedule.amount, schedule.installments, fx.decimals),
+            currency_id: fx.currency_id,
             start_period: schedule.start_period,
             reason,
             status: APPROVED,
@@ -424,7 +440,7 @@ const alertAccountingToPay = async (row, actor) => {
     const employee = await employee_1.default.findByPk(row.employee_id, { attributes: ["emp_code", "first_name", "last_name"] });
     await (0, accountingDesk_1.notifyAccounting)({
         title: "ເງິນເບີກລ່ວງໜ້າ ລໍຖ້າບັນຊີຈ່າຍ 💵",
-        body: `${employee ? `${employee.emp_code} ${(0, approvers_1.fullName)(employee)} · ` : ""}${kipText(row.amount)} · ຜ່ອນ ${row.installments} ເດືອນ`,
+        body: `${employee ? `${employee.emp_code} ${(0, approvers_1.fullName)(employee)} · ` : ""}${(0, payCurrency_1.moneyText)(row.amount, await fxOf(row))} · ຜ່ອນ ${row.installments} ເດືອນ`,
         ref: `acct:advance:${row._uuid}`, actorId: actor,
     });
 };
@@ -441,7 +457,8 @@ const approveAdvance = async (req, res) => {
             return;
         }
         const body = req.body || {};
-        const schedule = await scheduleOf(body, { amount: n(row.amount), installments: Number(row.installments), start_period: row.start_period });
+        const fx = await fxOf(row);
+        const schedule = await scheduleOf(body, { amount: n(row.amount), installments: Number(row.installments), start_period: row.start_period }, fx.decimals);
         if ("error" in schedule) {
             res.status(400).json({ message: schedule.error });
             return;
@@ -451,7 +468,7 @@ const approveAdvance = async (req, res) => {
         await row.update({
             amount: schedule.amount,
             installments: schedule.installments,
-            monthly_deduction: monthlyOf(schedule.amount, schedule.installments),
+            monthly_deduction: monthlyOf(schedule.amount, schedule.installments, fx.decimals),
             start_period: schedule.start_period,
             status: APPROVED,
             review_note: note,
@@ -460,7 +477,7 @@ const approveAdvance = async (req, res) => {
             updatedAt: new Date(),
         });
         await notifyAdvance(row, "ຄຳຂໍເບີກເງິນໄດ້ຮັບການອະນຸມັດແລ້ວ ✅", [
-            `${kipText(schedule.amount)} · ຜ່ອນ ${schedule.installments} ເດືອນ ເລີ່ມຫັກ ${periodText(schedule.start_period)}`,
+            `${(0, payCurrency_1.moneyText)(schedule.amount, fx)} · ຜ່ອນ ${schedule.installments} ເດືອນ ເລີ່ມຫັກ ${periodText(schedule.start_period)}`,
             (await (0, accountingAccess_1.companyHasAccounting)()) ? "ລໍຖ້າບັນຊີຈ່າຍເງິນ" : "ລໍຖ້າຈ່າຍເງິນ",
             note,
         ], actor);
@@ -487,7 +504,7 @@ const rejectAdvance = async (req, res) => {
         const actor = Number((0, bansiHelpers_1.actorOf)(req)) || null;
         const note = text(req.body?.note);
         await row.update({ status: REJECTED, review_note: note, reviewedbyid: actor, reviewedAt: new Date(), updatedAt: new Date() });
-        await notifyAdvance(row, "ຄຳຂໍເບີກເງິນບໍ່ໄດ້ຮັບການອະນຸມັດ", [kipText(row.amount), note], actor);
+        await notifyAdvance(row, "ຄຳຂໍເບີກເງິນບໍ່ໄດ້ຮັບການອະນຸມັດ", [(0, payCurrency_1.moneyText)(row.amount, await fxOf(row)), note], actor);
         await reply(res, row._uuid, "ປະຕິເສດຄຳຂໍແລ້ວ");
     }
     catch (error) {
@@ -510,7 +527,7 @@ const cancelAdvance = async (req, res) => {
         const actor = Number((0, bansiHelpers_1.actorOf)(req)) || null;
         const note = text(req.body?.note);
         await row.update({ status: CANCELLED, review_note: note ?? row.review_note, updatedAt: new Date() });
-        await notifyAdvance(row, "ເງິນເບີກຖືກຍົກເລີກ", [kipText(row.amount), note], actor);
+        await notifyAdvance(row, "ເງິນເບີກຖືກຍົກເລີກ", [(0, payCurrency_1.moneyText)(row.amount, await fxOf(row)), note], actor);
         await reply(res, row._uuid, "ຍົກເລີກແລ້ວ");
     }
     catch (error) {
@@ -519,7 +536,7 @@ const cancelAdvance = async (req, res) => {
 };
 exports.cancelAdvance = cancelAdvance;
 /**
- * PUT /advance/pay/:id { account_id, pay_date? } — ຈ່າຍເງິນເບີກ: ເງິນອອກຈາກບັນຊີເງິນຄັງສະກຸນກີບ (ຍອດໃຊ້ໄດ້ຕ້ອງພໍ)
+ * PUT /advance/pay/:id { account_id, pay_date? } — ຈ່າຍເງິນເບີກ: ເງິນອອກຈາກບັນຊີເງິນຄັງສະກຸນຂອງໃບເບີກ (ຍອດໃຊ້ໄດ້ຕ້ອງພໍ)
  * + ລົງບັນຊີ ໜີ້ ເງິນລ່ວງໜ້າພະນັກງານ / ມີ ເງິນສົດ-ທະນາຄານ. ໃບເງິນເດືອນຮ່າງຂອງຄົນນີ້ຂຶ້ນງວດຫັກທັນທີ
  */
 const payAdvance = async (req, res) => {
@@ -539,11 +556,12 @@ const payAdvance = async (req, res) => {
         if ("error" in payDate)
             return fail(400, payDate.error);
         const amount = n(row.amount);
+        const fx = await fxOf(row);
         const hasBooks = await (0, accountingAccess_1.companyHasAccounting)();
         const accountId = hasBooks ? Number(body.account_id) : null;
         if (accountId !== null && !Number.isInteger(accountId))
             return fail(400, "ກະລຸນາເລືອກບັນຊີທີ່ຈ່າຍເງິນ");
-        const account = accountId === null ? null : await lakAccountOf(accountId, t);
+        const account = accountId === null ? null : await cashAccountOf(accountId, fx, t);
         if (account && "error" in account)
             return fail(400, account.error);
         if (account && n(account.balance_treasury) < amount)
@@ -568,10 +586,10 @@ const payAdvance = async (req, res) => {
         await t.commit();
         await syncEmployee(row);
         await notifyAdvance(row, "ຈ່າຍເງິນເບີກລ່ວງໜ້າໃຫ້ແລ້ວ 💵", [
-            `${kipText(amount)} · ຫັກຈາກເງິນເດືອນ ${kipText(row.monthly_deduction)}/ເດືອນ ເລີ່ມ ${periodText(row.start_period)}`,
+            `${(0, payCurrency_1.moneyText)(amount, fx)} · ຫັກຈາກເງິນເດືອນ ${(0, payCurrency_1.moneyText)(row.monthly_deduction, fx)}/ເດືອນ ເລີ່ມ ${periodText(row.start_period)}`,
         ], actor);
         await (0, accountingDesk_1.notifyUser)(row.reviewedbyid, {
-            title: hasBooks ? "ບັນຊີຈ່າຍເງິນເບີກແລ້ວ ✅" : "ຈ່າຍເງິນເບີກແລ້ວ ✅", body: `${who} · ${kipText(amount)} · ${number}`.trim(), ref: `hr-advance:${row._uuid}`, actorId: actor,
+            title: hasBooks ? "ບັນຊີຈ່າຍເງິນເບີກແລ້ວ ✅" : "ຈ່າຍເງິນເບີກແລ້ວ ✅", body: `${who} · ${(0, payCurrency_1.moneyText)(amount, fx)} · ${number}`.trim(), ref: `hr-advance:${row._uuid}`, actorId: actor,
         });
         await reply(res, row._uuid, "ຈ່າຍເງິນເບີກແລ້ວ");
     }
@@ -636,12 +654,13 @@ const updateAdvanceSchedule = async (req, res) => {
         if (Number(row.status) !== payrollRules_1.ADVANCE_ACTIVE)
             return fail("ປ່ຽນແຜນໄດ້ສະເພາະລາຍການທີ່ກຳລັງຫັກຄືນ");
         const body = req.body || {};
+        const fx = await fxOf(row);
         const left = leftOf(row);
         const installments = body.installments === undefined || body.installments === "" ? null : Number(body.installments);
         if (installments !== null && (!Number.isInteger(installments) || installments < 1 || installments > MAX_INSTALLMENTS)) {
             return fail(`ຈຳນວນງວດຕ້ອງຢູ່ລະຫວ່າງ 1–${MAX_INSTALLMENTS} ເດືອນ`);
         }
-        const monthly = installments !== null ? monthlyOf(left, installments) : Math.round(n(body.monthly_deduction ?? row.monthly_deduction));
+        const monthly = installments !== null ? monthlyOf(left, installments, fx.decimals) : (0, payCurrency_1.roundMoney)(body.monthly_deduction ?? row.monthly_deduction, fx.decimals);
         if (monthly <= 0)
             return fail("ຫັກຕໍ່ເດືອນຕ້ອງຫຼາຍກວ່າ 0");
         const wanted = String(body.start_period ?? row.start_period);
@@ -654,7 +673,7 @@ const updateAdvanceSchedule = async (req, res) => {
             updatedAt: new Date(),
         });
         await syncEmployee(row);
-        await notifyAdvance(row, "ແຜນຫັກຄືນເງິນເບີກປ່ຽນແລ້ວ", [`ຫັກ ${kipText(monthly)}/ເດືອນ · ເລີ່ມ ${periodText(row.start_period)} · ຄ້າງ ${kipText(left)}`], Number((0, bansiHelpers_1.actorOf)(req)) || null, false);
+        await notifyAdvance(row, "ແຜນຫັກຄືນເງິນເບີກປ່ຽນແລ້ວ", [`ຫັກ ${(0, payCurrency_1.moneyText)(monthly, fx)}/ເດືອນ · ເລີ່ມ ${periodText(row.start_period)} · ຄ້າງ ${(0, payCurrency_1.moneyText)(left, fx)}`], Number((0, bansiHelpers_1.actorOf)(req)) || null, false);
         await reply(res, row._uuid, "ປ່ຽນແຜນຫັກຄືນແລ້ວ");
     }
     catch (error) {
@@ -664,23 +683,24 @@ const updateAdvanceSchedule = async (req, res) => {
 exports.updateAdvanceSchedule = updateAdvanceSchedule;
 /** ບວກ/ລົບຍອດທີ່ຄືນແລ້ວ ແລະ ປັບສະຖານະ (ຄົບ = ຄືນຄົບແລ້ວ, ຍັງບໍ່ຄົບ = ກຳລັງຫັກຄືນ); ຄືນ true ເມື່ອຫາກໍ່ຄືນຄົບ */
 const applyRepaid = async (row, delta, t) => {
-    const repaid = Math.max(0, Math.round(n(row.repaid) + delta));
-    const done = repaid >= Math.round(n(row.amount));
+    const repaid = Math.max(0, money(n(row.repaid) + delta));
+    const done = repaid >= money(row.amount);
     const settledNow = done && Number(row.status) !== SETTLED;
     await row.update({ repaid, status: done ? SETTLED : payrollRules_1.ADVANCE_ACTIVE, settledAt: done ? row.settledAt ?? new Date() : null, updatedAt: new Date() }, { transaction: t });
     return settledNow;
 };
-const notifySettled = (rows, actor) => (0, notificationController_1.notify)(rows.map((row) => ({
+const notifySettled = async (rows, actor) => (0, notificationController_1.notify)(await Promise.all(rows.map(async (row) => ({
     employee_id: Number(row.employee_id),
     type: "advance",
     title: "ຄືນເງິນເບີກລ່ວງໜ້າຄົບແລ້ວ ✅",
-    body: `${row.number ?? ""} · ${kipText(row.amount)}`.trim(),
+    body: `${row.number ?? ""} · ${(0, payCurrency_1.moneyText)(row.amount, await fxOf(row))}`.trim(),
     ref: `advance:${row._uuid}`,
     createdbyid: actor,
-})));
+}))));
 /** ແຈ້ງພະນັກງານວ່າໄດ້ຮັບເງິນທີ່ສົ່ງຄືນແລ້ວ (+ ຄືນຄົບ) */
 const notifyRepaid = async (row, amount, settled, actor) => {
-    await notifyAdvance(row, "ໄດ້ຮັບເງິນເບີກທີ່ສົ່ງຄືນແລ້ວ ✅", [`${kipText(amount)} · ຄົງເຫຼືອ ${kipText(leftOf(row))}`], actor);
+    const fx = await fxOf(row);
+    await notifyAdvance(row, "ໄດ້ຮັບເງິນເບີກທີ່ສົ່ງຄືນແລ້ວ ✅", [`${(0, payCurrency_1.moneyText)(amount, fx)} · ຄົງເຫຼືອ ${(0, payCurrency_1.moneyText)(leftOf(row), fx)}`], actor);
     if (settled)
         await notifySettled([row], actor);
 };
@@ -704,12 +724,13 @@ const repayAdvance = async (req, res) => {
         if (Number(row.status) !== payrollRules_1.ADVANCE_ACTIVE)
             return fail(400, "ຮັບຄືນໄດ້ສະເພາະລາຍການທີ່ກຳລັງຫັກຄືນ");
         const body = req.body || {};
-        const amount = Math.round(n(body.amount));
-        const left = Math.max(0, leftOf(row) - (await pendingRepaidOf(row._uuid, t)));
+        const fx = await fxOf(row);
+        const amount = (0, payCurrency_1.roundMoney)(body.amount, fx.decimals);
+        const left = Math.max(0, money(leftOf(row) - (await pendingRepaidOf(row._uuid, t))));
         if (amount <= 0)
             return fail(400, "ກະລຸນາປ້ອນຈຳນວນເງິນ");
         if (amount > left)
-            return fail(400, `ຮັບຄືນໄດ້ບໍ່ເກີນຍອດຄ້າງ ${kipText(left)} (ລວມທີ່ລໍຖ້າບັນຊີຢືນຢັນແລ້ວ)`);
+            return fail(400, `ຮັບຄືນໄດ້ບໍ່ເກີນຍອດຄ້າງ ${(0, payCurrency_1.moneyText)(left, fx)} (ລວມທີ່ລໍຖ້າບັນຊີຢືນຢັນແລ້ວ)`);
         const date = (0, journalHelpers_1.entryDateOf)(body.repay_date, "ວັນທີຮັບຄືນ");
         if ("error" in date)
             return fail(400, date.error);
@@ -732,7 +753,7 @@ const repayAdvance = async (req, res) => {
         const employee = await employee_1.default.findByPk(row.employee_id, { attributes: ["emp_code", "first_name", "last_name"] });
         await (0, accountingDesk_1.notifyAccounting)({
             title: "ຮັບເງິນຄືນຈາກພະນັກງານ ລໍຖ້າບັນຊີຢືນຢັນ 💰",
-            body: `${employee ? `${employee.emp_code} ${(0, approvers_1.fullName)(employee)} · ` : ""}${kipText(amount)} · ${row.number ?? ""}`.trim(),
+            body: `${employee ? `${employee.emp_code} ${(0, approvers_1.fullName)(employee)} · ` : ""}${(0, payCurrency_1.moneyText)(amount, fx)} · ${row.number ?? ""}`.trim(),
             ref: `acct:repay:${repayment._uuid}`, actorId: actor,
         });
         await reply(res, row._uuid, "ບັນທຶກແລ້ວ — ລໍຖ້າບັນຊີຢືນຢັນເງິນເຂົ້າ");
@@ -745,7 +766,7 @@ const repayAdvance = async (req, res) => {
 exports.repayAdvance = repayAdvance;
 /**
  * PUT /advance/repayment/confirm/:id { account_id, repay_date? } — ບັນຊີຢືນຢັນວ່າເງິນທີ່ພະນັກງານສົ່ງຄືນເຂົ້າບັນຊີແລ້ວ:
- * ເງິນເຂົ້າບັນຊີເງິນຄັງສະກຸນກີບ + ລົງບັນຊີ ໜີ້ ເງິນສົດ-ທະນາຄານ / ມີ ເງິນລ່ວງໜ້າພະນັກງານ + ນັບໃນຍອດຄືນ. ເກີນຍອດຄ້າງ (ເຊັ່ນ
+ * ເງິນເຂົ້າບັນຊີເງິນຄັງສະກຸນຂອງໃບເບີກ + ລົງບັນຊີ ໜີ້ ເງິນສົດ-ທະນາຄານ / ມີ ເງິນລ່ວງໜ້າພະນັກງານ + ນັບໃນຍອດຄືນ. ເກີນຍອດຄ້າງ (ເຊັ່ນ
  * ເງິນເດືອນຫັກໄປແລ້ວລະຫວ່າງລໍ) = error → ສົ່ງຄືນ HR
  */
 const confirmAdvanceRepayment = async (req, res) => {
@@ -761,9 +782,10 @@ const confirmAdvanceRepayment = async (req, res) => {
         const row = await salaryAdvance_1.default.findByPk(repayment.advance_id, { transaction: t, lock: t.LOCK.UPDATE });
         if (!row || Number(row.status) !== payrollRules_1.ADVANCE_ACTIVE)
             return fail(400, "ເງິນເບີກນີ້ບໍ່ໄດ້ກຳລັງຫັກຄືນແລ້ວ — ສົ່ງຄືນ HR");
-        const amount = Math.round(n(repayment.amount));
+        const fx = await fxOf(row);
+        const amount = money(repayment.amount);
         if (amount > leftOf(row))
-            return fail(400, `ຍອດຄ້າງເຫຼືອ ${kipText(leftOf(row))} ໜ້ອຍກວ່າທີ່ບັນທຶກ — ສົ່ງຄືນ HR ໃຫ້ແກ້`);
+            return fail(400, `ຍອດຄ້າງເຫຼືອ ${(0, payCurrency_1.moneyText)(leftOf(row), fx)} ໜ້ອຍກວ່າທີ່ບັນທຶກ — ສົ່ງຄືນ HR ໃຫ້ແກ້`);
         const body = req.body || {};
         const date = (0, journalHelpers_1.entryDateOf)(body.repay_date ?? repayment.repay_date, "ວັນທີຮັບຄືນ");
         if ("error" in date)
@@ -771,7 +793,7 @@ const confirmAdvanceRepayment = async (req, res) => {
         const accountId = (await (0, accountingAccess_1.companyHasAccounting)()) ? Number(body.account_id) : null;
         if (accountId !== null && !Number.isInteger(accountId))
             return fail(400, "ກະລຸນາເລືອກບັນຊີທີ່ເງິນເຂົ້າ");
-        const account = accountId === null ? null : await lakAccountOf(accountId, t);
+        const account = accountId === null ? null : await cashAccountOf(accountId, fx, t);
         if (account && "error" in account)
             return fail(400, account.error);
         const actor = Number((0, bansiHelpers_1.actorOf)(req)) || null;
@@ -792,7 +814,7 @@ const confirmAdvanceRepayment = async (req, res) => {
         await notifyRepaid(row, amount, settled, actor);
         await (0, accountingDesk_1.notifyUser)(repayment.createdbyid, {
             title: account ? "ບັນຊີຢືນຢັນຮັບເງິນຄືນແລ້ວ ✅" : "ຢືນຢັນຮັບເງິນຄືນແລ້ວ ✅",
-            body: [row.number, kipText(amount), account?.acountName].filter(Boolean).join(" · "),
+            body: [row.number, (0, payCurrency_1.moneyText)(amount, fx), account?.acountName].filter(Boolean).join(" · "),
             ref: `hr-advance:${row._uuid}`, actorId: actor,
         });
         await reply(res, row._uuid, settled ? "ຮັບຄືນຄົບແລ້ວ" : "ຢືນຢັນຮັບເງິນແລ້ວ");
@@ -822,7 +844,7 @@ const rejectAdvanceRepayment = async (req, res) => {
         const row = await salaryAdvance_1.default.findByPk(repayment.advance_id);
         await repayment.destroy();
         await (0, accountingDesk_1.notifyUser)(repayment.createdbyid, {
-            title: "ບັນຊີບໍ່ຢືນຢັນການຮັບເງິນຄືນ ↩️", body: `${row?.number ?? ""} · ${kipText(repayment.amount)} — ${note}`.trim(),
+            title: "ບັນຊີບໍ່ຢືນຢັນການຮັບເງິນຄືນ ↩️", body: `${row?.number ?? ""} · ${(0, payCurrency_1.moneyText)(repayment.amount, await fxOf(row))} — ${note}`.trim(),
             ref: `hr-advance:${repayment.advance_id}`, actorId: actor,
         });
         if (row)
@@ -891,7 +913,7 @@ exports.deleteAdvanceRepayment = deleteAdvanceRepayment;
 const applyPayrollRepayments = async (payroll, lines, date, actor, t) => {
     const settled = [];
     for (const line of lines) {
-        let left = Math.round(n(line.advance_deduction));
+        let left = money(line.advance_deduction);
         if (left <= 0)
             continue;
         const rows = await salaryAdvance_1.default.findAll({
@@ -912,7 +934,7 @@ const applyPayrollRepayments = async (payroll, lines, date, actor, t) => {
             }, { transaction: t });
             if (await applyRepaid(row, portion, t))
                 settled.push(row);
-            left -= portion;
+            left = money(left - portion);
         }
         if (left > 0)
             throw new AdvanceMismatch(`${line.emp_code} ${line.employee_name}: ຍອດຫັກເງິນເບີກເກີນຍອດຄ້າງ — ກົດ "ຄິດໄລ່ໃໝ່" ກ່ອນຈ່າຍ`);

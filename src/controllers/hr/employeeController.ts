@@ -38,6 +38,8 @@ import { selfEmployee, selfEmployeeId } from "./attendanceController";
 import { ATT_MODES, ATT_NORMAL } from "./workCalendar";
 import { advanceBalanceOf, closeAdvancesOfResigned } from "./advanceController";
 import { syncDraftPayrolls } from "./payrollController";
+import { companyPayFx } from "./payrollRules";
+import { moneyText } from "./payCurrency";
 import { runAsSystem } from "../../utils/tenant";
 import { nextNumber } from "../../queries/numbers";
 
@@ -569,7 +571,7 @@ export const updateEmployee = async (req: Request<{ id: string }>, res: Response
     res.status(200).json({
       message: "Successfully updated employee",
       data: await findFull(row._uuid),
-      ...(advanceBalance > 0 ? { warning: `ຍັງມີເງິນເບີກຄ້າງ ₭ ${advanceBalance.toLocaleString("en-US")} — ຈະຫັກໃນເງິນເດືອນງວດສຸດທ້າຍ, ສ່ວນທີ່ຫັກບໍ່ໝົດ ຮັບຄືນເປັນເງິນສົດ` } : {}),
+      ...(advanceBalance > 0 ? { warning: `ຍັງມີເງິນເບີກຄ້າງ ${moneyText(advanceBalance, await companyPayFx())} — ຈະຫັກໃນເງິນເດືອນງວດສຸດທ້າຍ, ສ່ວນທີ່ຫັກບໍ່ໝົດ ຮັບຄືນເປັນເງິນສົດ` } : {}),
     });
   } catch (error) {
     discardProfile(req);

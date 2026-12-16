@@ -52,6 +52,7 @@ const bansiHelpers_1 = require("../bansi/bansiHelpers");
 const payments_1 = require("../../queries/hr/payments");
 const menus_1 = require("../../queries/menus");
 const users_1 = require("../../queries/users");
+const payCurrency_1 = require("./payCurrency");
 /**
  * ໂຕະບັນຊີ — ວຽກເງິນທີ່ HR ສົ່ງມາໃຫ້ບັນຊີຈ່າຍ / ຮັບ (ຫຼັກ: HR ບໍ່ແຕະເງິນ):
  * ໃບເງິນເດືອນທີ່ສົ່ງໃຫ້ບັນຊີ, ເງິນເບີກທີ່ອະນຸມັດແລ້ວລໍຖ້າຈ່າຍ, ເງິນທີ່ພະນັກງານສົ່ງຄືນລໍຖ້າຢືນຢັນເຂົ້າບັນຊີ.
@@ -126,33 +127,37 @@ const getAccountingPending = async (_req, res) => {
         const [payrolls, advances, repayments] = await Promise.all([
             payroll_1.default.findAll({
                 where: { status: payroll_1.PAYROLL_SUBMITTED },
-                attributes: ["_uuid", "period", "start_date", "end_date", "employees", "total_gross", "total_net", "total_tax", "total_sso_employee", "total_sso_employer", "total_other_deduction", "total_advance_deduction", "submittedbyid", "submittedAt"],
+                attributes: ["_uuid", "period", "start_date", "end_date", "employees", "total_gross", "total_net", "total_tax", "total_sso_employee", "total_sso_employer", "total_other_deduction", "total_advance_deduction", "submittedbyid", "submittedAt", "currency_id", "fx_rate", "total_sso_employee_lak", "total_sso_employer_lak", "total_tax_lak"],
                 order: [["period", "ASC"]],
                 raw: true,
             }),
             salaryAdvance_1.default.findAll({ where: { status: ADVANCE_APPROVED }, include: [employeeBrief], order: [["reviewedAt", "ASC"], ["_uuid", "ASC"]] }),
             salaryAdvanceRepayment_1.default.findAll({
                 where: { status: salaryAdvanceRepayment_1.REPAY_PENDING },
-                include: [{ model: salaryAdvance_1.default, as: "advance", attributes: ["_uuid", "number", "amount", "repaid"], include: [employeeBrief] }],
+                include: [{ model: salaryAdvance_1.default, as: "advance", attributes: ["_uuid", "number", "amount", "repaid", "currency_id"], include: [employeeBrief] }],
                 order: [["repay_date", "ASC"], ["_uuid", "ASC"]],
             }),
         ]);
         const nameOf = await (0, users_1.userNames)(payrolls.map((p) => p.submittedbyid), advances.map((a) => a.reviewedbyid), repayments.map((r) => r.createdbyid));
         const data = {
-            payrolls: payrolls.map((p) => ({
+            // ສະກຸນຂອງແຕ່ລະໃບ (ເງິນເດືອນ / ເບີກ) — ໜ້າເວັບສະແດງສັນຍາລັກ ແລະ ກັ່ນບັນຊີທີ່ຈ່າຍຕາມສະກຸນ
+            payrolls: await Promise.all(payrolls.map(async (p) => ({
                 _uuid: p._uuid, period: p.period, start_date: p.start_date ?? null, end_date: p.end_date ?? null, employees: Number(p.employees), total_net: n(p.total_net), total_gross: n(p.total_gross),
                 total_tax: n(p.total_tax), total_sso_employee: n(p.total_sso_employee), total_sso_employer: n(p.total_sso_employer),
                 total_other_deduction: n(p.total_other_deduction), total_advance_deduction: n(p.total_advance_deduction),
-                submitted_by: nameOf(p.submittedbyid), submittedAt: p.submittedAt,
-            })),
-            advances: advances.map((a) => ({
+                total_sso_employee_lak: n(p.total_sso_employee_lak), total_sso_employer_lak: n(p.total_sso_employer_lak), total_tax_lak: n(p.total_tax_lak),
+                submitted_by: nameOf(p.submittedbyid), submittedAt: p.submittedAt, currency: (0, payCurrency_1.fxJson)(await (0, payCurrency_1.payrollFxOf)(p)),
+            }))),
+            advances: await Promise.all(advances.map(async (a) => ({
                 _uuid: a._uuid, employee: who(a.employee), employee_id: a.employee_id, amount: n(a.amount), installments: Number(a.installments),
                 monthly_deduction: n(a.monthly_deduction), start_period: a.start_period, reason: a.reason, approved_by: nameOf(a.reviewedbyid), approvedAt: a.reviewedAt,
-            })),
-            repayments: repayments.map((r) => ({
+                currency: (0, payCurrency_1.fxJson)(await (0, payCurrency_1.currencyFx)(a.currency_id)),
+            }))),
+            repayments: await Promise.all(repayments.map(async (r) => ({
                 _uuid: r._uuid, advance_id: r.advance_id, number: r.advance?.number ?? null, employee: who(r.advance?.employee), amount: n(r.amount),
                 repay_date: r.repay_date, note: r.note, left: Math.max(0, n(r.advance?.amount) - n(r.advance?.repaid)), recorded_by: nameOf(r.createdbyid),
-            })),
+                currency: (0, payCurrency_1.fxJson)(await (0, payCurrency_1.currencyFx)(r.advance?.currency_id)),
+            }))),
         };
         res.status(200).json({
             ...data,

@@ -177,6 +177,7 @@ exports.AUDIT = {
     employeeAppPassword: (0, audit_1.audit)({ ...employee, action: "password" }),
     payrollSubmit: (0, audit_1.audit)({ ...payroll, action: "submit", fields: ["status", "total_net"] }),
     payrollRecall: (0, audit_1.audit)({ ...payroll, action: "recall", fields: ["status"] }),
+    payrollRate: (0, audit_1.audit)({ ...payroll, action: "update", fields: ["currency_id", "fx_rate", "fx_rate_manual"] }),
     payrollReturn: (0, audit_1.audit)({ ...payroll, action: "return", fields: ["status", "return_note"] }),
     payrollPay: (0, audit_1.audit)({ ...payroll, action: "pay", fields: ["status"] }),
     payrollUnpay: (0, audit_1.audit)({ ...payroll, action: "unpay", fields: ["status"] }),

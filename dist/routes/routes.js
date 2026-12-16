@@ -731,6 +731,7 @@ router.post("/payroll/fetch", salaryAccess_1.requireSalaryAccess, payrollControl
 router.post("/payroll/tax-report", salaryAccess_1.requireSalaryAccess, payrollController_1.getPayrollTaxReport);
 router.post("/payroll/create", salaryAccess_1.requireSalaryAccess, (0, permission_1.requirePermission)("creates"), payrollController_1.createPayroll);
 router.put("/payroll/recalc/:id", salaryAccess_1.requireSalaryAccess, (0, permission_1.requirePermission)("updates"), payrollController_1.recalcPayroll);
+router.put("/payroll/rate/:id", salaryAccess_1.requireSalaryAccess, (0, permission_1.requirePermission)("updates"), auditRoutes_1.AUDIT.payrollRate, payrollController_1.setPayrollRate);
 router.post("/payroll/line/preview/:id", salaryAccess_1.requireSalaryAccess, payrollController_1.previewPayrollLine);
 router.put("/payroll/line/:id", salaryAccess_1.requireSalaryAccess, (0, permission_1.requirePermission)("updates"), auditRoutes_1.AUDIT.payrollLineUpdate, payrollController_1.updatePayrollLine);
 router.delete("/payroll/line/:id", salaryAccess_1.requireSalaryAccess, (0, permission_1.requirePermission)("deletes"), auditRoutes_1.AUDIT.payrollLineDelete, payrollController_1.deletePayrollLine);

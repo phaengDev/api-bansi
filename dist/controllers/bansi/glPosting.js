@@ -50,6 +50,7 @@ const typeTreasury_1 = __importDefault(require("../../models/typeTreasury"));
 const journalEntry_1 = __importDefault(require("../../models/journalEntry"));
 const journalLine_1 = __importDefault(require("../../models/journalLine"));
 const journalHelpers_1 = require("./journalHelpers");
+const currencies_1 = require("../../queries/currencies");
 const glCore_1 = require("./glCore");
 /**
  * ກົດການລົງບັນຊີອັດຕະໂນມັດຂອງເອກະສານ (source_type → ແຖວໜີ້/ມີ):
@@ -186,13 +187,35 @@ const roleOrNull = async (role, t) => {
     }
 };
 /**
- * ເງິນເດືອນທີ່ຈ່າຍແລ້ວ (ບັນຊີສະກຸນກີບເທົ່ານັ້ນ) — ແຖວທີ່ເປັນ 0 ບໍ່ລົງ ແລະ ບໍ່ຕ້ອງຜູກບົດບາດຂອງມັນ.
+ * ແຖວ FX ທີ່ເຮັດໃຫ້ໜີ້ = ມີ ເປັນກີບ (ຄືກັບ glCore.buildLines ແປງແຕ່ລະແຖວ): ເສດປັດຂອງອາກອນ / ປກສ ທີ່ຄິດເປັນກີບແລ້ວແປງເປັນສະກຸນເງິນເດືອນ
+ * ແລະ ສ່ວນຕ່າງອັດຕາລະຫວ່າງວັນລົງລາຍຈ່າຍ (ອັດຕາຂອງໃບ) ກັບວັນທີຈ່າຍ (ອັດຕາຂອງບັນຊີເງິນ) → ກຳໄລ / ຂາດທຶນອັດຕາແລກປ່ຽນ
+ */
+const fxBalanced = async (lines, t) => {
+    const live = lines.filter((l) => (0, glCore_1.round2)(l.amount) !== 0);
+    // ໜີ້ − ມີ ເປັນກີບ; ຍອດຕິດລົບ = ສະຫຼັບຝັ່ງ (ຄືກັບ buildLines)
+    const diff = (0, glCore_1.round2)(live.reduce((n, l) => {
+        const base = (0, glCore_1.round2)((0, glCore_1.round2)(Math.abs(l.amount)) * (Number(l.rate) > 0 ? Number(l.rate) : 1));
+        return n + ((l.side === glCore_1.DEBIT) === (l.amount > 0) ? base : -base);
+    }, 0));
+    if (!diff)
+        return live;
+    return [
+        ...live,
+        diff > 0
+            ? { accountId: await (0, glCore_1.roleAccountId)("FX_GAIN", t), side: glCore_1.CREDIT, amount: diff, description: "ສ່ວນຕ່າງອັດຕາແລກປ່ຽນ — ເງິນເດືອນ" }
+            : { accountId: await (0, glCore_1.roleAccountId)("FX_LOSS", t), side: glCore_1.DEBIT, amount: -diff, description: "ສ່ວນຕ່າງອັດຕາແລກປ່ຽນ — ເງິນເດືອນ" },
+    ];
+};
+/**
+ * ເງິນເດືອນທີ່ຈ່າຍແລ້ວ — ແຖວທີ່ເປັນ 0 ບໍ່ລົງ ແລະ ບໍ່ຕ້ອງຜູກບົດບາດຂອງມັນ.
  * ຫຼັກຄ້າງຮັບຄ້າງຈ່າຍ (ລາຍຈ່າຍຂຶ້ນໃນເດືອນທີ່ຮອບເງິນເດືອນສິ້ນສຸດ — ຜູ້ໃຊ້ເລືອກ: ມື້ຫຼັງວັນຕັດຮອບບໍ່ລົງຄ້າງຈ່າຍແຍກ):
  * - ຈ່າຍໃນເດືອນດຽວກັບວັນສິ້ນຮອບ = ໃບດຽວ "PAYROLL" ວັນທີຈ່າຍ: ໜີ້ ລາຍຈ່າຍເງິນເດືອນ + ປກສ ບໍລິສັດ / ມີ ເງິນ (ສຸດທິ), ປກສ,
  *   ອາກອນ, ຫັກອື່ນ, ເງິນເບີກ
  * - ຈ່າຍໃນເດືອນຫຼັງ = 2 ໃບ: "PAYROLL_ACCRUAL" ວັນສິ້ນຮອບ (ຄືກັນ ແຕ່ສຸດທິ ມີ ເງິນເດືອນຄ້າງຈ່າຍ) ແລະ
  *   "PAYROLL" ວັນທີຈ່າຍ: ໜີ້ ເງິນເດືອນຄ້າງຈ່າຍ / ມີ ເງິນ
  * ວັນສິ້ນຮອບຢູ່ໃນງວດທີ່ປິດແລ້ວ, ຍັງບໍ່ຜູກ "ເງິນເດືອນຄ້າງຈ່າຍ" ຫຼື ສຸດທິເປັນ 0 → ໃບດຽວວັນທີຈ່າຍ (ບໍ່ກັ້ນການຈ່າຍເງິນເດືອນ)
+ * ໃບສະກຸນຕ່າງປະເທດ (row.currency_id): ແຖວເງິນເດືອນ / ຫັກອື່ນ / ເງິນເບີກ / ຄ້າງຈ່າຍ ເປັນສະກຸນນັ້ນ × ອັດຕາຂອງໃບ (fx_rate),
+ * ເງິນສົດ-ທະນາຄານ × ອັດຕາວັນທີຈ່າຍ, ປກສ / ອາກອນ ເປັນກີບທີ່ຄິດໄວ້ (*_lak — ນຳສົ່ງລັດເປັນກີບ); ສ່ວນຕ່າງ = ແຖວ FX (fxBalanced)
  */
 const postPayroll = async (row, t, actorId) => {
     if (!(await (0, glCore_1.glReady)(t)))
@@ -200,44 +223,58 @@ const postPayroll = async (row, t, actorId) => {
     const date = String(row.pay_date);
     const cash = await (0, exports.treasurySide)(Number(row.account_id), date, t);
     const value = (field) => (0, glCore_1.round2)(Number(row[field]) || 0);
-    const employer = value("total_sso_employer");
+    const foreign = Number(row.currency_id) > 0;
+    const payRate = Number(row.fx_rate);
+    if (foreign && !(payRate > 0))
+        throw new glCore_1.GlError(`ໃບເງິນເດືອນ ${row.number ?? ""} ບໍ່ມີອັດຕາແລກປ່ຽນ`.trim());
+    /** ແຖວເປັນສະກຸນຂອງໃບ (ໃບກີບ = ແຖວກີບທຳມະດາ) */
+    const inPay = foreign ? { currencyId: Number(row.currency_id), rate: payRate } : {};
+    // ປກສ / ອາກອນ ເປັນກີບ — ໃບກີບ = ຍອດຂອງໃບ (ໃບເກົ່າບໍ່ມີ *_lak)
+    const kip = (field) => (foreign ? value(`${field}_lak`) : value(field));
+    const employer = kip("total_sso_employer");
     const net = value("total_net");
     const debits = [];
     const credits = [];
-    const add = async (list, role, side, amount) => {
+    const add = async (list, role, side, amount, extra = {}) => {
         if (amount)
-            list.push({ accountId: await (0, glCore_1.roleAccountId)(role, t), side, amount });
+            list.push({ accountId: await (0, glCore_1.roleAccountId)(role, t), side, amount, ...extra });
     };
-    await add(debits, "SALARY_EXPENSE", glCore_1.DEBIT, value("total_gross"));
+    await add(debits, "SALARY_EXPENSE", glCore_1.DEBIT, value("total_gross"), inPay);
     await add(debits, "SSO_EXPENSE", glCore_1.DEBIT, employer);
-    await add(credits, "SSO_PAYABLE", glCore_1.CREDIT, (0, glCore_1.round2)(value("total_sso_employee") + employer));
-    await add(credits, "PIT_PAYABLE", glCore_1.CREDIT, value("total_tax"));
-    await add(credits, "PAYROLL_DEDUCTION", glCore_1.CREDIT, value("total_other_deduction"));
-    await add(credits, "EMPLOYEE_ADVANCE", glCore_1.CREDIT, value("total_advance_deduction"));
+    await add(credits, "SSO_PAYABLE", glCore_1.CREDIT, (0, glCore_1.round2)(kip("total_sso_employee") + employer));
+    await add(credits, "PIT_PAYABLE", glCore_1.CREDIT, kip("total_tax"));
+    await add(credits, "PAYROLL_DEDUCTION", glCore_1.CREDIT, value("total_other_deduction"), inPay);
+    await add(credits, "EMPLOYEE_ADVANCE", glCore_1.CREDIT, value("total_advance_deduction"), inPay);
     const cashLine = {
         accountId: cash.accountId, side: glCore_1.CREDIT, amount: net, currencyId: cash.currencyId, rate: cash.rate, treasuryAccountId: Number(row.account_id),
     };
+    const balanced = (lines) => (foreign ? fxBalanced(lines, t) : Promise.resolve(lines));
     const periodEnd = (0, exports.payrollCycleEnd)(row);
     const laterMonth = date.slice(0, 7) > periodEnd.slice(0, 7);
     const payable = laterMonth && net > 0 && !(await (0, glCore_1.periodLockReason)(periodEnd, t)) ? await roleOrNull("SALARY_PAYABLE", t) : null;
     if (!payable) {
         return (0, glCore_1.postSource)({
             date, sourceType: "PAYROLL", sourceId: row._uuid, reference: row.number, description: row.description,
-            lines: [...debits, cashLine, ...credits], actorId,
+            lines: await balanced([...debits, cashLine, ...credits]), actorId,
         }, t);
     }
     await (0, glCore_1.postSource)({
         date: periodEnd, sourceType: "PAYROLL_ACCRUAL", sourceId: row._uuid, reference: row.number,
         description: `ເງິນເດືອນຄ້າງຈ່າຍ ${(0, moment_1.default)(periodEnd).format("MM/YYYY")}`,
-        lines: [...debits, { accountId: payable, side: glCore_1.CREDIT, amount: net }, ...credits], actorId,
+        lines: await balanced([...debits, { accountId: payable, side: glCore_1.CREDIT, amount: net, ...inPay }, ...credits]), actorId,
     }, t);
     return (0, glCore_1.postSource)({
         date, sourceType: "PAYROLL", sourceId: row._uuid, reference: row.number, description: row.description,
-        lines: [{ accountId: payable, side: glCore_1.DEBIT, amount: net }, cashLine], actorId,
+        lines: await balanced([{ accountId: payable, side: glCore_1.DEBIT, amount: net, ...inPay }, cashLine]), actorId,
     }, t);
 };
 exports.postPayroll = postPayroll;
-/** ຈ່າຍເງິນເບີກລ່ວງໜ້າໃຫ້ພະນັກງານ (ບັນຊີສະກຸນກີບເທົ່ານັ້ນ) */
+/**
+ * ແຖວ "ເງິນເບີກລ່ວງໜ້າ" ເມື່ອບັນຊີເງິນເປັນສະກຸນຕ່າງປະເທດ = ສະກຸນ ແລະ ອັດຕາດຽວກັບແຖວເງິນ (ບັນຊີເງິນຕ້ອງເປັນສະກຸນຂອງໃບເບີກ —
+ * advanceController.cashAccountOf); ບັນຊີກີບ = ແຖວກີບທຳມະດາຄືເກົ່າ
+ */
+const advanceSide = async (cash) => cash.currencyId && !(await (0, currencies_1.isBaseCurrencyId)(cash.currencyId)) ? { currencyId: cash.currencyId, rate: cash.rate } : {};
+/** ຈ່າຍເງິນເບີກລ່ວງໜ້າໃຫ້ພະນັກງານ (ບັນຊີເງິນສະກຸນດຽວກັບໃບເບີກ — ສະກຸນເງິນເດືອນຂອງບໍລິສັດ) */
 const postAdvance = async (row, t, actorId) => {
     if (!(await (0, glCore_1.glReady)(t)))
         return null;
@@ -247,7 +284,7 @@ const postAdvance = async (row, t, actorId) => {
     return (0, glCore_1.postSource)({
         date, sourceType: "ADVANCE", sourceId: row._uuid, reference: row.number, description: row.reason,
         lines: [
-            { accountId: await (0, glCore_1.roleAccountId)("EMPLOYEE_ADVANCE", t), side: glCore_1.DEBIT, amount },
+            { accountId: await (0, glCore_1.roleAccountId)("EMPLOYEE_ADVANCE", t), side: glCore_1.DEBIT, amount, ...(await advanceSide(cash)) },
             { accountId: cash.accountId, side: glCore_1.CREDIT, amount, currencyId: cash.currencyId, rate: cash.rate, treasuryAccountId: Number(row.account_id) },
         ],
         actorId,
@@ -265,7 +302,7 @@ const postAdvanceRepayment = async (row, reference, t, actorId) => {
         date, sourceType: "ADVANCE_REPAY", sourceId: row._uuid, reference, description: row.note,
         lines: [
             { accountId: cash.accountId, side: glCore_1.DEBIT, amount, currencyId: cash.currencyId, rate: cash.rate, treasuryAccountId: Number(row.account_id) },
-            { accountId: await (0, glCore_1.roleAccountId)("EMPLOYEE_ADVANCE", t), side: glCore_1.CREDIT, amount },
+            { accountId: await (0, glCore_1.roleAccountId)("EMPLOYEE_ADVANCE", t), side: glCore_1.CREDIT, amount, ...(await advanceSide(cash)) },
         ],
         actorId,
     }, t);

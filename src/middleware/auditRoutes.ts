@@ -147,6 +147,7 @@ export const AUDIT = {
   employeeAppPassword: audit({ ...employee, action: "password" }),
   payrollSubmit: audit({ ...payroll, action: "submit", fields: ["status", "total_net"] }),
   payrollRecall: audit({ ...payroll, action: "recall", fields: ["status"] }),
+  payrollRate: audit({ ...payroll, action: "update", fields: ["currency_id", "fx_rate", "fx_rate_manual"] }),
   payrollReturn: audit({ ...payroll, action: "return", fields: ["status", "return_note"] }),
   payrollPay: audit({ ...payroll, action: "pay", fields: ["status"] }),
   payrollUnpay: audit({ ...payroll, action: "unpay", fields: ["status"] }),

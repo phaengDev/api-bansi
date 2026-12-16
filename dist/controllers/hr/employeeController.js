@@ -73,6 +73,8 @@ const attendanceController_1 = require("./attendanceController");
 const workCalendar_1 = require("./workCalendar");
 const advanceController_1 = require("./advanceController");
 const payrollController_1 = require("./payrollController");
+const payrollRules_1 = require("./payrollRules");
+const payCurrency_1 = require("./payCurrency");
 const tenant_1 = require("../../utils/tenant");
 const numbers_1 = require("../../queries/numbers");
 /**
@@ -641,7 +643,7 @@ const updateEmployee = async (req, res) => {
         res.status(200).json({
             message: "Successfully updated employee",
             data: await (0, exports.findFull)(row._uuid),
-            ...(advanceBalance > 0 ? { warning: `ຍັງມີເງິນເບີກຄ້າງ ₭ ${advanceBalance.toLocaleString("en-US")} — ຈະຫັກໃນເງິນເດືອນງວດສຸດທ້າຍ, ສ່ວນທີ່ຫັກບໍ່ໝົດ ຮັບຄືນເປັນເງິນສົດ` } : {}),
+            ...(advanceBalance > 0 ? { warning: `ຍັງມີເງິນເບີກຄ້າງ ${(0, payCurrency_1.moneyText)(advanceBalance, await (0, payrollRules_1.companyPayFx)())} — ຈະຫັກໃນເງິນເດືອນງວດສຸດທ້າຍ, ສ່ວນທີ່ຫັກບໍ່ໝົດ ຮັບຄືນເປັນເງິນສົດ` } : {}),
         });
     }
     catch (error) {

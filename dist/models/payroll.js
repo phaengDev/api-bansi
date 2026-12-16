@@ -14,7 +14,10 @@ const treasuryAcount_1 = __importDefault(require("./treasuryAcount"));
  * status: 1 ຮ່າງ (HR ແກ້ໄຂ/ຄິດໄລ່ໃໝ່ໄດ້) → 3 ສົ່ງໃຫ້ບັນຊີ (ລໍຖ້າບັນຊີຈ່າຍ, ລັອກ; HR ດຶງຄືນ / ບັນຊີສົ່ງຄືນ = ກັບເປັນຮ່າງ)
  * → 2 ຈ່າຍແລ້ວ (ບັນຊີຢືນຢັນ: ເງິນອອກຈາກ account_id (moveBalance "PAYROLL") + ລົງບັນຊີຄູ່ (source "PAYROLL"));
  * ຍົກເລີກການຈ່າຍ (ບັນຊີ) = ຄືນເງິນ + ກັບລາຍການ ແລ້ວກັບເປັນ "ລໍຖ້າບັນຊີຈ່າຍ".
- * total_* = ຜົນລວມຂອງທຸກແຖວ (ຄິດໃໝ່ທຸກຄັ້ງທີ່ແຖວປ່ຽນ)
+ * total_* = ຜົນລວມຂອງທຸກແຖວ (ຄິດໃໝ່ທຸກຄັ້ງທີ່ແຖວປ່ຽນ) — ເປັນສະກຸນຂອງໃບ (currency_id);
+ * total_*_lak = ອາກອນ / ປກສ ເປັນກີບ (ນຳສົ່ງລັດ, ລົງບັນຊີ) — ໃບສະກຸນກີບເທົ່າກັບ total_* (ໃບເກົ່າທີ່ບໍ່ມີ = 0: ໃຊ້ total_*).
+ * currency_id = ສະກຸນເງິນເດືອນ (null = ກີບ), fx_rate = 1 ໜ່ວຍ = ? ກີບ (ຄ່າເລີ່ມ: ອັດຕາແລກປ່ຽນຂອງວັນສິ້ນຮອບ;
+ * fx_rate_manual = HR ແກ້ເອງ — ຄິດໄລ່ໃໝ່ບໍ່ທັບ). ໃບຮ່າງຕາມສະກຸນໃນຕັ້ງຄ່າ, ໃບທີ່ສົ່ງ / ຈ່າຍແລ້ວ ຄົງສະກຸນ ແລະ ອັດຕາຂອງມັນ
  */
 exports.PAYROLL_DRAFT = 1;
 exports.PAYROLL_PAID = 2;
@@ -62,6 +65,12 @@ Payroll.init({
     total_other_deduction: money(),
     total_advance_deduction: money(),
     total_net: money(),
+    total_sso_employee_lak: money(),
+    total_sso_employer_lak: money(),
+    total_tax_lak: money(),
+    currency_id: sequelize_1.DataTypes.INTEGER,
+    fx_rate: { type: sequelize_1.DataTypes.DECIMAL(16, 4), allowNull: true },
+    fx_rate_manual: { type: sequelize_1.DataTypes.TINYINT, allowNull: false, defaultValue: 0 },
     number: sequelize_1.DataTypes.STRING(30),
     pay_date: sequelize_1.DataTypes.DATEONLY,
     account_id: sequelize_1.DataTypes.INTEGER,

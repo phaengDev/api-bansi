@@ -78,7 +78,10 @@ const recordDefaultOf = async (kind) => {
  */
 const ssoSplitOf = async (end, amount, t) => {
     const [[accrued], [remitted]] = await Promise.all([
-        database_1.default.query(`SELECT COALESCE(SUM(total_sso_employee), 0) AS emp, COALESCE(SUM(total_sso_employer), 0) AS empr
+        database_1.default.query(
+        // ໃບເງິນເດືອນສະກຸນຕ່າງປະເທດ: ປກສ ເປັນກີບທີ່ຄິດໄວ້ (*_lak)
+        `SELECT COALESCE(SUM(CASE WHEN currency_id IS NULL THEN total_sso_employee ELSE total_sso_employee_lak END), 0) AS emp,
+              COALESCE(SUM(CASE WHEN currency_id IS NULL THEN total_sso_employer ELSE total_sso_employer_lak END), 0) AS empr
        FROM tbl_payroll WHERE status = 2 AND account_id IS NOT NULL AND ${glPosting_1.PAYROLL_BOOKED_SQL} <= :end AND ${(0, tenant_1.companySql)()}`, { type: sequelize_1.QueryTypes.SELECT, replacements: { end }, transaction: t }),
         database_1.default.query(`SELECT COALESCE(SUM(sso_employee), 0) AS emp, COALESCE(SUM(sso_employer), 0) AS empr,
               COALESCE(SUM(CASE WHEN sso_employee IS NULL THEN amount ELSE 0 END), 0) AS legacy

@@ -5,6 +5,7 @@ import SalaryAdvance from "../../models/salaryAdvance";
 import { isSimpleMode } from "../bansi/accountSettingController";
 import { payrollSettingRow, type PayrollSettingRow } from "../../queries/settings";
 import { ATT_NO_DEDUCT, ATT_NO_SCAN } from "./workCalendar";
+import { BASE_FX, currencyFx, isBaseFx, roundMoney, type PayFx } from "./payCurrency";
 
 /**
  * ຕັ້ງຄ່າ ແລະ ສູດຄິດເງິນເດືອນ — ຄ່າເລີ່ມຕົ້ນຕາມກົດໝາຍລາວ (ກວດຄືນເມື່ອກົດໝາຍປ່ຽນ, ແກ້ໄດ້ຢູ່ໜ້າຕັ້ງຄ່າເງິນເດືອນ):
@@ -14,7 +15,13 @@ import { ATT_NO_DEDUCT, ATT_NO_SCAN } from "./workCalendar";
  * - ຄ່າລ່ວງເວລາບໍ່ເສຍອາກອນ ຖ້າເງິນເດືອນພື້ນຖານບໍ່ເກີນ 3,000,000 ກີບ
  * - ຄ່າລ່ວງເວລາ (ກົດໝາຍແຮງງານ) % ຂອງຄ່າແຮງຕໍ່ຊົ່ວໂມງ: ມື້ເຮັດວຽກ 150%, ກາງຄືນ (22:00–05:00) 200%,
  *   ວັນພັກ 250%, ວັນພັກກາງຄືນ 300%; ຄ່າແຮງຕໍ່ຊົ່ວໂມງ = ເງິນເດືອນພື້ນຖານ ÷ ມື້ເຮັດວຽກຂອງເດືອນ ÷ ຊົ່ວໂມງຕໍ່ມື້ (8)
+ * - ເງິນເຫຼົ່ານີ້ (ເພດານ ປກສ, ຂັ້ນອາກອນ, ເງິນເດືອນທີ່ OT ບໍ່ເສຍອາກອນ) ເປັນກີບສະເໝີ — ເງິນເດືອນສະກຸນອື່ນແປງເປັນກີບກ່ອນ (payCurrency)
  */
+
+/** ຫັກມາຊ້າແບບໃດ (tbl_payroll_setting.late_method) */
+export const LATE_MONEY = 1;
+export const LATE_LEAVE = 2;
+export const LATE_METHODS = [LATE_MONEY, LATE_LEAVE];
 
 export type TaxBracket = { upto: number | null; rate: number };
 
@@ -60,6 +67,11 @@ export type PayrollSettings = {
   budget_category_id: number | null;
   /** ວັນຕັດຮອບເງິນເດືອນ 1–30, 0 = ທ້າຍເດືອນ (hr/payCycle) */
   cutoff_day: number;
+  /** ສະກຸນເງິນເດືອນ (null = ກີບ) — payCurrency */
+  currency_id: number | null;
+  /** LATE_MONEY ຕັດເງິນ / LATE_LEAVE ຕັດມື້ລາພັກ (ປະເພດ late_leave_type_id) */
+  late_method: number;
+  late_leave_type_id: number | null;
   updatedAt: Date | null;
 };
 
@@ -84,6 +96,9 @@ export const DEFAULT_SETTINGS: PayrollSettings = {
   advance_max_installments: 3,
   budget_category_id: null,
   cutoff_day: 0,
+  currency_id: null,
+  late_method: LATE_MONEY,
+  late_leave_type_id: null,
   updatedAt: null,
 };
 
@@ -104,12 +119,12 @@ export const OT_PAY_HOURLY = 2;
 export const OT_PAY_LUMP = 3;
 export const OT_PAY_TYPES = [OT_PAY_RATE, OT_PAY_HOURLY, OT_PAY_LUMP];
 
-/** ເງິນຂອງ OT 1 ລາຍການທີ່ກຳນົດເງິນເອງ (ຕາມອັດຕາ = 0 — ຄິດຕອນເຮັດເງິນເດືອນ) */
-export const otFixedOf = (r: { hours: unknown; pay_type: unknown; amount: unknown }) => {
+/** ເງິນຂອງ OT 1 ລາຍການທີ່ກຳນົດເງິນເອງ (ຕາມອັດຕາ = 0 — ຄິດຕອນເຮັດເງິນເດືອນ); decimals = ທົດສະນິຍົມຂອງສະກຸນເງິນເດືອນ */
+export const otFixedOf = (r: { hours: unknown; pay_type: unknown; amount: unknown }, decimals = 0) => {
   const amount = Number(r.amount) || 0;
   const type = Number(r.pay_type);
-  if (type === OT_PAY_HOURLY) return Math.round(amount * (Number(r.hours) || 0));
-  if (type === OT_PAY_LUMP) return Math.round(amount);
+  if (type === OT_PAY_HOURLY) return roundMoney(amount * (Number(r.hours) || 0), decimals);
+  if (type === OT_PAY_LUMP) return roundMoney(amount, decimals);
   return 0;
 };
 
@@ -117,7 +132,7 @@ export const otFixedOf = (r: { hours: unknown; pay_type: unknown; amount: unknow
  * OT ລວມຂອງລາຍການ: hours ຊົ່ວໂມງທັງໝົດ, weighted ຊົ່ວໂມງຄູນອັດຕາ (Σ ຊົ່ວໂມງ × % ÷ 100 ສະເພາະ "ຕາມອັດຕາ"),
  * fixed ເງິນທີ່ກຳນົດເອງ (ຕໍ່ຊົ່ວໂມງ + ເໝົາຈ່າຍ)
  */
-export const otTotals = (rows: { hours: unknown; kind: unknown; pay_type: unknown; amount: unknown }[], settings: PayrollSettings) => {
+export const otTotals = (rows: { hours: unknown; kind: unknown; pay_type: unknown; amount: unknown }[], settings: PayrollSettings, decimals = 0) => {
   const round2 = (n: number) => Math.round(n * 100) / 100;
   return rows.reduce(
     (sum, r) => {
@@ -126,7 +141,7 @@ export const otTotals = (rows: { hours: unknown; kind: unknown; pay_type: unknow
       return {
         hours: round2(sum.hours + hours),
         weighted: byRate ? round2(sum.weighted + (hours * otRateOf(Number(r.kind), settings)) / 100) : sum.weighted,
-        fixed: sum.fixed + otFixedOf(r),
+        fixed: roundMoney(sum.fixed + otFixedOf(r, decimals), decimals),
       };
     },
     { hours: 0, weighted: 0, fixed: 0 },
@@ -185,6 +200,9 @@ export const presentSettings = (row: PayrollSettingRow | null): PayrollSettings 
     advance_max_installments: Number(row.advance_max_installments) || 1,
     budget_category_id: Number(row.budget_category_id) || null,
     cutoff_day: Number(row.cutoff_day) || 0,
+    currency_id: Number(row.currency_id) || null,
+    late_method: LATE_METHODS.includes(Number(row.late_method)) ? Number(row.late_method) : LATE_MONEY,
+    late_leave_type_id: Number(row.late_leave_type_id) || null,
     updatedAt: row.updatedAt ?? null,
   };
 };
@@ -204,6 +222,9 @@ export const loadPayrollSettings = async (t?: Transaction) => {
   const settings = presentSettings(row);
   return simple ? { ...settings, tax_enabled: false } : settings;
 };
+
+/** ສະກຸນເງິນເດືອນຂອງບໍລິສັດ (ຕັ້ງຄ່າ) — ເງິນເດືອນພື້ນຖານ, ເງິນເບີກ ແລະ ຍອດເງິນເດືອນໃນຂໍ້ຄວາມ ເປັນສະກຸນນີ້ */
+export const companyPayFx = async (t?: Transaction) => currencyFx((await payrollSetting(t))?.currency_id);
 
 /** ອາກອນແບບຂັ້ນໄດ — ແຕ່ລະອັດຕາຄິດສະເພາະສ່ວນທີ່ຢູ່ໃນຂັ້ນຂອງມັນ */
 export const progressiveTax = (taxable: number, brackets: TaxBracket[]) => {
@@ -228,14 +249,21 @@ export const MODE_NONE = 2;
 export const MODE_ALWAYS = 3;
 export const LINE_MODES = [MODE_MANUAL, MODE_POLICY, MODE_NONE, MODE_ALWAYS];
 
-const kip = (value: unknown) => Math.max(0, Math.round(Number(value) || 0));
+/** ຈຳນວນເງິນບໍ່ຕິດລົບ ປັດຕາມທົດສະນິຍົມຂອງສະກຸນ (ກີບ = ເຕັມ) */
+const moneyOf = (value: unknown, decimals: number) => Math.max(0, roundMoney(value, decimals));
 
 /** ຈຳນວນຕາມວິທີຄິດ — policyOn = ນະໂຍບາຍບໍລິສັດຂອງກຸ່ມນັ້ນເປີດຢູ່ບໍ່ */
-const byMode = (mode: unknown, policyOn: boolean, computed: () => number, manual: unknown) => {
+const byMode = (mode: unknown, policyOn: boolean, computed: () => number, manual: unknown, decimals = 0) => {
   const m = Number(mode);
-  if (m === MODE_MANUAL) return kip(manual);
+  if (m === MODE_MANUAL) return moneyOf(manual, decimals);
   if (m === MODE_NONE) return 0;
   return m === MODE_ALWAYS || policyOn ? computed() : 0;
+};
+
+/** ກຸ່ມນີ້ໃຊ້ສູດຂອງບໍລິສັດບໍ່ (ຕາມນະໂຍບາຍ ແລະ ເປີດຢູ່, ຫຼື ຫັກສະເໝີ) */
+const usesPolicy = (mode: unknown, policyOn: boolean) => {
+  const m = Number(mode);
+  return m === MODE_ALWAYS || (m === MODE_POLICY && policyOn);
 };
 
 /** ຄ່າທີ່ສູດຕ້ອງການຂອງ 1 ແຖວ — ສະຖິຕິການເຂົ້າວຽກ + ຈຳນວນທີ່ປ້ອນເອງ + ວິທີຄິດ *_mode */
@@ -278,69 +306,136 @@ export type LineInput = {
   advance_due: number;
   /** ຍອດເບີກຄ້າງກ່ອນຫັກ — ເພດານຂອງການຫັກ */
   advance_balance: number;
+  /**
+   * ມື້ລາພັກທີ່ຍັງຕັດແທນມາຊ້າໄດ້ (late_method = LATE_LEAVE): ຕົວເລກ = ເຫຼືອຈັກມື້, null = ປະເພດລານີ້ບໍ່ຈຳກັດ,
+   * undefined = ບໍ່ຕັດມື້ລາ (ຕັດເງິນ)
+   */
+  late_leave_left?: number | null;
 };
 
+/** ມື້ລາທີ່ຕັດແທນມາຊ້າ: ນາທີ ÷ ນາທີຕໍ່ມື້ ປັດຂຶ້ນເປັນເຄິ່ງມື້ */
+export const lateLeaveDaysOf = (minutes: number, minutesPerDay: number) =>
+  minutes > 0 ? Math.ceil((minutes / Math.max(1, minutesPerDay)) * 2) / 2 : 0;
+
 /**
- * ຄິດເງິນເດືອນ 1 ຄົນ (ກີບ ບໍ່ມີທົດສະນິຍົມ):
+ * ຄິດເງິນເດືອນ 1 ຄົນ (ເປັນສະກຸນຂອງໃບ fx — ກີບ ບໍ່ມີທົດສະນິຍົມ, ສະກຸນອື່ນ 2 ຕຳແໜ່ງ):
  * - ເງິນເດືອນຕາມວັນ = ພື້ນຖານ × ມື້ທີ່ເປັນພະນັກງານ ÷ ມື້ເຮັດວຽກຂອງເດືອນ (ເຂົ້າ/ອອກກາງເດືອນ)
  * - ຫັກຂາດວຽກ = ຄ່າແຮງຕໍ່ມື້ × (ຂາດ + ລາບໍ່ໄດ້ເງິນ); ຫັກມາຊ້າ = ຄ່າແຮງຕໍ່ນາທີ × ນາທີ (ຫັກບໍ່ເກີນເງິນເດືອນຕາມວັນ);
  *   ຄົນທີ່ຍົກເວັ້ນ (attendance_mode) ບໍ່ຫັກຂາດ ແລະ ຊ້າ — ຫັກແຕ່ລາບໍ່ໄດ້ເງິນ
+ * - ມາຊ້າແບບຕັດມື້ລາ (late_method 2): ຕັດມື້ລາພັກ = ນາທີລວມ ÷ ນາທີຕໍ່ມື້ ປັດຂຶ້ນເຄິ່ງມື້ (ບໍ່ເກີນມື້ທີ່ເຫຼືອ);
+ *   ມື້ລາບໍ່ພໍ = ນາທີທີ່ເຫຼືອຕັດເງິນຕາມສູດເດີມ
  * - ລ່ວງເວລາ = ຄ່າແຮງຕໍ່ມື້ ÷ ຊົ່ວໂມງຕໍ່ມື້ × ຊົ່ວໂມງຄູນອັດຕາ + OT ທີ່ກຳນົດເງິນເອງ (ຫຼື ຈຳນວນທີ່ປ້ອນເອງທັງໝົດ)
  * - ເງິນເດືອນປ່ຽນກາງເດືອນ: ເງິນເດືອນຕາມວັນ = prorated_base (ແບ່ງຕາມມື້ — payTerms), ຄ່າແຮງຕໍ່ມື້ = ເງິນເດືອນສະເລ່ຍ ÷ ມື້ເຮັດວຽກ
  * - gross = ເງິນເດືອນຕາມວັນ − ຫັກ + ເງິນອຸດໜູນ (ຕາມປະເພດ + ປ້ອນເອງ) + ລ່ວງເວລາ + ເງິນອຸດໜູນກະ + ໂບນັດ
  * - ປກສ ຄິດຈາກ gross − ເງິນອຸດໜູນທີ່ບໍ່ນັບ ປກສ (ບໍ່ເກີນເພດານ); ອາກອນຄິດຈາກ gross − ປກສ ພະນັກງານ − ເງິນອຸດໜູນທີ່ບໍ່ຄິດອາກອນ (− ລ່ວງເວລາທີ່ຍົກເວັ້ນ)
+ *   — ຄິດເປັນກີບ (ໃບສະກຸນອື່ນ: × fx.rate ກ່ອນ, ຜົນ ÷ fx.rate ກັບມາຫັກ) ແລະ ເກັບຍອດກີບໄວ້ໃນ *_lak
  * - ແຕ່ລະກຸ່ມ (ຂາດ/ຊ້າ, ປກສ, ອາກອນ) ຕາມ *_mode ຂອງຄົນນັ້ນ: ຕາມນະໂຍບາຍບໍລິສັດ (ປິດ = 0), ຫັກສະເໝີ, ບໍ່ຫັກ ຫຼື ປ້ອນເອງ
+ *   (ປ້ອນເອງ = ເປັນສະກຸນຂອງໃບ)
  * - ຫັກເງິນເບີກລ່ວງໜ້າ = ງວດຂອງເດືອນ (ຫັກບໍ່ເກີນເງິນທີ່ເຫຼືອ — ສ່ວນທີ່ຫັກບໍ່ໄດ້ຍົກໄປເດືອນໜ້າ) ຫຼື ປ້ອນເອງ (ບໍ່ເກີນຍອດຄ້າງ);
  *   ຫັກຫຼັງອາກອນ ບໍ່ກະທົບ gross / ປກສ / ອາກອນ
  * - net = gross − ປກສ ພະນັກງານ − ອາກອນ − ຫັກອື່ນ − ຫັກເງິນເບີກ
  */
-export const computeLine = (line: LineInput, settings: PayrollSettings, minutesPerDay: number) => {
-  const basic = kip(line.basic_salary);
+export const computeLine = (line: LineInput, settings: PayrollSettings, minutesPerDay: number, fx: PayFx = BASE_FX) => {
+  const dec = fx.decimals;
+  const base = isBaseFx(fx);
+  // ຍັງບໍ່ມີອັດຕາ = ອາກອນ / ປກສ ເປັນ 0 (ໃບນີ້ສົ່ງ / ຈ່າຍບໍ່ໄດ້ຈົນກວ່າຈະໃສ່ອັດຕາ — payCurrency.missingRateOf)
+  const rate = base ? 1 : Number(fx.rate) > 0 ? Number(fx.rate) : 0;
+  const money = (value: unknown) => moneyOf(value, dec);
+  const round = (value: number) => roundMoney(value, dec);
+  /** ກີບ → ສະກຸນຂອງໃບ */
+  const fromKip = (kip: number) => (base ? kip : rate > 0 ? round(kip / rate) : 0);
+  /** ສະກຸນຂອງໃບ → ກີບ */
+  const toKip = (value: number) => (base ? value : Math.round(value * rate));
+
+  const basic = money(line.basic_salary);
   const workdays = Number(line.workdays) || 0;
   const daily = workdays > 0 ? basic / workdays : 0;
-  const prorated = line.prorated_base === null || line.prorated_base === undefined || line.prorated_base === "" ? null : kip(line.prorated_base);
+  const prorated = line.prorated_base === null || line.prorated_base === undefined || line.prorated_base === "" ? null : money(line.prorated_base);
   const base_pay = prorated !== null
     ? prorated
-    : workdays > 0 ? Math.round((basic * Math.min(Number(line.employed_days) || 0, workdays)) / workdays) : basic;
+    : workdays > 0 ? round((basic * Math.min(Number(line.employed_days) || 0, workdays)) / workdays) : basic;
 
   // ຄົນທີ່ HR ຍົກເວັ້ນ (ບໍ່ຕ້ອງສະແກນ / ສະແກນແຕ່ບໍ່ຫັກ): ສູດບໍ່ຫັກຂາດ ແລະ ຊ້າ — ຈຳນວນທີ່ປ້ອນເອງ (MODE_MANUAL) ຍັງໃຊ້ໄດ້
   const exempt = [ATT_NO_SCAN, ATT_NO_DEDUCT].includes(Number(line.attendance_mode));
   const absentDays = exempt ? 0 : Number(line.absent_days) || 0;
   const absenceWanted = byMode(line.deduction_mode, settings.deduct_absent,
-    () => Math.round(daily * (absentDays + (Number(line.unpaid_days) || 0))), line.absence_deduction);
+    () => round(daily * (absentDays + (Number(line.unpaid_days) || 0))), line.absence_deduction, dec);
+
+  // ມາຊ້າ: ຕັດມື້ລາພັກກ່ອນ (ຖ້າບໍລິສັດເລືອກ) — ສ່ວນທີ່ມື້ລາບໍ່ພໍ ຕັດເງິນ
+  const lateMinutes = exempt ? 0 : Number(line.late_minutes) || 0;
+  const perDay = Math.max(1, minutesPerDay);
+  let late_leave_days = 0;
+  let moneyMinutes = lateMinutes;
+  const byLeave = settings.late_method === LATE_LEAVE && line.late_leave_left !== undefined && usesPolicy(line.deduction_mode, settings.deduct_late);
+  if (byLeave && lateMinutes > 0) {
+    const need = lateLeaveDaysOf(lateMinutes, perDay);
+    const left = line.late_leave_left === null ? need : Math.max(0, Math.floor((Number(line.late_leave_left) || 0) * 2) / 2);
+    late_leave_days = Math.min(need, left);
+    moneyMinutes = late_leave_days >= need ? 0 : Math.max(0, lateMinutes - late_leave_days * perDay);
+  }
   const lateWanted = byMode(line.deduction_mode, settings.deduct_late,
-    () => (exempt ? 0 : Math.round((daily / Math.max(1, minutesPerDay)) * (Number(line.late_minutes) || 0))), line.late_deduction);
+    () => round((daily / perDay) * moneyMinutes), line.late_deduction, dec);
   const absence_deduction = Math.min(absenceWanted, base_pay);
-  const late_deduction = Math.min(lateWanted, base_pay - absence_deduction);
+  const late_deduction = round(Math.min(lateWanted, base_pay - absence_deduction));
 
-  const allowance = kip(line.allowance);
+  const allowance = money(line.allowance);
   const overtime = Number(line.overtime_mode) === MODE_MANUAL
-    ? kip(line.overtime)
-    : Math.round((daily / Math.max(1, settings.ot_hours_per_day)) * (Number(line.ot_weighted_hours) || 0)) + kip(line.ot_fixed_amount);
-  const bonus = kip(line.bonus);
-  const shift_allowance = kip(line.shift_allowance);
-  const allowance_auto = kip(line.allowance_auto);
-  const gross = base_pay - absence_deduction - late_deduction + allowance + allowance_auto + overtime + shift_allowance + bonus;
+    ? money(line.overtime)
+    : round((daily / Math.max(1, settings.ot_hours_per_day)) * (Number(line.ot_weighted_hours) || 0)) + money(line.ot_fixed_amount);
+  const bonus = money(line.bonus);
+  const shift_allowance = money(line.shift_allowance);
+  const allowance_auto = money(line.allowance_auto);
+  const gross = round(base_pay - absence_deduction - late_deduction + allowance + allowance_auto + overtime + shift_allowance + bonus);
 
-  const ssoGross = Math.max(0, gross - Math.min(kip(line.allowance_no_sso), allowance_auto));
-  const sso_base = settings.sso_salary_cap > 0 ? Math.min(ssoGross, settings.sso_salary_cap) : ssoGross;
-  const ssoOf = (rate: number) => () => Math.round((sso_base * rate) / 100);
-  const sso_employee = byMode(line.sso_mode, settings.sso_enabled, ssoOf(settings.sso_employee_rate), line.sso_employee);
-  const sso_employer = byMode(line.sso_mode, settings.sso_enabled, ssoOf(settings.sso_employer_rate), line.sso_employer);
+  // ປກສ ເປັນກີບ: ເງິນເດືອນທີ່ນັບ (ກີບ) ບໍ່ເກີນເພດານ × ອັດຕາ %
+  const ssoGross = Math.max(0, gross - Math.min(money(line.allowance_no_sso), allowance_auto));
+  const ssoGrossKip = toKip(ssoGross);
+  const sso_base_lak = settings.sso_salary_cap > 0 ? Math.min(ssoGrossKip, settings.sso_salary_cap) : ssoGrossKip;
+  const ssoPolicy = usesPolicy(line.sso_mode, settings.sso_enabled);
+  const ssoPart = (rateField: number, manual: unknown) => {
+    if (Number(line.sso_mode) === MODE_MANUAL) {
+      const value = money(manual);
+      return { value, lak: toKip(value) };
+    }
+    if (!ssoPolicy) return { value: 0, lak: 0 };
+    const lak = Math.round((sso_base_lak * rateField) / 100);
+    return { value: fromKip(lak), lak };
+  };
+  const ssoEmployee = ssoPart(settings.sso_employee_rate, line.sso_employee);
+  const ssoEmployer = ssoPart(settings.sso_employer_rate, line.sso_employer);
 
-  const otFree = settings.ot_tax_free_salary > 0 && basic <= settings.ot_tax_free_salary ? overtime : 0;
-  const taxable = Math.max(0, gross - sso_employee - otFree - Math.min(kip(line.allowance_untaxed), allowance_auto));
-  const tax = byMode(line.tax_mode, settings.tax_enabled, () => progressiveTax(taxable, settings.tax_brackets), line.tax);
-  const other_deduction = kip(line.other_deduction);
-  const beforeAdvance = gross - sso_employee - tax - other_deduction;
+  // ອາກອນເປັນກີບ ຕາມຂັ້ນອາກອນ (ກີບ)
+  const gross_lak = toKip(gross);
+  const otFree = settings.ot_tax_free_salary > 0 && toKip(basic) <= settings.ot_tax_free_salary ? overtime : 0;
+  const untaxed = Math.min(money(line.allowance_untaxed), allowance_auto);
+  const taxable_lak = Math.max(0, gross_lak - ssoEmployee.lak - toKip(otFree) - toKip(untaxed));
+  let tax: number;
+  let tax_lak: number;
+  if (Number(line.tax_mode) === MODE_MANUAL) {
+    tax = money(line.tax);
+    tax_lak = toKip(tax);
+  } else if (usesPolicy(line.tax_mode, settings.tax_enabled)) {
+    tax_lak = progressiveTax(taxable_lak, settings.tax_brackets);
+    tax = fromKip(tax_lak);
+  } else {
+    tax = 0;
+    tax_lak = 0;
+  }
+
+  const sso_employee = ssoEmployee.value;
+  const sso_employer = ssoEmployer.value;
+  const other_deduction = money(line.other_deduction);
+  const beforeAdvance = round(gross - sso_employee - tax - other_deduction);
   const advance_deduction = Number(line.advance_mode) === MODE_MANUAL
-    ? Math.min(kip(line.advance_deduction), kip(line.advance_balance))
-    : Math.min(kip(line.advance_due), Math.max(0, beforeAdvance));
-  const net = beforeAdvance - advance_deduction;
+    ? Math.min(money(line.advance_deduction), money(line.advance_balance))
+    : Math.min(money(line.advance_due), Math.max(0, beforeAdvance));
+  const net = round(beforeAdvance - advance_deduction);
 
   return {
     basic_salary: basic, base_pay, absence_deduction, late_deduction, allowance, allowance_auto, overtime, shift_allowance, bonus, gross,
-    sso_base, sso_employee, sso_employer, taxable, tax, other_deduction, advance_deduction, net,
+    sso_base: fromKip(sso_base_lak), sso_employee, sso_employer, taxable: fromKip(taxable_lak), tax, other_deduction, advance_deduction, net,
+    gross_lak, sso_base_lak, sso_employee_lak: ssoEmployee.lak, sso_employer_lak: ssoEmployer.lak, taxable_lak, tax_lak,
+    late_leave_days, late_leave_type_id: late_leave_days > 0 ? settings.late_leave_type_id : null,
   };
 };
 
@@ -350,7 +445,7 @@ export const NO_OVERTIME: OvertimeTotals = { hours: 0, weighted: 0, fixed: 0 };
 
 /** OT ລວມຂອງແຕ່ລະຄົນໃນຊ່ວງ → Map(employee_id, { ຊົ່ວໂມງ, ຊົ່ວໂມງຄູນອັດຕາ }) — ໃຊ້ຄິດເງິນເດືອນ */
 export const overtimeByEmployee = async (
-  employeeIds: number[], start: string, end: string, settings: PayrollSettings, t?: Transaction,
+  employeeIds: number[], start: string, end: string, settings: PayrollSettings, t?: Transaction, decimals = 0,
 ) => {
   const result = new Map<number, OvertimeTotals>();
   if (!employeeIds.length) return result;
@@ -365,7 +460,7 @@ export const overtimeByEmployee = async (
     const id = Number(row.employee_id);
     byEmployee.set(id, [...(byEmployee.get(id) ?? []), row]);
   }
-  for (const [id, list] of byEmployee) result.set(id, otTotals(list, settings));
+  for (const [id, list] of byEmployee) result.set(id, otTotals(list, settings, decimals));
   return result;
 };
 
@@ -377,7 +472,7 @@ export type AdvanceTotals = { due: number; balance: number };
 export const NO_ADVANCE: AdvanceTotals = { due: 0, balance: 0 };
 
 /** ງວດທີ່ຕ້ອງຫັກໃນເດືອນ + ຍອດຄ້າງ ຂອງແຕ່ລະຄົນ → Map(employee_id, ...) — ໃຊ້ຄິດເງິນເດືອນ */
-export const advancesByEmployee = async (employeeIds: number[], period: string, t?: Transaction) => {
+export const advancesByEmployee = async (employeeIds: number[], period: string, t?: Transaction, decimals = 0) => {
   const result = new Map<number, AdvanceTotals>();
   if (!employeeIds.length) return result;
   const rows = await SalaryAdvance.findAll({
@@ -388,10 +483,10 @@ export const advancesByEmployee = async (employeeIds: number[], period: string, 
   });
   for (const row of rows) {
     const id = Number(row.employee_id);
-    const left = Math.max(0, Math.round((Number(row.amount) || 0) - (Number(row.repaid) || 0)));
+    const left = Math.max(0, roundMoney((Number(row.amount) || 0) - (Number(row.repaid) || 0), decimals));
     const total = result.get(id) ?? { ...NO_ADVANCE };
-    total.balance += left;
-    if (String(row.start_period) <= period) total.due += Math.min(left, Math.round(Number(row.monthly_deduction) || 0));
+    total.balance = roundMoney(total.balance + left, decimals);
+    if (String(row.start_period) <= period) total.due = roundMoney(total.due + Math.min(left, roundMoney(Number(row.monthly_deduction) || 0, decimals)), decimals);
     result.set(id, total);
   }
   return result;

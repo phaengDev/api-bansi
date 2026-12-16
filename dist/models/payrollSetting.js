@@ -16,6 +16,10 @@ const tenant_1 = require("../utils/tenant");
  * ເບີກລ່ວງໜ້າ: advance_enabled (ພະນັກງານຂໍຜ່ານ app ໄດ້ບໍ່), advance_max_percent (% ຂອງເງິນເດືອນພື້ນຖານ, 0 = ບໍ່ຈຳກັດ), advance_max_installments.
  * budget_category_id = ໝວດລາຍຈ່າຍທີ່ເງິນເດືອນນັບເຂົ້າງົບປະມານ (null = ບໍ່ນັບ)
  * cutoff_day = ວັນຕັດຮອບເງິນເດືອນ 1–30 (0 = ທ້າຍເດືອນ) — ຮອບ = ມື້ຖັດຈາກວັນຕັດຂອງເດືອນກ່ອນ ຫາ ວັນຕັດຂອງເດືອນນີ້ (hr/payCycle)
+ * currency_id = ສະກຸນເງິນເດືອນຂອງບໍລິສັດ (null = ກີບ): ເງິນເດືອນ, ເງິນອຸດໜູນ, OT, ໂບນັດ, ເງິນເບີກ ເປັນສະກຸນນີ້ທັງໝົດ;
+ *   ອາກອນ ແລະ ປກສ ຄິດເປັນກີບ (ຂັ້ນອາກອນ / ເພດານ ເປັນກີບຕາມກົດໝາຍ) ດ້ວຍອັດຕາແລກປ່ຽນຂອງໃບເງິນເດືອນ
+ * late_method = ຫັກມາຊ້າແບບໃດ: 1 ຕັດເງິນ, 2 ຕັດມື້ລາພັກ (late_leave_type_id — ນາທີລວມ ÷ ນາທີຕໍ່ມື້ ປັດຂຶ້ນເຄິ່ງມື້;
+ *   ມື້ລາບໍ່ພໍ = ສ່ວນທີ່ເຫຼືອຕັດເງິນ)
  */
 class PayrollSetting extends sequelize_1.Model {
 }
@@ -120,6 +124,9 @@ PayrollSetting.init({
         allowNull: false,
         defaultValue: 0
     },
+    currency_id: sequelize_1.DataTypes.INTEGER,
+    late_method: { type: sequelize_1.DataTypes.TINYINT, allowNull: false, defaultValue: 1 },
+    late_leave_type_id: sequelize_1.DataTypes.INTEGER,
     updatedbyid: sequelize_1.DataTypes.INTEGER,
     createdAt: {
         type: sequelize_1.DataTypes.DATE,

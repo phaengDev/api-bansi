@@ -27,6 +27,7 @@ import {
 import { loadSchedule, planOf, workdaysFor } from "./workSchedule";
 import { accountOfEmployee } from "../../queries/session";
 import { groupBy } from "../../queries/group";
+import { lateKey, lateLeaveUsage } from "./lateLeave";
 
 /**
  * ຄຳຂໍລາພັກ:
@@ -292,18 +293,27 @@ const daysInYear = async (row: LeaveRequest, year: string, t?: Transaction) => {
   return (await workdaysIn(Number(row.employee_id), start > from ? start : from, end < to ? end : to, t)).length;
 };
 
-/** ມື້ຂອງປະເພດໃນປີ: used = ອະນຸມັດແລ້ວ, pending = ລໍຖ້າ — exceptId = ຄຳຂໍທີ່ກຳລັງກວດ (ບໍ່ນັບຕົວເອງ) */
-const usageOf = async (employeeId: number, typeId: number, year: string, exceptId?: number, t?: Transaction) =>
-  usageIn(await LeaveRequest.findAll({
-    where: {
-      employee_id: employeeId,
-      leave_type_id: typeId,
-      status: { [Op.in]: [PENDING, APPROVED] },
-      ...overlapsYear(year),
-      ...(exceptId ? { _uuid: { [Op.ne]: exceptId } } : {}),
-    },
-    transaction: t,
-  }), year, t);
+/**
+ * ມື້ຂອງປະເພດໃນປີ: used = ອະນຸມັດແລ້ວ, pending = ລໍຖ້າ — exceptId = ຄຳຂໍທີ່ກຳລັງກວດ (ບໍ່ນັບຕົວເອງ);
+ * ລວມມື້ທີ່ຕັດແທນມາຊ້າ (lateLeave — ໃບເງິນເດືອນທີ່ສົ່ງ / ຈ່າຍ = ໃຊ້, ໃບຮ່າງ = ລໍຖ້າ)
+ */
+const usageOf = async (employeeId: number, typeId: number, year: string, exceptId?: number, t?: Transaction) => {
+  const [requests, late] = await Promise.all([
+    usageIn(await LeaveRequest.findAll({
+      where: {
+        employee_id: employeeId,
+        leave_type_id: typeId,
+        status: { [Op.in]: [PENDING, APPROVED] },
+        ...overlapsYear(year),
+        ...(exceptId ? { _uuid: { [Op.ne]: exceptId } } : {}),
+      },
+      transaction: t,
+    }), year, t),
+    lateLeaveUsage([employeeId], [year]),
+  ]);
+  const own = late.get(lateKey(employeeId, typeId, year));
+  return { used: requests.used + (own?.used ?? 0), pending: requests.pending + (own?.pending ?? 0) };
+};
 
 /** ມື້ທີ່ໃຊ້ / ລໍຖ້າ ຂອງຄຳຂໍເຫຼົ່ານີ້ (ອະນຸມັດ ຫຼື ລໍຖ້າ, ທັບປີ) ໃນປີ */
 const usageIn = async (rows: LeaveRequest[], year: string, t?: Transaction) => {
@@ -379,10 +389,10 @@ export const balancesOf = async (employeeId: number, year: string, exceptId?: nu
  * ສິດວັນລາຂອງຫຼາຍຄົນ / ຫຼາຍປີ (ໜ້າອະນຸມັດ: ທຸກຄຳຂໍທີ່ລໍຖ້າ) — ອ່ານ DB ເທື່ອດຽວຕໍ່ຕາຕະລາງ ແລ້ວຄິດຕໍ່ຄົນ:
  * ຄືນຟັງຊັນ (ພະນັກງານ, ປີ, ຄຳຂໍທີ່ບໍ່ນັບ) → ລາຍການແບບ balancesOf. asks = ຄົນ + ປີ ທີ່ຈະຖາມ
  */
-export const leaveBalances = async (asks: { employeeId: number; year: string }[]) => {
+export const leaveBalances = async (asks: { employeeId: number; year: string }[], exceptPayrollId?: number | null) => {
   const ids = [...new Set(asks.map((a) => Number(a.employeeId)))];
   const years = asks.map((a) => a.year).sort();
-  const [all, quotas, people, requests] = ids.length ? await Promise.all([
+  const [all, quotas, people, requests, late] = ids.length ? await Promise.all([
     LeaveType.findAll({ where: { status: 1 }, order: TYPE_ORDER }),
     LeaveQuota.findAll({ where: { employee_id: ids }, attributes: ["employee_id", "leave_type_id", "days"], raw: true }),
     Employee.findAll({ where: { _uuid: ids }, attributes: ["_uuid", "gender", "start_date"], raw: true }) as Promise<any[]>,
@@ -392,7 +402,9 @@ export const leaveBalances = async (asks: { employeeId: number; year: string }[]
         start_date: { [Op.lte]: `${years[years.length - 1]}-12-31` }, end_date: { [Op.gte]: `${years[0]}-01-01` },
       },
     }),
-  ]) : [[], [], [], []];
+    // ມື້ທີ່ຕັດແທນມາຊ້າ (exceptPayrollId = ໃບເງິນເດືອນທີ່ກຳລັງຄິດ ບໍ່ນັບຕົວເອງ)
+    lateLeaveUsage(ids, years, exceptPayrollId),
+  ]) : [[], [], [], [], new Map()];
   const quotasOf = groupBy(quotas, (q) => Number(q.employee_id));
   const personOf = new Map(people.map((p) => [Number(p._uuid), p]));
   const requestsOf = groupBy(requests, (r) => Number(r.employee_id));
@@ -403,13 +415,34 @@ export const leaveBalances = async (asks: { employeeId: number; year: string }[]
       String(r.start_date) <= `${year}-12-31` && String(r.end_date) >= `${year}-01-01` && (!exceptId || r._uuid !== exceptId));
     const byType = groupBy(inYear, (r) => Number(r.leave_type_id));
     // ສະເພາະປະເພດທີ່ເພດຂອງຄົນນີ້ລາໄດ້ (app, ຟອມອະນຸມັດ, ສິດວັນລາ)
-    return balanceRows(all.filter((type) => fitsGender(type, person?.gender)), limitOf, (type) => usageIn(byType.get(type._uuid) ?? [], year));
+    return balanceRows(all.filter((type) => fitsGender(type, person?.gender)), limitOf, async (type) => {
+      const usage = await usageIn(byType.get(type._uuid) ?? [], year);
+      const own = late.get(lateKey(Number(employeeId), type._uuid, year));
+      return { used: usage.used + (own?.used ?? 0), pending: usage.pending + (own?.pending ?? 0), late: (own?.used ?? 0) + (own?.pending ?? 0) };
+    });
   };
 };
 
-const balanceRows = (types: LeaveType[], limitOf: ReturnType<typeof limitsFrom>, usage: (type: LeaveType) => Promise<{ used: number; pending: number }>) =>
+/**
+ * ມື້ລາພັກທີ່ຍັງຕັດແທນມາຊ້າໄດ້ ຂອງແຕ່ລະຄົນ (ໃບເງິນເດືອນ payrollId ບໍ່ນັບຕົວເອງ) — Map(employee_id, ເຫຼືອ | null = ບໍ່ຈຳກັດ);
+ * ປະເພດບໍ່ໃຊ້ງານ / ເພດບໍ່ກົງ = 0. ປີ = ປີຂອງເດືອນເງິນເດືອນ
+ */
+export const lateLeaveLeftOf = async (employeeIds: number[], period: string, typeId: number, payrollId?: number | null) => {
+  const year = period.slice(0, 4);
+  const balances = await leaveBalances(employeeIds.map((employeeId) => ({ employeeId, year })), payrollId);
+  const result = new Map<number, number | null>();
+  for (const id of employeeIds) {
+    const row = (await balances(id, year)).find((r) => r._uuid === typeId);
+    result.set(id, row ? row.remaining : 0);
+  }
+  return result;
+};
+
+const balanceRows = (
+  types: LeaveType[], limitOf: ReturnType<typeof limitsFrom>, usage: (type: LeaveType) => Promise<{ used: number; pending: number; late?: number }>,
+) =>
   Promise.all(types.map(async (type) => {
-    const { used, pending } = await usage(type);
+    const { used, pending, late = 0 } = await usage(type);
     const { full, limit, custom, prorated } = limitOf(type);
     return {
       _uuid: type._uuid,
@@ -424,6 +457,8 @@ const balanceRows = (types: LeaveType[], limitOf: ReturnType<typeof limitsFrom>,
       max_per_request: type.max_per_request,
       used,
       pending,
+      /** ໃນ used + pending: ມື້ທີ່ຕັດແທນມາຊ້າ (ເງິນເດືອນ) */
+      late_days: late,
       remaining: limit === null ? null : Math.max(0, limit - used - pending),
     };
   }));

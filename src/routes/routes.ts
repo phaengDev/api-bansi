@@ -126,7 +126,7 @@ import {
   saveAttendance, deleteAttendance, getHolidays, getMyHolidays, createHoliday, deleteHoliday,
 } from "../controllers/hr/attendanceController";
 import {
-  getPayrollSetting, savePayrollSetting, getPayrolls, getPayroll, getMyPayslips, getMyPayrollPreview, createPayroll, recalcPayroll,
+  getPayrollSetting, savePayrollSetting, getPayrolls, getPayroll, getMyPayslips, getMyPayrollPreview, createPayroll, recalcPayroll, setPayrollRate,
   previewPayrollLine, updatePayrollLine, deletePayrollLine, deletePayroll, payPayroll, unpayPayroll, getPayrollExpenseDefault, getPayrollTaxReport, getPayrollCycle,
   submitPayroll, recallPayroll, returnPayroll, getPayrollForAccounting } from "../controllers/hr/payrollController";
 import { getAccountingPending, getAdvanceRepayments, getPaidAdvances, getPaidPayrolls } from "../controllers/hr/accountingDesk";
@@ -827,6 +827,7 @@ router.post("/payroll/fetch", requireSalaryAccess, getPayrolls);
 router.post("/payroll/tax-report", requireSalaryAccess, getPayrollTaxReport);
 router.post("/payroll/create", requireSalaryAccess, requirePermission("creates"), createPayroll);
 router.put("/payroll/recalc/:id", requireSalaryAccess, requirePermission("updates"), recalcPayroll);
+router.put("/payroll/rate/:id", requireSalaryAccess, requirePermission("updates"), AUDIT.payrollRate, setPayrollRate);
 router.post("/payroll/line/preview/:id", requireSalaryAccess, previewPayrollLine);
 router.put("/payroll/line/:id", requireSalaryAccess, requirePermission("updates"), AUDIT.payrollLineUpdate, updatePayrollLine);
 router.delete("/payroll/line/:id", requireSalaryAccess, requirePermission("deletes"), AUDIT.payrollLineDelete, deletePayrollLine);

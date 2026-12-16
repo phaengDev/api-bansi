@@ -16,6 +16,8 @@ const payroll_1 = __importDefault(require("./payroll"));
  * ຫັກເງິນເບີກລ່ວງໜ້າ (advance_deduction): advance_mode 1 ຕາມງວດຂອງເດືອນ (advance_due), 0 ປ້ອນເອງ (ບໍ່ເກີນ advance_balance = ຍອດຄ້າງກ່ອນຫັກ).
  * deduction_mode / sso_mode / tax_mode = ນະໂຍບາຍສະເພາະຄົນຂອງແຕ່ລະກຸ່ມການຫັກ:
  * 1 ຕາມບໍລິສັດ, 3 ຫັກສະເໝີ, 2 ບໍ່ຫັກ, 0 ປ້ອນເອງ (MODE_* ໃນ payrollRules.ts)
+ * ເງິນທຸກຖັນເປັນສະກຸນຂອງໃບ (tbl_payroll.currency_id); *_lak = ອາກອນ / ປກສ ທີ່ຄິດເປັນກີບ (ໃບກີບ = ເທົ່າກັນ, ແຖວເກົ່າ = 0).
+ * late_leave_days = ມື້ລາທີ່ຕັດແທນເງິນເພາະມາຊ້າ (late_method 2) ຈາກປະເພດລາ late_leave_type_id — ນັບໃນສິດວັນລາຂອງປີ
  */
 class PayrollLine extends sequelize_1.Model {
 }
@@ -118,6 +120,14 @@ PayrollLine.init({
     advance_deduction: money(),
     advance_mode: mode(),
     net: money(),
+    gross_lak: money(),
+    sso_base_lak: money(),
+    sso_employee_lak: money(),
+    sso_employer_lak: money(),
+    taxable_lak: money(),
+    tax_lak: money(),
+    late_leave_days: { type: sequelize_1.DataTypes.DECIMAL(6, 1), allowNull: false, defaultValue: 0 },
+    late_leave_type_id: sequelize_1.DataTypes.INTEGER,
     deduction_mode: mode(),
     sso_mode: mode(),
     tax_mode: mode(),

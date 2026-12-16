@@ -64,6 +64,8 @@ const movementTimeline_1 = require("./movementTimeline");
 const workCalendar_1 = require("./workCalendar");
 const tenantSchema_1 = require("../../utils/tenantSchema");
 const session_1 = require("../../queries/session");
+const payrollRules_1 = require("./payrollRules");
+const payCurrency_1 = require("./payCurrency");
 /**
  * ການເຄື່ອນໄຫວພະນັກງານ — HR ສະເໜີ (ເລື່ອນ/ຫຼຸດຕຳແໜ່ງ, ຍ້າຍພະແນກ/ສາຂາ, ປັບເງິນເດືອນ, ຜ່ານທົດລອງວຽກ, ຕໍ່ສັນຍາ …) →
  * ຜູ້ມີສິດ approve_movement ອະນຸມັດ (ເວັບ ຫຼື app) → ມີຜົນໃນວັນທີກຳນົດ: ຂໍ້ມູນພະນັກງານປ່ຽນ (ມື້ນີ້ ຫຼື ລະບົບປ່ຽນໃຫ້ເອງ
@@ -83,7 +85,6 @@ exports.LOCKED_EMPLOYEE_FIELDS = ["department_id", "position_id", "branch_id", "
 const OPEN = [employeeMovement_1.MOVEMENT_PENDING, employeeMovement_1.MOVEMENT_APPROVED];
 const text = (value, max) => String(value ?? "").trim().slice(0, max) || null;
 const day = (date) => (0, moment_1.default)(String(date), "YYYY-MM-DD").format("DD/MM/YYYY");
-const kip = (value) => `₭ ${Math.round(Number(value) || 0).toLocaleString("en-US")}`;
 const same = (a, b) => (a === null || a === undefined || a === "" ? null : String(a)) === (b === null || b === undefined || b === "" ? null : String(b));
 const uploadedFile = (req) => req.files?.[0] ?? req.file;
 const discardFile = (req) => {
@@ -104,7 +105,7 @@ const employeeInclude = {
 const namesOf = async (rows) => {
     const ids = (from, to) => [...new Set(rows.flatMap((r) => [r[from], r[to]]).filter((v) => v !== null && v !== undefined).map(Number))];
     const users = [...new Set(rows.flatMap((r) => [r.createdbyid, r.reviewedbyid]).filter(Boolean).map(Number))];
-    const [departments, positions, branches, types, people] = await Promise.all([
+    const [departments, positions, branches, types, people, pay] = await Promise.all([
         department_1.default.findAll({ where: { _uuid: ids("from_department_id", "to_department_id") }, attributes: ["_uuid", "depart_name"], raw: true }),
         position_1.default.findAll({ where: { _uuid: ids("from_position_id", "to_position_id") }, attributes: ["_uuid", "position_name"], raw: true }),
         branch_1.default.findAll({ where: { _uuid: ids("from_branch_id", "to_branch_id") }, attributes: ["_uuid", "name"], raw: true }),
@@ -112,8 +113,11 @@ const namesOf = async (rows) => {
         users.length
             ? userModel_1.default.findAll({ where: { user_uuid: users }, attributes: ["user_uuid", "user_name"], include: [{ model: employee_1.default, as: "employee", attributes: ["first_name", "last_name"] }] })
             : Promise.resolve([]),
+        (0, payrollRules_1.companyPayFx)(),
     ]);
     return {
+        /** ສະກຸນເງິນເດືອນຂອງບໍລິສັດ — ເງິນເດືອນພື້ນຖານ ເກົ່າ → ໃໝ່ */
+        pay,
         department: new Map(departments.map((d) => [Number(d._uuid), String(d.depart_name)])),
         position: new Map(positions.map((p) => [Number(p._uuid), String(p.position_name)])),
         branch: new Map(branches.map((b) => [Number(b._uuid), String(b.name)])),
@@ -126,7 +130,7 @@ exports.movementNames = movementNames;
 /** ຄ່າຂອງຊ່ອງເປັນຂໍ້ຄວາມ (ສາຂາ null = ສຳນັກງານໃຫຍ່) */
 const labelOf = (field, value, names) => {
     if (field === "salary")
-        return value === null || value === undefined ? "—" : kip(value);
+        return value === null || value === undefined ? "—" : (0, payCurrency_1.moneyText)(value, names.pay);
     if (field === "contract_end")
         return value ? day(value) : "ບໍ່ມີກຳນົດ";
     if (field === "branch" && !value)

@@ -24,6 +24,8 @@ import { advanceBalances, approveAdvance, rejectAdvance } from "./advanceControl
 import { APPROVAL_FLAGS, ApprovalKind, fullName } from "./approvers";
 import { WORKING } from "./workCalendar";
 import { accountOfEmployee } from "../../queries/session";
+import { companyPayFx } from "./payrollRules";
+import { BASE_FX, moneyText } from "./payCurrency";
 
 /**
  * ອະນຸມັດຄຳຂໍຜ່ານ app — ສະເພາະພະນັກງານທີ່ຜູກກັບບັນຊີຜູ້ໃຊ້ ແລະ HR ຕິກສິດແຕ່ລະປະເພດໃນຟອມຜູ້ໃຊ້ (ເວັບ).
@@ -70,7 +72,6 @@ const stateOf = (kind: Kind, status: number) => {
 const ADVANCE_STATES: Record<number, string> = { 2: "ອະນຸມັດແລ້ວ — ລໍຖ້າຈ່າຍ", 3: "ຈ່າຍແລ້ວ — ກຳລັງຫັກຄືນ", 4: "ຫັກຄືນຄົບແລ້ວ" };
 
 const day = (date: unknown) => moment(String(date), "YYYY-MM-DD").format("DD/MM/YYYY");
-const kip = (value: unknown) => `₭ ${Math.round(Number(value) || 0).toLocaleString("en-US")}`;
 const period = (value: unknown) => moment(`${value}-01`).format("MM/YYYY");
 const clock = (value: Date | null | undefined) => (value ? moment(value).utcOffset(7 * 60).format("HH:mm") : null);
 const times = (inText: string | null, outText: string | null) =>
@@ -130,13 +131,16 @@ const itemsOf = async (kind: Kind, rows: any[]) => {
   const waiting = rows.filter((row) => isPending(kind, row));
   const leaveLike = kind === "leave" || kind === "team";
   const asked = waiting.filter((r) => leaveLike && r.leave_type_id);
-  const [reviewers, balances, scanOf, owedOf, names] = await Promise.all([
+  const [reviewers, balances, scanOf, owedOf, names, pay] = await Promise.all([
     reviewerNames(rows.map((r) => Number(r.reviewedbyid) || 0)),
     asked.length ? leaveBalances(asked.map((r) => ({ employeeId: r.employee_id, year: String(r.start_date).slice(0, 4) }))) : null,
     kind === "correction" ? scansOf(waiting) : null,
     kind === "advance" ? advanceBalances(waiting.map((r) => r.employee_id)) : null,
     kind === "movement" ? movementNames(rows) : null,
+    kind === "advance" ? companyPayFx() : null,
   ]);
+  /** ເງິນເບີກ / ເງິນເດືອນ ເປັນສະກຸນເງິນເດືອນຂອງບໍລິສັດ */
+  const money = (value: unknown) => moneyText(value, pay ?? BASE_FX);
   return Promise.all(rows.map(async (row) => {
     const r: any = row.get({ plain: true });
     const e = r.employee ?? {};
@@ -178,12 +182,12 @@ const itemsOf = async (kind: Kind, rows: any[]) => {
       if (r.decision_no) lines.push(`ເລກທີ: ${r.decision_no}`);
       if (!pending && Number(r.status) === 2) lines.push("ອະນຸມັດແລ້ວ — ລໍວັນມີຜົນ");
     } else {
-      title = `ເບີກເງິນ ${kip(r.amount)}`;
-      lines.push(`ຜ່ອນ ${r.installments} ເດືອນ · ຫັກ ${kip(r.monthly_deduction)}/ເດືອນ · ເລີ່ມ ${period(r.start_period)}`);
+      title = `ເບີກເງິນ ${money(r.amount)}`;
+      lines.push(`ຜ່ອນ ${r.installments} ເດືອນ · ຫັກ ${money(r.monthly_deduction)}/ເດືອນ · ເລີ່ມ ${period(r.start_period)}`);
       if (pending) {
-        lines.push(`ເງິນເດືອນພື້ນຖານ ${kip(e.basic_salary)}`);
+        lines.push(`ເງິນເດືອນພື້ນຖານ ${money(e.basic_salary)}`);
         const owed = owedOf!(r.employee_id);
-        if (owed > 0) warn.push(`ຍັງຄ້າງເບີກເກົ່າ ${kip(owed)}`);
+        if (owed > 0) warn.push(`ຍັງຄ້າງເບີກເກົ່າ ${money(owed)}`);
       } else if (ADVANCE_STATES[Number(r.status)]) {
         lines.push(ADVANCE_STATES[Number(r.status)]);
       }
