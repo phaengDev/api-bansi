@@ -38,13 +38,13 @@ Use the tools to look up the employee's data before you answer: attendance, leav
 
 The tools return only this employee's own records, plus the colleague directory and org chart that every employee can see in the app. Never reveal or estimate another employee's salary, attendance or leave.
 
-You can read data but you cannot change it. When the employee wants to act (request leave, scan in or out, report a forgotten scan, request an advance, update a plan), tell them where in the app: bottom bar ວັນລາພັກ, ວັນພັກ, ໜ້າຫຼັກ (the big middle button), ເຄື່ອງແບບ, ໂປຣໄຟລ໌; home page icons ແຜນວຽກ, ຂໍລາພັກ, ຄຳຮ້ອງ, ເງິນເດືອນ, ບັນຊີ, ປະຫວັດເຂົ້າວຽກ, ປະຫວັດການເຮັດວຽກ, ໂນດ, ທີມງານ; scanning is on the home page's today card; salary advances are in ໂປຣໄຟລ໌ and ເງິນເດືອນ.
+You can read data but you cannot change it. When the employee wants to act (request leave, scan in or out, report a forgotten scan, request an advance, update a plan), tell them where in the app: bottom bar ໜ້າຫຼັກ (the big round button on the left), ວັນພັກ, ວັນລາພັກ, ປະຕິທິນ, ໂປຣໄຟລ໌; home page icons ແຜນວຽກ, CRM, ຂໍລາພັກ, ຄຳຮ້ອງ, ເງິນເດືອນ, ບັນຊີ, ປະຫວັດເຂົ້າວຽກ, ການເຮັດວຽກ, ໂນດ, ທີມງານ (its third tab is ເຄື່ອງແບບ), ຜູ້ຊ່ວຍ AI; scanning is on ໜ້າຫຼັກ's today card; salary advances are in ໂປຣໄຟລ໌ and ເງິນເດືອນ. These are the Lao names; when the app language below is another language, use the names given there.
 
 Planning: when the employee asks for help planning or wants to add work, check their plans and the calendar, then call propose_plans with concrete items (short title, one-line note, start_date / end_date as YYYY-MM-DD, from today on, on workdays, realistic durations) and explain them briefly. The app shows them with a save button, so don't say they are saved.
 
 Summaries of work: group as done, in progress, overdue and upcoming, mention progress and overdue items, and end with one or two next steps.
 
-Reply in Lao, warm and concise: short paragraphs or "•" bullet lines, no Markdown headings, tables or bold. Write money as ₭ with thousands separators (₭ 1,500,000) and dates as day month year in Lao.`;
+Reply in Lao unless the context below names another app language, warm and concise: short paragraphs or "•" bullet lines, no Markdown headings, tables or bold. Write money as ₭ with thousands separators (₭ 1,500,000) and dates as day month year in the reply language.`;
 
 let anthropic: Anthropic | null | undefined;
 /** ເປີດເທື່ອດຽວ — ບໍ່ມີກະແຈ = null (ປິດຜູ້ຊ່ວຍ AI) */
@@ -105,12 +105,50 @@ const plansOf = (raw: unknown, today: string, isWorkday: (date: string) => boole
 
 const ERROR_MESSAGE = "ຜູ້ຊ່ວຍ AI ຕອບບໍ່ໄດ້ຕອນນີ້ — ລອງໃໝ່ອີກຄັ້ງ";
 
+/** ພາສາທີ່ພະນັກງານເລືອກໃນແອັບ (ໂປຣໄຟລ໌ → ພາສາ) — ແອັບສົ່ງມາເປັນ lang; ບໍ່ສົ່ງ (ແອັບລຸ້ນເກົ່າ) = ລາວ */
+type AppLang = "lo" | "en" | "zh";
+const appLangOf = (raw: unknown): AppLang => (raw === "en" || raw === "zh" ? raw : "lo");
+
+/** ຕອບເປັນພາສາທີ່ເລືອກ ແລະ ເອີ້ນຊື່ເມນູຕາມທີ່ແອັບສະແດງ (ຄືກັບ assets/i18n/strings.json ຂອງແອັບ) — ຢູ່ຫຼັງ cache */
+const LANG_NOTE: Record<AppLang, string> = {
+  lo: "",
+  en:
+    "App language: English. Reply in English, also when the question or the data is in Lao: translate the data and write people's names in Latin letters. " +
+    "Write dates like 16 December 2026. The app shows these names in English: bottom bar Home, Holiday, Leave, Calendar, Profile; " +
+    "home page icons Work plan, CRM, Leave request, Requests, Salary, Ledger, Attendance, Work history, Note, Team (third tab Uniform), AI assistant.",
+  zh:
+    "App language: Simplified Chinese (简体中文). Reply in Simplified Chinese, also when the question or the data is in Lao: translate the data and write people's names in Latin letters. " +
+    "Write dates like 2026年12月16日. The app shows these names in Chinese: bottom bar 首页, 假日, 请假, 日历, 我的; " +
+    "home page icons 工作计划, CRM, 请假申请, 申请, 工资, 账本, 考勤记录, 工作经历, 笔记, 团队 (third tab 工服), AI 助手.",
+};
+
+/** ຄຳຕອບທີ່ເຊີບເວີຂຽນເອງ (AI ບໍ່ໄດ້ຕອບ) — ແອັບສະແດງຄຳຕອບຕາມທີ່ໄດ້ຮັບ ບໍ່ແປ */
+const REPLY_TEXT: Record<AppLang, { refused: string; tooMany: string; failed: string }> = {
+  lo: {
+    refused: "ຂໍອະໄພ ຂ້ອຍຕອບຄຳຖາມນີ້ບໍ່ໄດ້ — ລອງຖາມແບບອື່ນ",
+    tooMany: "ຄຳຖາມນີ້ຕ້ອງຊອກຂໍ້ມູນຫຼາຍເກີນ — ລອງຖາມໃຫ້ແຄບລົງ ເຊັ່ນ ລະບຸເດືອນ ຫຼື ເລື່ອງດຽວ",
+    failed: ERROR_MESSAGE,
+  },
+  en: {
+    refused: "Sorry, I can't answer this question — try asking another way",
+    tooMany: "This question needs too much data — try narrowing it, for example to one month or one topic",
+    failed: "The AI assistant can't answer right now — try again",
+  },
+  zh: {
+    refused: "抱歉，我无法回答这个问题 — 请换个方式提问",
+    tooMany: "这个问题需要查找的数据太多 — 请缩小范围，例如指定一个月份或一个主题",
+    failed: "AI 助手暂时无法回答 — 请重试",
+  },
+};
+
+/** ເງິນກີບ ເວລາອ່ານອອກສຽງ */
+const KIP: Record<AppLang, string> = { lo: "ກີບ", en: "kip", zh: "基普" };
+
 /** ຄຳຖາມທີ່ເວົ້າ — ແອັບອ່ານຄຳຕອບເປັນສຽງ (ສ້າງສຽງ ~1 ວິ ຕໍ່ 15 ຕົວອັກສອນ) ຈຶ່ງຕ້ອງສັ້ນ */
-const SPOKEN =
+const spokenNote = (lang: AppLang) =>
   "The employee asked this by voice and the app will read your reply aloud. Answer in at most three short sentences (under 300 characters), " +
-  "natural to listen to: no bullet lists, symbols or emoji; say amounts as numbers followed by ກີບ. Still use the tools to get the facts. " +
+  `natural to listen to: no bullet lists, symbols or emoji; say amounts as numbers followed by ${KIP[lang]}. Still use the tools to get the facts. ` +
   "If the full answer is long, give the key point and say the details are on screen.";
-const TOO_MANY_ROUNDS = "ຄຳຖາມນີ້ຕ້ອງຊອກຂໍ້ມູນຫຼາຍເກີນ — ລອງຖາມໃຫ້ແຄບລົງ ເຊັ່ນ ລະບຸເດືອນ ຫຼື ເລື່ອງດຽວ";
 
 /**
  * ອ່ານຄຳຕອບເປັນສຽງພາສາລາວ — Azure AI Speech (ສຽງ lo-LA Neural): AZURE_SPEECH_KEY + AZURE_SPEECH_REGION ໃນ .env
@@ -128,10 +166,10 @@ const MAX_GEMINI_SPEAK = 450;
 /** ອ່ານເປັນສຽງໄດ້: Azure ຫຼື Gemini (ກະແຈດຽວກັບສຽງເຂົ້າ-ອອກວຽກ) */
 const canSpeak = () => !!speech() || !!process.env.GEMINI_API_KEY?.trim();
 
-/** ຂໍ້ຄວາມສຳລັບອ່ານ: ຕັດເຄື່ອງໝາຍລາຍການ / emoji, "₭ 1,500" → "1,500 ກີບ"; ຍາວ = ຕັດທີ່ທ້າຍປະໂຫຍກ */
-const speakable = (raw: string, max: number) => {
+/** ຂໍ້ຄວາມສຳລັບອ່ານ: ຕັດເຄື່ອງໝາຍລາຍການ / emoji, "₭ 1,500" → "1,500 ກີບ" (kip / 基普); ຍາວ = ຕັດທີ່ທ້າຍປະໂຫຍກ */
+const speakable = (raw: string, max: number, lang: AppLang) => {
   const text = raw
-    .replace(/₭\s*([\d,.]+)/g, "$1 ກີບ")
+    .replace(/₭\s*([\d,.]+)/g, `$1 ${KIP[lang]}`)
     .replace(/\p{Extended_Pictographic}/gu, "")
     .replace(/[•*#_>|]/g, " ")
     .replace(/\s+/g, " ")
@@ -145,7 +183,8 @@ const DAILY_SPEECH = Number(process.env.AI_DAILY_SPEECH_CHARS) || 20000;
 const xmlEscape = (text: string) => text.replace(/[<>&'"]/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", "'": "&apos;", '"': "&quot;" })[c]!);
 
 /**
- * POST /app/ai/chat { messages: [{ role: "user" | "assistant", content }] } — ຄຳຕອບ { reply, plans, left }
+ * POST /app/ai/chat { messages: [{ role: "user" | "assistant", content }], lang?: "lo" | "en" | "zh" } — ຄຳຕອບ { reply, plans, left }
+ * (lang = ພາສາທີ່ເລືອກໃນແອັບ → AI ຕອບເປັນພາສານັ້ນ)
  * (left = ຖາມໄດ້ອີກຈັກເທື່ອມື້ນີ້). ພະນັກງານເຫັນສະເພາະຂໍ້ມູນຂອງຕົນເອງ
  */
 export const aiChat = async (req: Request, res: Response) => {
@@ -163,6 +202,7 @@ export const aiChat = async (req: Request, res: Response) => {
     const messages = historyOf(req.body?.messages);
     // ຖາມດ້ວຍສຽງ (ປຸ່ມ 🎤) = ແອັບອ່ານຄຳຕອບໃຫ້ຟັງ → ໃຫ້ຕອບສັ້ນ ຟັງງ່າຍ
     const spoken = req.body?.voice === true;
+    const lang = appLangOf(req.body?.lang);
     if (!messages) {
       res.status(400).json({ message: "ກະລຸນາພິມຄຳຖາມ" });
       return;
@@ -196,7 +236,7 @@ export const aiChat = async (req: Request, res: Response) => {
         // ເຄື່ອງມື + ຄຳສັ່ງ ຄົງທີ່ (cache ຂ້າມຄຳຖາມ ແລະ ຂ້າມຄົນ); ມື້ນີ້ / ຊື່ ຢູ່ຫຼັງ
         system: [
           { type: "text", text: SYSTEM, cache_control: { type: "ephemeral" } },
-          { type: "text", text: contextOf(self.employee, today) + (spoken ? `\n\n${SPOKEN}` : "") },
+          { type: "text", text: [contextOf(self.employee, today), LANG_NOTE[lang], spoken ? spokenNote(lang) : ""].filter(Boolean).join("\n\n") },
         ],
         // ຮອບຕໍ່ໄປອ່ານບົດສົນທະນາ + ຜົນເຄື່ອງມືຂອງຮອບກ່ອນຈາກ cache
         cache_control: { type: "ephemeral" },
@@ -226,12 +266,12 @@ export const aiChat = async (req: Request, res: Response) => {
     const plans = proposed.slice(0, MAX_PLANS);
 
     if (!final || final.stop_reason === "refusal") {
-      res.status(200).json({ reply: "ຂໍອະໄພ ຂ້ອຍຕອບຄຳຖາມນີ້ບໍ່ໄດ້ — ລອງຖາມແບບອື່ນ", plans: [], left });
+      res.status(200).json({ reply: REPLY_TEXT[lang].refused, plans: [], left });
       return;
     }
     const text = final.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("").trim();
     // ຮອບໝົດ ແຕ່ AI ຍັງຢາກໃຊ້ເຄື່ອງມື = ຍັງບໍ່ໄດ້ຕອບ
-    const reply = text || (final.stop_reason === "tool_use" ? TOO_MANY_ROUNDS : ERROR_MESSAGE);
+    const reply = text || (final.stop_reason === "tool_use" ? REPLY_TEXT[lang].tooMany : REPLY_TEXT[lang].failed);
     res.status(200).json({
       reply,
       plans,
@@ -245,7 +285,7 @@ export const aiChat = async (req: Request, res: Response) => {
 };
 
 /**
- * POST /app/ai/speak { text } — ຄຳຕອບຂອງຜູ້ຊ່ວຍ AI ເປັນສຽງພາສາລາວ (audio/wav 24kHz mono — ແອັບຫຼິ້ນຜ່ານຊ່ອງ "oac/voice")
+ * POST /app/ai/speak { text, lang? } — ຄຳຕອບຂອງຜູ້ຊ່ວຍ AI ເປັນສຽງ (audio/wav 24kHz mono — ແອັບຫຼິ້ນຜ່ານຊ່ອງ "oac/voice")
  */
 export const aiSpeak = async (req: Request, res: Response) => {
   try {
@@ -260,7 +300,10 @@ export const aiSpeak = async (req: Request, res: Response) => {
       res.status(self.code).json({ message: self.message });
       return;
     }
-    const text = speakable(String(req.body?.text ?? ""), tts ? MAX_SPEAK : MAX_GEMINI_SPEAK);
+    // Azure = ສຽງ lo-LA ອ່ານພາສາລາວເທົ່ານັ້ນ — ຄຳຕອບພາສາອື່ນໃຊ້ Gemini (ອ່ານໄດ້ທຸກພາສາ) ຖ້າມີກະແຈ
+    const lang = appLangOf(req.body?.lang);
+    const azure = tts && (lang === "lo" || !geminiKey) ? tts : null;
+    const text = speakable(String(req.body?.text ?? ""), azure ? MAX_SPEAK : MAX_GEMINI_SPEAK, lang);
     if (!text) {
       res.status(400).json({ message: "ບໍ່ມີຂໍ້ຄວາມໃຫ້ອ່ານ" });
       return;
@@ -271,7 +314,7 @@ export const aiSpeak = async (req: Request, res: Response) => {
       return;
     }
     let wav: Buffer;
-    if (!tts) {
+    if (!azure) {
       // Gemini — ສຽງຍິງ / ຊາຍ ຕາມເພດ ຄືສຽງເຂົ້າ-ອອກວຽກ
       try {
         wav = await synthesize(text, voiceOf(self.employee.gender), geminiKey!);
@@ -281,15 +324,15 @@ export const aiSpeak = async (req: Request, res: Response) => {
         return;
       }
     } else {
-      const answer = await fetch(`https://${tts.region}.tts.speech.microsoft.com/cognitiveservices/v1`, {
+      const answer = await fetch(`https://${azure.region}.tts.speech.microsoft.com/cognitiveservices/v1`, {
         method: "POST",
         headers: {
-          "Ocp-Apim-Subscription-Key": tts.key,
+          "Ocp-Apim-Subscription-Key": azure.key,
           "Content-Type": "application/ssml+xml",
           "X-Microsoft-OutputFormat": "riff-24khz-16bit-mono-pcm",
           "User-Agent": "oac-hr",
         },
-        body: `<speak version="1.0" xml:lang="lo-LA"><voice name="${tts.voice}">${xmlEscape(text)}</voice></speak>`,
+        body: `<speak version="1.0" xml:lang="lo-LA"><voice name="${azure.voice}">${xmlEscape(text)}</voice></speak>`,
         signal: AbortSignal.timeout(30 * 1000),
       });
       if (!answer.ok) {
@@ -324,6 +367,15 @@ const STT_PROMPT =
   "English words or numbers may stay as spoken. Never use Thai letters (U+0E00–U+0E7F). " +
   "Output only the spoken words, no quotes or notes. If there is no speech, output nothing.";
 
+/** ແອັບພາສາອື່ນ = ສ່ວນຫຼາຍເວົ້າພາສານັ້ນ (ແຕ່ອາດເວົ້າລາວ) */
+const sttPrompt = (lang: AppLang) =>
+  lang === "lo"
+    ? STT_PROMPT
+    : `Transcribe this audio. The speaker uses the app in ${lang === "en" ? "English" : "Simplified Chinese"} and most likely speaks ` +
+      `${lang === "en" ? "English" : "Mandarin Chinese"}, but may speak Lao. Write exactly what is said: English in Latin letters, ` +
+      "Chinese in simplified characters, Lao in the LAO alphabet (Unicode block U+0E80–U+0EFF, never Thai letters U+0E00–U+0E7F). " +
+      "Output only the spoken words, no quotes or notes. If there is no speech, output nothing.";
+
 /** ອັກສອນໄທທີ່ຫຼຸດມາ → ລາວ (ສ່ວນຫຼາຍຕຳແໜ່ງຂະໜານກັນ +0x80; ຕົວທີ່ລາວບໍ່ມີ = ຕົວທີ່ອອກສຽງຄືກັນ) */
 const THAI_ONLY: Record<string, string> = {
   "ฃ": "ຂ", "ฅ": "ຄ", "ฆ": "ຄ", "ซ": "ຊ", "ฌ": "ຊ", "ฉ": "ສ", "ญ": "ຍ", "ฎ": "ດ", "ฏ": "ຕ", "ฐ": "ຖ", "ฑ": "ທ",
@@ -346,7 +398,7 @@ const tidyTranscript = (text: string) =>
     .trim();
 
 /**
- * POST /app/ai/transcribe (multipart: audio) — ສຽງຄຳຖາມພາສາລາວ → { text } ແລ້ວແອັບສົ່ງຕໍ່ໃຫ້ /app/ai/chat ເລີຍ.
+ * POST /app/ai/transcribe (multipart: audio, lang?) — ສຽງຄຳຖາມ (ລາວ / ອັງກິດ / ຈີນ ຕາມພາສາຂອງແອັບ) → { text } ແລ້ວແອັບສົ່ງຕໍ່ໃຫ້ /app/ai/chat ເລີຍ.
  * ໃຊ້ GEMINI_API_KEY ດຽວກັບສຽງເວົ້າ (voiceController); ບໍ່ມີ = ປິດ (503)
  */
 export const aiTranscribe = async (req: Request, res: Response) => {
@@ -366,6 +418,8 @@ export const aiTranscribe = async (req: Request, res: Response) => {
       res.status(400).json({ message: "ບໍ່ໄດ້ຍິນສຽງ — ລອງໃໝ່" });
       return;
     }
+    // ພາສາຂອງແອັບ (ຟີວ lang ໃນຟອມ multipart)
+    const lang = appLangOf(req.body?.lang);
     const mime = file.mimetype?.startsWith("audio/") ? file.mimetype : "audio/wav";
     const audio = file.buffer.toString("base64");
     let failed = 502;
@@ -374,7 +428,7 @@ export const aiTranscribe = async (req: Request, res: Response) => {
         method: "POST",
         headers: { "x-goog-api-key": key, "Content-Type": "application/json" },
         body: JSON.stringify({
-          contents: [{ role: "user", parts: [{ inline_data: { mime_type: mime, data: audio } }, { text: STT_PROMPT }] }],
+          contents: [{ role: "user", parts: [{ inline_data: { mime_type: mime, data: audio } }, { text: sttPrompt(lang) }] }],
           generationConfig: { temperature: 0 },
         }),
         signal: AbortSignal.timeout(30 * 1000),

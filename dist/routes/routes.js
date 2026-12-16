@@ -96,6 +96,7 @@ const taskController_1 = require("../controllers/hr/taskController");
 const birthdayController_1 = require("../controllers/hr/birthdayController");
 const notificationController_1 = require("../controllers/hr/notificationController");
 const weatherController_1 = require("../controllers/hr/weatherController");
+const translateController_1 = require("../controllers/hr/translateController");
 const crmController_1 = require("../controllers/crm/crmController");
 const crmAppController_1 = require("../controllers/crm/crmAppController");
 const router = (0, express_1.Router)();
@@ -571,6 +572,8 @@ router.post("/attendance/scan", attendanceController_1.scanAttendance);
 router.get("/attendance/me", attendanceController_1.getMyAttendance);
 // ອາກາດຕອນນີ້ ທີ່ຕັ້ງບໍລິສັດ (ຫົວໜ້າຫຼັກຂອງແອັບ) — MET Norway, ເກັບໄວ້ 30 ນາທີ
 router.get("/weather/me", weatherController_1.getMyWeather);
+// ແປຂໍ້ມູນຂອງບໍລິສັດ (ພະແນກ, ຕຳແໜ່ງ, ວັນພັກ…) ເປັນ English / 中文 ສຳລັບແອັບພະນັກງານ — AI ແປເທື່ອດຽວແລ້ວຈື່ໄວ້ (tbl_translation)
+router.post("/translate/me", translateController_1.translateMine);
 router.post("/attendance/daily", attendanceController_1.getDailyAttendance);
 router.post("/attendance/monthly", attendanceController_1.getMonthlyAttendance);
 router.post("/attendance/records", attendanceController_1.getEmployeeAttendance);

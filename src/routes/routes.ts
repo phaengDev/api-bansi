@@ -173,6 +173,7 @@ import {
 import { getBirthdayWall, getMyBirthdayReplies, getMyBirthdays, getMyBirthdayWishes, replyBirthdayWish, sendBirthdayWish } from "../controllers/hr/birthdayController";
 import { announce, getMyNotifications, readAllMyNotifications, readMyNotification, streamMyNotifications, registerDeviceToken } from "../controllers/hr/notificationController";
 import { getMyWeather } from "../controllers/hr/weatherController";
+import { translateMine } from "../controllers/hr/translateController";
 import {
   addActivity, changeQuoteStatus, createQuote, crmFileUpload, deleteActivity, deleteQuote, downloadQuoteFile, getCrmSummary, getQuote, getQuotes,
   updateActivity, updateFollowers, updateQuote,
@@ -665,6 +666,8 @@ router.post("/attendance/scan", scanAttendance);
 router.get("/attendance/me", getMyAttendance);
 // ອາກາດຕອນນີ້ ທີ່ຕັ້ງບໍລິສັດ (ຫົວໜ້າຫຼັກຂອງແອັບ) — MET Norway, ເກັບໄວ້ 30 ນາທີ
 router.get("/weather/me", getMyWeather);
+// ແປຂໍ້ມູນຂອງບໍລິສັດ (ພະແນກ, ຕຳແໜ່ງ, ວັນພັກ…) ເປັນ English / 中文 ສຳລັບແອັບພະນັກງານ — AI ແປເທື່ອດຽວແລ້ວຈື່ໄວ້ (tbl_translation)
+router.post("/translate/me", translateMine);
 router.post("/attendance/daily", getDailyAttendance);
 router.post("/attendance/monthly", getMonthlyAttendance);
 router.post("/attendance/records", getEmployeeAttendance);
