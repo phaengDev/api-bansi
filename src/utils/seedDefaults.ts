@@ -118,13 +118,40 @@ const seedHrDefaults = async () => {
     }
   }
   if ((await Province.count()) === 0) {
-    await Province.bulkCreate(LAO_PROVINCES.map(([_uuid, province_name]) => ({ _uuid, province_name })));
+    await Province.bulkCreate(LAO_PROVINCES.map(([_uuid, province_name, province_name_en, province_name_cn]) => (
+      { _uuid, province_name, province_name_en, province_name_cn }
+    )));
     console.log(`🌱 tbl_province: ${LAO_PROVINCES.length} rows`);
+  } else {
+    await fillForeignNames(Province, "province_name", new Map(LAO_PROVINCES.map(([id, , en, cn]) => [id, [en, cn]])));
   }
   if ((await District.count()) === 0) {
-    await District.bulkCreate(LAO_DISTRICTS.map(([_uuid, province_id, district_name]) => ({ _uuid, province_id, district_name })));
+    await District.bulkCreate(LAO_DISTRICTS.map(([_uuid, province_id, district_name, district_name_en, district_name_cn]) => (
+      { _uuid, province_id, district_name, district_name_en, district_name_cn }
+    )));
     console.log(`🌱 tbl_district: ${LAO_DISTRICTS.length} rows`);
+  } else {
+    await fillForeignNames(District, "district_name", new Map(LAO_DISTRICTS.map(([id, , , en, cn]) => [id, [en, cn]])));
   }
+};
+
+/**
+ * ຊື່ອັງກິດ (<field>_en) / ຈີນ (<field>_cn) ຂອງແຂວງ/ເມືອງ ທີ່ seed ກ່ອນມີຟີວນີ້ — ເຕີມສະເພາະຟີວທີ່ຍັງຫວ່າງ
+ * ຂອງ _uuid ທີ່ມີໃນ laoAddress (ຊື່ທີ່ແກ້ເອງ ແລະ ແຖວທີ່ເພີ່ມເອງບໍ່ແຕະ); ເຕີມຄົບແລ້ວ = query ດຽວ ບໍ່ໄດ້ແຖວ
+ */
+const fillForeignNames = async (model: ModelStatic<any>, field: string, names: Map<number, [string, string]>) => {
+  const en = `${field}_en`;
+  const cn = `${field}_cn`;
+  const empty = { [Op.or]: [null, ""] };
+  const rows: any[] = await model.findAll({
+    where: { _uuid: { [Op.in]: [...names.keys()] }, [Op.or]: [{ [en]: empty }, { [cn]: empty }] },
+    attributes: ["_uuid", en, cn],
+  });
+  for (const row of rows) {
+    const [nameEn, nameCn] = names.get(Number(row.get("_uuid")))!;
+    await row.update({ ...(row.get(en) ? {} : { [en]: nameEn }), ...(row.get(cn) ? {} : { [cn]: nameCn }) });
+  }
+  if (rows.length) console.log(`🛠️  ${model.tableName}: ຊື່ອັງກິດ/ຈີນ ${rows.length} rows`);
 };
 
 /**

@@ -6,6 +6,8 @@ import { autoSync } from "../utils/autoSync";
 class Province extends Model {
   public _uuid!: number;
   public province_name!: string;
+  public province_name_en!: string | null;
+  public province_name_cn!: string | null;
 }
 
 Province.init(
@@ -18,6 +20,9 @@ Province.init(
       type: DataTypes.STRING(150),
       allowNull: false
     },
+    /** ຊື່ອັງກິດ / ຈີນ — DB ເກົ່າ ເຕີມໃຫ້ຕອນເປີດ server (seedDefaults) */
+    province_name_en: DataTypes.STRING(150),
+    province_name_cn: DataTypes.STRING(150),
   },
   {
     sequelize,

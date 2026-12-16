@@ -27,8 +27,8 @@ exports.phoneDigits = phoneDigits;
 exports.districtInclude = {
     model: district_1.default,
     as: "district",
-    attributes: ["_uuid", "district_name", "province_id"],
-    include: [{ model: province_1.default, as: "province", attributes: ["_uuid", "province_name"] }],
+    attributes: ["_uuid", "district_name", "district_name_en", "district_name_cn", "province_id"],
+    include: [{ model: province_1.default, as: "province", attributes: ["_uuid", "province_name", "province_name_en", "province_name_cn"] }],
 };
 const profileUrl = (file) => (file ? `${(0, utils_1.url)()}/${exports.PROFILE_FOLDER}/${file}` : null);
 exports.profileUrl = profileUrl;

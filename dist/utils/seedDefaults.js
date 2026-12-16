@@ -112,13 +112,38 @@ const seedHrDefaults = async () => {
         }
     }
     if ((await province_1.default.count()) === 0) {
-        await province_1.default.bulkCreate(laoAddress_1.LAO_PROVINCES.map(([_uuid, province_name]) => ({ _uuid, province_name })));
+        await province_1.default.bulkCreate(laoAddress_1.LAO_PROVINCES.map(([_uuid, province_name, province_name_en, province_name_cn]) => ({ _uuid, province_name, province_name_en, province_name_cn })));
         console.log(`🌱 tbl_province: ${laoAddress_1.LAO_PROVINCES.length} rows`);
     }
+    else {
+        await fillForeignNames(province_1.default, "province_name", new Map(laoAddress_1.LAO_PROVINCES.map(([id, , en, cn]) => [id, [en, cn]])));
+    }
     if ((await district_1.default.count()) === 0) {
-        await district_1.default.bulkCreate(laoAddress_1.LAO_DISTRICTS.map(([_uuid, province_id, district_name]) => ({ _uuid, province_id, district_name })));
+        await district_1.default.bulkCreate(laoAddress_1.LAO_DISTRICTS.map(([_uuid, province_id, district_name, district_name_en, district_name_cn]) => ({ _uuid, province_id, district_name, district_name_en, district_name_cn })));
         console.log(`🌱 tbl_district: ${laoAddress_1.LAO_DISTRICTS.length} rows`);
     }
+    else {
+        await fillForeignNames(district_1.default, "district_name", new Map(laoAddress_1.LAO_DISTRICTS.map(([id, , , en, cn]) => [id, [en, cn]])));
+    }
+};
+/**
+ * ຊື່ອັງກິດ (<field>_en) / ຈີນ (<field>_cn) ຂອງແຂວງ/ເມືອງ ທີ່ seed ກ່ອນມີຟີວນີ້ — ເຕີມສະເພາະຟີວທີ່ຍັງຫວ່າງ
+ * ຂອງ _uuid ທີ່ມີໃນ laoAddress (ຊື່ທີ່ແກ້ເອງ ແລະ ແຖວທີ່ເພີ່ມເອງບໍ່ແຕະ); ເຕີມຄົບແລ້ວ = query ດຽວ ບໍ່ໄດ້ແຖວ
+ */
+const fillForeignNames = async (model, field, names) => {
+    const en = `${field}_en`;
+    const cn = `${field}_cn`;
+    const empty = { [sequelize_1.Op.or]: [null, ""] };
+    const rows = await model.findAll({
+        where: { _uuid: { [sequelize_1.Op.in]: [...names.keys()] }, [sequelize_1.Op.or]: [{ [en]: empty }, { [cn]: empty }] },
+        attributes: ["_uuid", en, cn],
+    });
+    for (const row of rows) {
+        const [nameEn, nameCn] = names.get(Number(row.get("_uuid")));
+        await row.update({ ...(row.get(en) ? {} : { [en]: nameEn }), ...(row.get(cn) ? {} : { [cn]: nameCn }) });
+    }
+    if (rows.length)
+        console.log(`🛠️  ${model.tableName}: ຊື່ອັງກິດ/ຈີນ ${rows.length} rows`);
 };
 /**
  * ບັນຊີ app ຂອງພະນັກງານທີ່ສ້າງກ່ອນມີ app: ເບີ 8 ຕົວເລກ → ເຕີມ 20 ທາງໜ້າ (ເບີຮູບແບບອື່ນປະໄວ້ໃຫ້ HR ແກ້),

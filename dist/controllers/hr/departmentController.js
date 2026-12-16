@@ -155,7 +155,7 @@ exports.deleteDepartment = deleteDepartment;
 const getProvinces = async (_req, res) => {
     try {
         const data = await province_1.default.findAll({
-            include: [{ model: district_1.default, as: "districts", attributes: ["_uuid", "district_name"] }],
+            include: [{ model: district_1.default, as: "districts", attributes: ["_uuid", "district_name", "district_name_en", "district_name_cn"] }],
             order: [["_uuid", "ASC"], [{ model: district_1.default, as: "districts" }, "_uuid", "ASC"]],
         });
         res.status(200).json({ data });

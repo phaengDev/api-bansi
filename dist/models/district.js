@@ -23,6 +23,9 @@ District.init({
         type: sequelize_1.DataTypes.STRING(150),
         allowNull: false
     },
+    /** ຊື່ອັງກິດ / ຈີນ — DB ເກົ່າ ເຕີມໃຫ້ຕອນເປີດ server (seedDefaults) */
+    district_name_en: sequelize_1.DataTypes.STRING(150),
+    district_name_cn: sequelize_1.DataTypes.STRING(150),
 }, {
     sequelize: database_1.default,
     modelName: "District",

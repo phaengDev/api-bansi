@@ -8,6 +8,8 @@ class District extends Model {
   public _uuid!: number;
   public province_id!: number;
   public district_name!: string;
+  public district_name_en!: string | null;
+  public district_name_cn!: string | null;
 }
 
 District.init(
@@ -24,6 +26,9 @@ District.init(
       type: DataTypes.STRING(150),
       allowNull: false
     },
+    /** ຊື່ອັງກິດ / ຈີນ — DB ເກົ່າ ເຕີມໃຫ້ຕອນເປີດ server (seedDefaults) */
+    district_name_en: DataTypes.STRING(150),
+    district_name_cn: DataTypes.STRING(150),
   },
   {
     sequelize,

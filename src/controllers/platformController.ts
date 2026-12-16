@@ -70,8 +70,12 @@ const parseCompanyInfo = async (body: any, partial: boolean): Promise<CompanyInf
 /** ທີ່ຢູ່ (ເມືອງ → ແຂວງ), ເລກອາກອນ ແລະ ຜູ້ດູແລຄົນທຳອິດ ຂອງທຸກບໍລິສັດ — ສຳລັບລາຍຊື່ບໍລິສັດ */
 const companyExtras = async () => {
   const [districts, taxes, admins] = await Promise.all([
-    sequelize.query<{ _uuid: number; district_name: string; province_id: number; province_name: string | null }>(
-      `SELECT d._uuid, d.district_name, d.province_id, p.province_name
+    sequelize.query<{
+      _uuid: number; district_name: string; district_name_en: string | null; district_name_cn: string | null;
+      province_id: number; province_name: string | null; province_name_en: string | null; province_name_cn: string | null;
+    }>(
+      `SELECT d._uuid, d.district_name, d.district_name_en, d.district_name_cn,
+              d.province_id, p.province_name, p.province_name_en, p.province_name_cn
          FROM tbl_district d LEFT JOIN tbl_province p ON p._uuid = d.province_id`,
       { type: QueryTypes.SELECT },
     ),
@@ -127,7 +131,11 @@ export const listCompanies = async (_req: Request, res: Response) => {
           longitude: c.longitude === null ? null : Number(c.longitude),
           province_id: place ? Number(place.province_id) : null,
           district_name: place?.district_name ?? null,
+          district_name_en: place?.district_name_en ?? null,
+          district_name_cn: place?.district_name_cn ?? null,
           province_name: place?.province_name ?? null,
+          province_name_en: place?.province_name_en ?? null,
+          province_name_cn: place?.province_name_cn ?? null,
           tax_id: taxOf.get(c._uuid) ?? null,
           admin: adminOf.get(c._uuid) ?? null,
           plan_addons: readModules(c.plan_addons),

@@ -25,8 +25,8 @@ export const phoneDigits = (value: unknown) => String(value ?? "").replace(/\D/g
 export const districtInclude = {
   model: District,
   as: "district",
-  attributes: ["_uuid", "district_name", "province_id"],
-  include: [{ model: Province, as: "province", attributes: ["_uuid", "province_name"] }],
+  attributes: ["_uuid", "district_name", "district_name_en", "district_name_cn", "province_id"],
+  include: [{ model: Province, as: "province", attributes: ["_uuid", "province_name", "province_name_en", "province_name_cn"] }],
 };
 
 export const profileUrl = (file: string | null | undefined) => (file ? `${url()}/${PROFILE_FOLDER}/${file}` : null);
