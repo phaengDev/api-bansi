@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.getAllMainMenus = exports.getMainMenus = exports.userAdminMenuId = exports.parseMenuAccess = exports.readMenuAccess = exports.menusBlockedForCompany = exports.USER_ADMIN_MENU_PATH = exports.ALWAYS_ON_PATHS = void 0;
+exports.getAllMainMenus = exports.getMainMenus = exports.allowedMenusOf = exports.userAdminMenuId = exports.parseMenuAccess = exports.readMenuAccess = exports.menusBlockedForCompany = exports.USER_ADMIN_MENU_PATH = exports.ALWAYS_ON_PATHS = void 0;
 const menus_1 = require("../queries/menus");
 const session_1 = require("../queries/session");
 const tenant_1 = require("../utils/tenant");
@@ -70,16 +70,27 @@ exports.parseMenuAccess = parseMenuAccess;
 const userAdminMenuId = () => (0, menus_1.menuIdOf)(exports.USER_ADMIN_MENU_PATH);
 exports.userAdminMenuId = userAdminMenuId;
 /**
+ * ເມນູທີ່ບັນຊີນີ້ເປີດໄດ້ (tbl_users.menu_access + ແພັກເກດຂອງບໍລິສັດ) — GET /menu/main ແລະ ຜູ້ຊ່ວຍ AI ຂອງເວັບ (ອ່ານຂໍ້ມູນສະເພາະເມນູທີ່ມີສິດ).
+ * ບັນຊີຖືກປິດ / ລຶບ (token ຍັງບໍ່ໝົດອາຍຸ) = ບໍ່ມີເມນູ; all = ບໍ່ໄດ້ຈຳກັດ (ທຸກເມນູ ລວມທັງເມນູທີ່ເພີ່ມພາຍຫຼັງ)
+ */
+const allowedMenusOf = async (userId) => {
+    const [user, menus] = await Promise.all([(0, session_1.activeAccount)(userId), activeMenus()]);
+    if (!user)
+        return { menus: [], all: false };
+    const allowed = (0, exports.readMenuAccess)(user.menu_access);
+    if (!allowed)
+        return { menus, all: true };
+    return { menus: menus.filter((menu) => allowed.includes(Number(menu._uuid)) || exports.ALWAYS_ON_PATHS.includes(menu.path)), all: false };
+};
+exports.allowedMenusOf = allowedMenusOf;
+/**
  * GET /menu/main — ເມນູທີ່ຜູ້ໃຊ້ຄົນນີ້ເຂົ້າໄດ້ (ຕາມ menu_access) ພ້ອມສະຖານະລັອກ.
  * all = true → ໄດ້ທຸກເມນູ (DB ຍັງບໍ່ມີແຖວເມນູ → ໜ້າເວັບໃຊ້ທຸກໜ້າຂອງຕົນເອງ); false + data ວ່າງ = ບໍ່ມີເມນູໃດເລີຍ
  */
 const getMainMenus = async (req, res) => {
     try {
-        const [user, menus] = await Promise.all([(0, session_1.activeAccount)(req.user?.sub), activeMenus()]);
-        // ບັນຊີຖືກປິດ / ລຶບ (token ຍັງບໍ່ໝົດອາຍຸ) = ບໍ່ມີເມນູ
-        const allowed = user ? (0, exports.readMenuAccess)(user.menu_access) : [];
-        const data = !user ? [] : allowed ? menus.filter((menu) => allowed.includes(Number(menu._uuid)) || exports.ALWAYS_ON_PATHS.includes(menu.path)) : menus;
-        res.status(200).json({ data, all: !allowed });
+        const { menus, all } = await (0, exports.allowedMenusOf)(req.user?.sub);
+        res.status(200).json({ data: menus, all });
     }
     catch (error) {
         console.error("GET MAIN MENUS ERROR:", error);

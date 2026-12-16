@@ -109,6 +109,7 @@ import {
 import { getCompany, saveCompany, getScanQr, saveScanQr, resolveMapLink, saveUniformPhoto, removeUniformPhoto } from "../controllers/hr/companyController";
 import { appLogin, changeAppPassword, requestAppOtp, verifyAppOtp } from "../controllers/hr/appAuthController";
 import { aiChat, aiSpeak, aiTranscribe, voiceQuestionUpload } from "../controllers/hr/aiController";
+import { getWebAiStatus, webAiChat } from "../controllers/ai/webAiController";
 import { getAttendanceVoice } from "../controllers/hr/voiceController";
 import { apkUpload, createAppRelease, deleteAppRelease, getAppReleases, getLatestAppRelease, requireReleaseKey } from "../controllers/hr/appReleaseController";
 import { addMyWorkPlanProgress, createMyWorkPlan, deleteMyWorkPlan, getMyWorkPlan, getMyWorkPlans, updateMyWorkPlan } from "../controllers/hr/myWorkPlanController";
@@ -247,6 +248,11 @@ router.get("/app/voice/attendance", getAttendanceVoice);
 // all = ທຸກເມນູ (ຟອມຜູ້ໃຊ້ຕິກສິດ)
 router.get("/menu/main", getMainMenus);
 router.get("/menu/all", getAllMainMenus);
+
+// ================= ຜູ້ຊ່ວຍ AI ຂອງໜ້າເວັບ (Claude) — ວິທີໃຊ້ລະບົບ + ຖາມ / ສະຫຼຸບຂໍ້ມູນຂອງບໍລິສັດຕົນເອງ (ອ່ານຢ່າງດຽວ,
+// ຜ່ານ API ດ້ວຍ token ຂອງຄົນຖາມ ແລະ ສະເພາະເມນູທີ່ມີສິດ); token app ພະນັກງານເຂົ້າບໍ່ໄດ້ (ບໍ່ແມ່ນ /me)
+router.get("/ai/status", getWebAiStatus);
+router.post("/ai/chat", webAiChat);
 
 // ================= ປະຫວັດການແກ້ໄຂ / ຍົກເລີກ / ລຶບ (ເລື່ອງສຳຄັນ) — ສະເພາະຜູ້ມີສິດເມນູ ຕັ້ງຄ່າຂໍ້ມູນພື້ນຖານ
 router.get("/audit/fetch", requireMenu(USER_ADMIN_MENU_PATH, "ທ່ານບໍ່ມີສິດເບິ່ງປະຫວັດການແກ້ໄຂ"), getAuditLogs);

@@ -63,6 +63,7 @@ const employeeController_1 = require("../controllers/hr/employeeController");
 const companyController_1 = require("../controllers/hr/companyController");
 const appAuthController_1 = require("../controllers/hr/appAuthController");
 const aiController_1 = require("../controllers/hr/aiController");
+const webAiController_1 = require("../controllers/ai/webAiController");
 const voiceController_1 = require("../controllers/hr/voiceController");
 const appReleaseController_1 = require("../controllers/hr/appReleaseController");
 const myWorkPlanController_1 = require("../controllers/hr/myWorkPlanController");
@@ -160,6 +161,10 @@ router.get("/app/voice/attendance", voiceController_1.getAttendanceVoice);
 // all = ທຸກເມນູ (ຟອມຜູ້ໃຊ້ຕິກສິດ)
 router.get("/menu/main", menuController_1.getMainMenus);
 router.get("/menu/all", menuController_1.getAllMainMenus);
+// ================= ຜູ້ຊ່ວຍ AI ຂອງໜ້າເວັບ (Claude) — ວິທີໃຊ້ລະບົບ + ຖາມ / ສະຫຼຸບຂໍ້ມູນຂອງບໍລິສັດຕົນເອງ (ອ່ານຢ່າງດຽວ,
+// ຜ່ານ API ດ້ວຍ token ຂອງຄົນຖາມ ແລະ ສະເພາະເມນູທີ່ມີສິດ); token app ພະນັກງານເຂົ້າບໍ່ໄດ້ (ບໍ່ແມ່ນ /me)
+router.get("/ai/status", webAiController_1.getWebAiStatus);
+router.post("/ai/chat", webAiController_1.webAiChat);
 // ================= ປະຫວັດການແກ້ໄຂ / ຍົກເລີກ / ລຶບ (ເລື່ອງສຳຄັນ) — ສະເພາະຜູ້ມີສິດເມນູ ຕັ້ງຄ່າຂໍ້ມູນພື້ນຖານ
 router.get("/audit/fetch", (0, menuAccess_1.requireMenu)(menuController_1.USER_ADMIN_MENU_PATH, "ທ່ານບໍ່ມີສິດເບິ່ງປະຫວັດການແກ້ໄຂ"), auditController_1.getAuditLogs);
 // ================= ສະກຸນເງິນ

@@ -3,7 +3,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.aiTools = void 0;
+exports.aiTools = exports.prune = void 0;
 const moment_1 = __importDefault(require("moment"));
 const sequelize_1 = require("sequelize");
 const json_schema_1 = require("@anthropic-ai/sdk/helpers/beta/json-schema");
@@ -57,17 +57,17 @@ const selfCall = (handler, req, query = {}) => new Promise((resolve, reject) => 
     Object.defineProperty(fake, "params", { value: {}, enumerable: true });
     Promise.resolve(handler(fake, res)).then(() => resolve(null), reject);
 });
-/** ຊ່ອງທີ່ບໍ່ມີປະໂຫຍດຕໍ່ການຕອບ (ລິ້ງ, ຮູບ, ໄຟລ໌, token) — ຕັດອອກໃຫ້ສັ້ນ ປະຢັດຄ່າ token */
+/** ຊ່ອງທີ່ບໍ່ມີປະໂຫຍດຕໍ່ການຕອບ (ລິ້ງ, ຮູບ, ໄຟລ໌, token) — ຕັດອອກໃຫ້ສັ້ນ ປະຢັດຄ່າ token (ຜູ້ຊ່ວຍ AI ຂອງເວັບໃຊ້ prune ນຳ) */
 const NOISE = /(^|_)(url|urls|photo|photos|file|files|token|logo|avatar|image|images|path|mime|signature)$|password|secret/i;
 const MAX_ARRAY = 150;
 const MAX_RESULT = 16000;
-const prune = (value, depth = 0) => {
+const prune = (value, depth = 0, maxArray = MAX_ARRAY) => {
     if (value === null || value === undefined || value === "")
         return undefined;
     if (Array.isArray(value)) {
-        const items = value.slice(0, MAX_ARRAY).map((v) => prune(v, depth + 1)).filter((v) => v !== undefined);
-        if (value.length > MAX_ARRAY)
-            items.push(`… ອີກ ${value.length - MAX_ARRAY} ລາຍການ`);
+        const items = value.slice(0, maxArray).map((v) => (0, exports.prune)(v, depth + 1, maxArray)).filter((v) => v !== undefined);
+        if (value.length > maxArray)
+            items.push(`… ອີກ ${value.length - maxArray} ລາຍການ`);
         return items;
     }
     if (value instanceof Date)
@@ -79,7 +79,7 @@ const prune = (value, depth = 0) => {
         for (const [key, v] of Object.entries(value)) {
             if (NOISE.test(key))
                 continue;
-            const p = prune(v, depth + 1);
+            const p = (0, exports.prune)(v, depth + 1, maxArray);
             if (p !== undefined)
                 out[key] = p;
         }
@@ -87,9 +87,10 @@ const prune = (value, depth = 0) => {
     }
     return value;
 };
+exports.prune = prune;
 /** JSON ສັ້ນ — ເກີນ = ຕັດ ແລະ ບອກ AI */
 const compact = (value) => {
-    const text = JSON.stringify(prune(value) ?? null);
+    const text = JSON.stringify((0, exports.prune)(value) ?? null);
     return text.length > MAX_RESULT ? `${text.slice(0, MAX_RESULT)} …(ຕັດ — ຂໍ້ມູນຍາວເກີນ, ຖາມໃຫ້ແຄບລົງ)` : text;
 };
 /** ເອີ້ນ endpoint — ຜິດພາດ = { error } ໃຫ້ AI ອ່ານ (ບໍ່ໂຍນ error ອອກຈາກ loop) */

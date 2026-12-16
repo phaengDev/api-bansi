@@ -68,16 +68,25 @@ export const parseMenuAccess = async (
 export const userAdminMenuId = () => menuIdOf(USER_ADMIN_MENU_PATH);
 
 /**
+ * ເມນູທີ່ບັນຊີນີ້ເປີດໄດ້ (tbl_users.menu_access + ແພັກເກດຂອງບໍລິສັດ) — GET /menu/main ແລະ ຜູ້ຊ່ວຍ AI ຂອງເວັບ (ອ່ານຂໍ້ມູນສະເພາະເມນູທີ່ມີສິດ).
+ * ບັນຊີຖືກປິດ / ລຶບ (token ຍັງບໍ່ໝົດອາຍຸ) = ບໍ່ມີເມນູ; all = ບໍ່ໄດ້ຈຳກັດ (ທຸກເມນູ ລວມທັງເມນູທີ່ເພີ່ມພາຍຫຼັງ)
+ */
+export const allowedMenusOf = async (userId: unknown) => {
+  const [user, menus] = await Promise.all([activeAccount(userId), activeMenus()]);
+  if (!user) return { menus: [], all: false };
+  const allowed = readMenuAccess(user.menu_access);
+  if (!allowed) return { menus, all: true };
+  return { menus: menus.filter((menu) => allowed.includes(Number(menu._uuid)) || ALWAYS_ON_PATHS.includes(menu.path)), all: false };
+};
+
+/**
  * GET /menu/main — ເມນູທີ່ຜູ້ໃຊ້ຄົນນີ້ເຂົ້າໄດ້ (ຕາມ menu_access) ພ້ອມສະຖານະລັອກ.
  * all = true → ໄດ້ທຸກເມນູ (DB ຍັງບໍ່ມີແຖວເມນູ → ໜ້າເວັບໃຊ້ທຸກໜ້າຂອງຕົນເອງ); false + data ວ່າງ = ບໍ່ມີເມນູໃດເລີຍ
  */
 export const getMainMenus = async (req: Request, res: Response) => {
   try {
-    const [user, menus] = await Promise.all([activeAccount(req.user?.sub), activeMenus()]);
-    // ບັນຊີຖືກປິດ / ລຶບ (token ຍັງບໍ່ໝົດອາຍຸ) = ບໍ່ມີເມນູ
-    const allowed = user ? readMenuAccess(user.menu_access) : [];
-    const data = !user ? [] : allowed ? menus.filter((menu) => allowed.includes(Number(menu._uuid)) || ALWAYS_ON_PATHS.includes(menu.path)) : menus;
-    res.status(200).json({ data, all: !allowed });
+    const { menus, all } = await allowedMenusOf(req.user?.sub);
+    res.status(200).json({ data: menus, all });
   } catch (error) {
     console.error("GET MAIN MENUS ERROR:", error);
     res.status(500).json({ error: "Internal server error" });

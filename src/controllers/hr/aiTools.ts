@@ -62,16 +62,16 @@ const selfCall = (handler: Handler, req: Request, query: Record<string, string> 
     Promise.resolve(handler(fake, res as Response)).then(() => resolve(null), reject);
   });
 
-/** ຊ່ອງທີ່ບໍ່ມີປະໂຫຍດຕໍ່ການຕອບ (ລິ້ງ, ຮູບ, ໄຟລ໌, token) — ຕັດອອກໃຫ້ສັ້ນ ປະຢັດຄ່າ token */
+/** ຊ່ອງທີ່ບໍ່ມີປະໂຫຍດຕໍ່ການຕອບ (ລິ້ງ, ຮູບ, ໄຟລ໌, token) — ຕັດອອກໃຫ້ສັ້ນ ປະຢັດຄ່າ token (ຜູ້ຊ່ວຍ AI ຂອງເວັບໃຊ້ prune ນຳ) */
 const NOISE = /(^|_)(url|urls|photo|photos|file|files|token|logo|avatar|image|images|path|mime|signature)$|password|secret/i;
 const MAX_ARRAY = 150;
 const MAX_RESULT = 16000;
 
-const prune = (value: any, depth = 0): any => {
+export const prune = (value: any, depth = 0, maxArray = MAX_ARRAY): any => {
   if (value === null || value === undefined || value === "") return undefined;
   if (Array.isArray(value)) {
-    const items = value.slice(0, MAX_ARRAY).map((v) => prune(v, depth + 1)).filter((v) => v !== undefined);
-    if (value.length > MAX_ARRAY) items.push(`… ອີກ ${value.length - MAX_ARRAY} ລາຍການ`);
+    const items = value.slice(0, maxArray).map((v) => prune(v, depth + 1, maxArray)).filter((v) => v !== undefined);
+    if (value.length > maxArray) items.push(`… ອີກ ${value.length - maxArray} ລາຍການ`);
     return items;
   }
   if (value instanceof Date) return value.toISOString();
@@ -80,7 +80,7 @@ const prune = (value: any, depth = 0): any => {
     const out: Record<string, unknown> = {};
     for (const [key, v] of Object.entries(value)) {
       if (NOISE.test(key)) continue;
-      const p = prune(v, depth + 1);
+      const p = prune(v, depth + 1, maxArray);
       if (p !== undefined) out[key] = p;
     }
     return out;
