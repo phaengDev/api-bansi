@@ -7,7 +7,7 @@ import { AI_WINDOWS, WINDOW_DOCS, windowOf } from "./webAiWindows";
 
 /**
  * ສິ່ງທີ່ຜູ້ຊ່ວຍ AI ເຮັດໃຫ້ໄດ້ ນອກຈາກອ່ານ:
- * - open_window: ເປີດໜ້າຕ່າງ (ແລະ ແຖບ) ໃນ desktop ຂອງຜູ້ໃຊ້ — ສະເພາະເມນູທີ່ມີສິດ (ລັອກ = ໜ້າເວັບຖາມລະຫັດເອງ)
+ * - open_window: ເປີດໜ້າຕ່າງ (ແລະ ແຖບ) ໃນ desktop ຂອງຜູ້ໃຊ້ — ສະເພາະເມນູທີ່ມີສິດ ແລະ ຢູ່ໃນແພັກເກດ (ລັອກ = ໜ້າເວັບຖາມລະຫັດເອງ)
  * - draft_income / draft_expense / draft_transfer: ກະກຽມລາຍການເປັນບັດໃຫ້ຜູ້ໃຊ້ກວດ — AI ບໍ່ບັນທຶກເອງ;
  *   ຜູ້ໃຊ້ກົດ "ບັນທຶກ" ໃນບັດ → ໜ້າເວັບສົ່ງໄປ endpoint ປົກກະຕິ ດ້ວຍ token ຂອງຜູ້ໃຊ້ (ສິດ / ແພັກເກດ / ຍອດເງິນ / ງວດບັນຊີ
  *   ກວດອີກເທື່ອຕອນບັນທຶກ). ກ່ອນສ້າງບັດ ກວດ ລາຍການຍ່ອຍ, ບັນຊີ, ຄູ່ຄ້າ, ອາກອນ ຜ່ານ API ດ້ວຍ token ດຽວກັນ
@@ -29,6 +29,8 @@ export type ActionContext = {
   hasMenu: (path: string) => boolean;
   /** ເມນູນີ້ໃຊ້ໄດ້ເລີຍ (ມີສິດ ແລະ ບໍ່ລັອກ) */
   canUse: (path: string) => boolean;
+  /** ເມນູຂອງໂມດູນທີ່ບໍລິສັດບໍ່ໄດ້ຊື້ → ຂໍ້ຄວາມບອກ AI; ຢູ່ໃນແພັກເກດ = null */
+  offPackage: (path: string) => string | null;
 };
 
 /** ບັດຕໍ່ຄຳຕອບ / ການເປີດໜ້າຕ່າງຕໍ່ຄຳຕອບ */
@@ -164,6 +166,8 @@ const showDraft = (
 };
 
 const guard = (ctx: ActionContext, menu: string, windowName: string) => {
+  const off = ctx.offPackage(menu);
+  if (off) return off;
   if (!ctx.canCreate) return "Not allowed: this user has no right to create records in the web (view only). Tell them to ask their administrator.";
   if (!ctx.canUse(menu)) return `Not allowed: this user cannot use the window ${windowName} (no menu access, or it is locked with a password). Tell them which window it needs.`;
   return null;
@@ -218,6 +222,8 @@ ${WINDOW_DOCS}`,
         const window = windowOf(args?.window);
         if (!window) return "Unknown window.";
         if (opens >= MAX_OPENS) return `Limit: at most ${MAX_OPENS} windows per answer.`;
+        const off = ctx.offPackage(window.path);
+        if (off) return off;
         if (window.path.startsWith("/me/") && !ctx.hasEmployee) return "Not possible: this account is not linked to an employee, so it has no ຂອງຂ້ອຍ windows.";
         if (!ctx.hasMenu(window.path)) return `Not allowed: this user has no access to ${window.name}. Tell them an administrator can give access.`;
         const tab = typeof args?.tab === "string" && args.tab ? args.tab : "";

@@ -130,6 +130,9 @@ const showDraft = (ctx, kind, endpoint, lines, total, payload, summary) => {
     return `Draft card shown to the user: ${summary}. It is NOT saved yet — the user checks the card and presses "ບັນທຶກ" (save) or "ຍົກເລີກ" (cancel) on it. Tell them briefly what you prepared and to check and press ບັນທຶກ; never say it is saved.`;
 };
 const guard = (ctx, menu, windowName) => {
+    const off = ctx.offPackage(menu);
+    if (off)
+        return off;
     if (!ctx.canCreate)
         return "Not allowed: this user has no right to create records in the web (view only). Tell them to ask their administrator.";
     if (!ctx.canUse(menu))
@@ -190,6 +193,9 @@ ${webAiWindows_1.WINDOW_DOCS}`,
                     return "Unknown window.";
                 if (opens >= MAX_OPENS)
                     return `Limit: at most ${MAX_OPENS} windows per answer.`;
+                const off = ctx.offPackage(window.path);
+                if (off)
+                    return off;
                 if (window.path.startsWith("/me/") && !ctx.hasEmployee)
                     return "Not possible: this account is not linked to an employee, so it has no ຂອງຂ້ອຍ windows.";
                 if (!ctx.hasMenu(window.path))

@@ -4,7 +4,12 @@
  * ຂຽນເປັນພາສາລາວ; AI ແປເອງເມື່ອຜູ້ໃຊ້ຖາມເປັນພາສາອື່ນ
  */
 
-export type GuideTopic = { title: string; text: string };
+import type { ModuleCode } from "../../utils/plans";
+
+/**
+ * module = ຫົວຂໍ້ຂອງໂມດູນ (ບໍລິສັດທີ່ບໍ່ໄດ້ຊື້ ອ່ານບໍ່ໄດ້); menus = ຕ້ອງມີສິດເມນູຢ່າງໜ້ອຍໜຶ່ງອັນ (ບໍ່ມີ = ທຸກບັນຊີ)
+ */
+export type GuideTopic = { title: string; text: string; module?: ModuleCode; menus?: string[] };
 
 export const AI_GUIDE: Record<string, GuideTopic> = {
   start: {
@@ -36,6 +41,7 @@ export const AI_GUIDE: Record<string, GuideTopic> = {
   },
 
   users_permissions: {
+    menus: ["/hr"],
     title: "ຜູ້ໃຊ້ລະບົບ, ສິດ ແລະ ເມນູ",
     text: `
 - ຢູ່: ຕັ້ງຄ່າຂໍ້ມູນພື້ນຖານ → ຜູ້ໃຊ້ລະບົບ. ກົດເພີ່ມ → ປ້ອນຊື່, ເບີໂທ / ຊື່ເຂົ້າລະບົບ, ລະຫັດຜ່ານ, ປະເພດຜູ້ໃຊ້.
@@ -48,6 +54,7 @@ export const AI_GUIDE: Record<string, GuideTopic> = {
   },
 
   company_hr_setup: {
+    menus: ["/hr"],
     title: "ຕັ້ງຄ່າຂໍ້ມູນພື້ນຖານ (ອົງກອນ)",
     text: `
 ໜ້າຕ່າງ ຕັ້ງຄ່າຂໍ້ມູນພື້ນຖານ ມີແຖບ:
@@ -59,6 +66,8 @@ export const AI_GUIDE: Record<string, GuideTopic> = {
   },
 
   accounting_setup: {
+    module: "accounting",
+    menus: ["/account/setting"],
     title: "ຕັ້ງຄ່າບັນຊີ",
     text: `
 ໜ້າຕ່າງ ຕັ້ງຄ່າບັນຊີ ມີແຖບ:
@@ -72,6 +81,8 @@ export const AI_GUIDE: Record<string, GuideTopic> = {
   },
 
   journal: {
+    module: "accounting",
+    menus: ["/account/journal"],
     title: "ບັນທຶກບັນຊີປະຈຳວັນ (ລາຍຮັບ, ລາຍຈ່າຍ, ວຽກຈາກ HR)",
     text: `
 ໜ້າຕ່າງ ບັນທຶກບັນຊີປະຈຳວັນ ມີແຖບ: ພາບລວມລາຍຮັບ-ລາຍຈ່າຍ | ລາຍຮັບ | ລາຍຈ່າຍ | ລາຍຈ່າຍປະຈຳ | ວຽກຈາກ HR: ຈ່າຍເງິນເດືອນ, ເງິນເບີກ / ຮັບຄືນ | ບັນຊີຄູ່: ບັນທຶກທົ່ວໄປ, ສະໝຸດລາຍວັນ | ລາຍງານ: ລາຍງານລາຍຮັບ, ລາຍງານລາຍຈ່າຍ.
@@ -89,6 +100,8 @@ export const AI_GUIDE: Record<string, GuideTopic> = {
   },
 
   cash_bank: {
+    module: "accounting",
+    menus: ["/account/cash-bank"],
     title: "ເງິນສົດ ແລະ ທະນາຄານ",
     text: `
 - ໜ້າຕ່າງ ເງິນສົດ ແລະ ທະນາຄານ ສະແດງທຸກບັນຊີເງິນ ພ້ອມຍອດປັດຈຸບັນ ແຍກຕາມສະກຸນເງິນ.
@@ -99,6 +112,8 @@ export const AI_GUIDE: Record<string, GuideTopic> = {
   },
 
   receivable_payable: {
+    module: "accounting",
+    menus: ["/account/receivable", "/account/payable"],
     title: "ລູກໜີ້ ແລະ ເຈົ້າໜີ້",
     text: `
 - ລູກໜີ້: ພາບລວມ | ໃບແຈ້ງໜີ້ | ຮັບຊຳລະ | ລູກຄ້າ | ອາຍຸໜີ້. ເຈົ້າໜີ້: ພາບລວມ | ໃບບິນຜູ້ສະໜອງ | ຈ່າຍຊຳລະ | ຜູ້ສະໜອງ | ອາຍຸໜີ້.
@@ -109,6 +124,8 @@ export const AI_GUIDE: Record<string, GuideTopic> = {
   },
 
   gl_reports: {
+    module: "accounting",
+    menus: ["/account/chart", "/account/ledger", "/account/trial-balance", "/account/statements", "/account/closing"],
     title: "ຜັງບັນຊີ, ປຶ້ມບັນຊີໃຫຍ່, ງົບທົດລອງ ແລະ ລາຍງານການເງິນ",
     text: `
 - ຜັງບັນຊີ: ແຖບ ຜັງບັນຊີ (ລະຫັດຕາມຜັງບັນຊີລາວ) | ຜູກບັນຊີ (ລາຍການຍ່ອຍ, ເງິນເດືອນ, ອາກອນ … ລົງບັນຊີໃດ) | ການເປີດໃຊ້ (ເລີ່ມລົງບັນຊີຄູ່ ແລະ ລົງເອກະສານທີ່ຄ້າງ).
@@ -119,6 +136,8 @@ export const AI_GUIDE: Record<string, GuideTopic> = {
   },
 
   budget: {
+    module: "accounting",
+    menus: ["/account/budget"],
     title: "ງົບປະມານ",
     text: `
 - ໜ້າຕ່າງ ງົບປະມານ: ແຖບ ຕິດຕາມງົບ | ລາຍເດືອນ.
@@ -127,6 +146,8 @@ export const AI_GUIDE: Record<string, GuideTopic> = {
   },
 
   fixed_assets: {
+    module: "accounting",
+    menus: ["/account/fixed-assets"],
     title: "ຊັບສົມບັດຄົງທີ່",
     text: `
 - ແຖບ: ທະບຽນຊັບສົມບັດ | ຄ່າຫຼຸ້ຍຫ້ຽນ | ຕາຕະລາງຊັບສົມບັດຄົງທີ່. ຕ້ອງເປີດໃຊ້ຢູ່ ຕັ້ງຄ່າບັນຊີ → ຕັ້ງຄ່າທົ່ວໄປ.
@@ -135,6 +156,8 @@ export const AI_GUIDE: Record<string, GuideTopic> = {
   },
 
   closing_tax: {
+    module: "accounting",
+    menus: ["/account/closing"],
     title: "ປິດງວດບັນຊີ ແລະ ອາກອນ",
     text: `
 - ໜ້າຕ່າງ ປິດງວດບັນຊີ: ທ້າຍເດືອນ: ປິດງວດປະຈຳເດືອນ | ກະທົບຍອດທະນາຄານ | ປັບມູນຄ່າເງິນຕາຕ່າງປະເທດ. ອາກອນ: ນຳສົ່ງອາກອນ | ອາກອນກຳໄລ | ອາກອນຫັກ ນ ທີ່ຈ່າຍ. (ແຖບທີ່ບໍລິສັດປິດຟັງຊັນໄວ້ ບໍ່ຂຶ້ນ)
@@ -145,6 +168,8 @@ export const AI_GUIDE: Record<string, GuideTopic> = {
   },
 
   loans: {
+    module: "credit",
+    menus: ["/account/loans"],
     title: "ເງິນກູ້",
     text: `
 - ໜ້າຕ່າງ ເງິນກູ້: ເງິນກູ້ຢືມ (ບໍລິສັດກູ້) | ເງິນໃຫ້ກູ້ (ບໍລິສັດໃຫ້ຄົນອື່ນກູ້) | ດອກເບ້ຍຄ້າງ.
@@ -154,6 +179,8 @@ export const AI_GUIDE: Record<string, GuideTopic> = {
   },
 
   employees: {
+    module: "hr",
+    menus: ["/hr/employees", "/hr/movements"],
     title: "ພະນັກງານ ແລະ ການເຄື່ອນໄຫວພະນັກງານ",
     text: `
 - ໜ້າຕ່າງ ພະນັກງານ: ລາຍຊື່ (ຄົ້ນຫາ, ກັ່ນຕາມພະແນກ / ສະຖານະ), ແຖບ "ໃກ້ໝົດອາຍຸ" (ສັນຍາ, ທົດລອງງານ, ບັດ, ໜັງສືຜ່ານແດນ).
@@ -164,6 +191,8 @@ export const AI_GUIDE: Record<string, GuideTopic> = {
   },
 
   attendance: {
+    module: "hr",
+    menus: ["/hr/attendance"],
     title: "ການເຂົ້າ-ອອກວຽກ, ລາພັກ, OT, ວັນພັກ",
     text: `
 - ໜ້າຕ່າງ ການເຂົ້າ-ອອກວຽກ: ລາຍວັນ | ລາຍເດືອນ | ຄຳຂໍລາພັກ | ແຈ້ງລືມສະແກນ | ລ່ວງເວລາ (OT) | ຕາຕະລາງກະ (ຖ້າເປີດກະ); ຕັ້ງຄ່າ: ວັນພັກ | ປະເພດການລາພັກ | ຍົກເວັ້ນລາຍຄົນ.
@@ -177,6 +206,8 @@ export const AI_GUIDE: Record<string, GuideTopic> = {
   },
 
   payroll: {
+    module: "hr",
+    menus: ["/hr/payroll"],
     title: "ເງິນເດືອນ",
     text: `
 - ໜ້າຕ່າງ ເງິນເດືອນ: ໃບເງິນເດືອນ | ເງິນອຸດໜູນ | ເງິນເບີກລ່ວງໜ້າ | ລາຍງານອາກອນ ແລະ ປກສ; ຕັ້ງຄ່າ: ຕັ້ງຄ່າເງິນເດືອນ.
@@ -206,6 +237,7 @@ export const AI_GUIDE: Record<string, GuideTopic> = {
   },
 
   staff_app: {
+    module: "hr",
     title: "app ພະນັກງານ (ມືຖື)",
     text: `
 - ພະນັກງານເຂົ້າ app ດ້ວຍເບີໂທທີ່ HR ບັນທຶກ (20 + 8 ໂຕ); ລະຫັດເລີ່ມຕົ້ນ 123 ແລະ ຕ້ອງປ່ຽນຕອນເຂົ້າເທື່ອທຳອິດ. HR ຣີເຊັດລະຫັດໄດ້ຢູ່ຟອມພະນັກງານ.
@@ -214,6 +246,8 @@ export const AI_GUIDE: Record<string, GuideTopic> = {
   },
 
   credit: {
+    module: "credit",
+    menus: ["/credit/overview", "/credit/customers", "/credit/applications", "/credit/contracts", "/credit/collections", "/credit/classification", "/credit/reports", "/credit/settings"],
     title: "ລະບົບສິນເຊື່ອ",
     text: `
 - ເປີດໃຊ້: ຕັ້ງຄ່າບັນຊີ → ຕັ້ງຄ່າທົ່ວໄປ → ລະບົບສິນເຊື່ອ. ໜ້າຕ່າງ: ພາບລວມສິນເຊື່ອ, ລູກຄ້າສິນເຊື່ອ, ຄຳຮ້ອງຂໍກູ້, ສັນຍາສິນເຊື່ອ, ຕິດຕາມໜີ້ ແລະ ຮັບຊຳລະ, ຈັດຊັ້ນໜີ້ ແລະ ເງິນແຮ, ລາຍງານສິນເຊື່ອ, ຕັ້ງຄ່າສິນເຊື່ອ (ຜະລິດຕະພັນ, ການຈັດຊັ້ນໜີ້).
@@ -222,6 +256,8 @@ export const AI_GUIDE: Record<string, GuideTopic> = {
   },
 
   crm: {
+    module: "crm",
+    menus: ["/crm/overview", "/crm/quotations"],
     title: "CRM ແລະ ໃບສະເໜີລາຄາ",
     text: `
 - ໜ້າຕ່າງ ໃບສະເໜີລາຄາ (ຢູ່ໃນ "ຂອງຂ້ອຍ" ຫຼື ປຸ່ມ Start) ແລະ ພາບລວມ CRM.
