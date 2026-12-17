@@ -25,7 +25,7 @@ exports.AI_SOURCES = [
         about: "Accounting settings: accounting_mode (1 simple, 2 full standards), number_format, VAT / fixed assets / withholding / FX revaluation / bank reconciliation / credit switches, lock_date, profit_tax_rate, chief accountant, director." },
     { key: "fiscal_years", label: "ປີການເງິນ", module: "accounting", menus: ACCOUNTING, method: "GET", path: "/fiscal-year/fetch",
         about: "Fiscal years with start/end dates and which one is current. Use its _uuid as fiscal_id elsewhere." },
-    { key: "currencies", label: "ສະກຸນເງິນ", menus: null, method: "GET", path: "/currency",
+    { key: "currencies", label: "ສະກຸນເງິນ", module: "accounting", menus: null, method: "GET", path: "/currency",
         about: "Currencies (shared list): code, name, symbol and the rate fields kept on the currency row. For a dated rate history use exchange_rates." },
     { key: "exchange_rates", label: "ອັດຕາແລກປ່ຽນ", module: "accounting", menus: ACCOUNTING, method: "POST", path: "/exchange-rate/fetch", queryKeys: ["limit"],
         about: "Exchange-rate history, newest first. params: currencyId?, limit? (default 200)." },
