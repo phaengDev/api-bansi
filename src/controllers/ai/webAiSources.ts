@@ -139,7 +139,7 @@ export const AI_SOURCES: AiSource[] = [
     about: "Forgotten-scan requests of the year with status. params: year?, status?." },
   { key: "overtime", label: "ລ່ວງເວລາ (OT)", module: "hr", menus: ["/hr/attendance"], method: "POST", path: "/overtime/fetch",
     about: "Overtime of a month with hours by type and estimated pay, plus a per-person summary. params: period (YYYY-MM, required), employee_id?." },
-  { key: "holidays", label: "ວັນພັກ", menus: null, method: "GET", path: "/holiday/fetch",
+  { key: "holidays", label: "ວັນພັກ", module: "hr", menus: null, method: "GET", path: "/holiday/fetch",
     about: "Company-wide holidays of a year: kind 1 official (government), kind 2 unofficial (announced by the company). params: year?." },
   { key: "payrolls", label: "ໃບເງິນເດືອນ", module: "hr", menus: ["/hr/payroll"], method: "POST", path: "/payroll/fetch",
     about: "Payroll runs (one per month) with status (1 draft, 3 sent to accounting, 2 paid), totals gross / deductions / net, no per-person lines. params: year?." },
