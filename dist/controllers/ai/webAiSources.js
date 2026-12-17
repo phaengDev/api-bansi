@@ -19,7 +19,7 @@ const HR_BASE = ["/hr", "/hr/employees", "/hr/attendance", "/hr/payroll", "/hr/m
 const DATES = "params: start_date, end_date (YYYY-MM-DD)";
 exports.AI_SOURCES = [
     // ---------------- ບໍລິສັດ / ຕັ້ງຄ່າ
-    { key: "company_info", label: "ຂໍ້ມູນບໍລິສັດ", menus: null, method: "GET", path: "/company",
+    { key: "company_info", label: "ຂໍ້ມູນບໍລິສັດ", module: "hr", menus: null, method: "GET", path: "/company",
         about: "Company profile: names, address, phone, tax id, work hours, weekly days off, modules on the plan, plan expired." },
     { key: "account_settings", label: "ຕັ້ງຄ່າບັນຊີ", module: "accounting", menus: ACCOUNTING, method: "GET", path: "/account-setting",
         about: "Accounting settings: accounting_mode (1 simple, 2 full standards), number_format, VAT / fixed assets / withholding / FX revaluation / bank reconciliation / credit switches, lock_date, profit_tax_rate, chief accountant, director." },
