@@ -41,6 +41,7 @@ export const AI_GUIDE: Record<string, GuideTopic> = {
   },
 
   users_permissions: {
+    module: "hr",
     menus: ["/hr"],
     title: "ຜູ້ໃຊ້ລະບົບ, ສິດ ແລະ ເມນູ",
     text: `
@@ -54,6 +55,7 @@ export const AI_GUIDE: Record<string, GuideTopic> = {
   },
 
   company_hr_setup: {
+    module: "hr",
     menus: ["/hr"],
     title: "ຕັ້ງຄ່າຂໍ້ມູນພື້ນຖານ (ອົງກອນ)",
     text: `
