@@ -1,7 +1,7 @@
 import { EventEmitter } from "events";
 import { Request, Response } from "express";
 import moment from "moment";
-import { Op, col, fn, where } from "sequelize";
+import { Op, UniqueConstraintError, col, fn, where } from "sequelize";
 import Notification from "../../models/notification";
 import Employee from "../../models/employee";
 import DeviceToken from "../../models/deviceToken";
@@ -300,8 +300,18 @@ export const registerDeviceToken = async (req: Request, res: Response) => {
     }
     const platform = ["android", "ios"].includes(String(req.body?.platform)) ? String(req.body.platform) : null;
     const voice = ["0", "false"].includes(String(req.body?.voice)) ? 0 : 1;
-    const [row, created] = await DeviceToken.findOrCreate({ where: { token }, defaults: { employee_id: self.employee._uuid, platform, voice } });
-    if (!created) await row.update({ employee_id: self.employee._uuid, platform, voice, updatedAt: new Date() });
+    const values = { employee_id: self.employee._uuid, platform, voice, updatedAt: new Date() };
+    // ແອັບສົ່ງ token ດຽວກັນພ້ອມກັນ 2 ເທື່ອໄດ້ (getToken + onTokenRefresh ຕອນໄດ້ token ໃໝ່) — ອັນທີ 2 ຊົນ UNIQUE = ອັບເດດແທນ.
+    // ບໍ່ໃຊ້ findOrCreate: MySQL ຕັດຄ່າໃນຂໍ້ຄວາມ duplicate ເຫຼືອ 64 ຕົວ ຈົນ sequelize ໂຍນ error "value … was not equal"
+    const [found] = await DeviceToken.update(values, { where: { token } });
+    if (!found) {
+      try {
+        await DeviceToken.create({ token, ...values });
+      } catch (error) {
+        if (!(error instanceof UniqueConstraintError)) throw error;
+        await DeviceToken.update(values, { where: { token } });
+      }
+    }
     res.status(200).json({ message: "ລົງທະບຽນເຄື່ອງຮັບແຈ້ງເຕືອນແລ້ວ" });
   } catch (error) {
     sendError(res, error, "Error registering device token");
