@@ -157,7 +157,7 @@ export const AI_SOURCES: AiSource[] = [
     about: "Assigned tasks with status (1 pending, 2 doing, 3 done), priority, assignees, due date, checklist progress, plus a summary (total, pending, doing, done, overdue). params: archived? (1 = archived only)." },
   { key: "movements", label: "ການເຄື່ອນໄຫວພະນັກງານ", module: "hr", menus: ["/hr/movements"], method: "GET", path: "/movement/fetch",
     about: "Employee movements (promotion, transfer, salary change …) with status and effective date. params: status?, employee_id?." },
-  { key: "system_users", label: "ຜູ້ໃຊ້ລະບົບ", menus: ["/hr"], method: "POST", path: "/user/fetch",
+  { key: "system_users", label: "ຜູ້ໃຊ້ລະບົບ", module: "hr", menus: ["/hr"], method: "POST", path: "/user/fetch",
     about: "System user accounts (no passwords) with type, linked employee, active flag and create/update/delete rights." },
 
   // ---------------- ສິນເຊື່ອ
