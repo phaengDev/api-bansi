@@ -36,7 +36,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.getAdvanceRepayments = exports.getPaidAdvances = exports.getPaidPayrolls = exports.getAccountingPending = exports.notifyUser = exports.notifyAccounting = exports.accountingEmployeeIds = void 0;
+exports.getAdvanceRepayments = exports.getPaidAdvances = exports.getPaidPayrolls = exports.getAccountingPending = exports.notifyUser = exports.notifyAccounting = exports.accountingEmployeeIds = exports.menuEmployeeIds = void 0;
 const sequelize_1 = require("sequelize");
 const userModel_1 = __importDefault(require("../../models/userModel"));
 const employee_1 = __importDefault(require("../../models/employee"));
@@ -60,12 +60,15 @@ const payCurrency_1 = require("./payCurrency");
  */
 /** ເງິນເບີກທີ່ອະນຸມັດແລ້ວ ລໍຖ້າບັນຊີຈ່າຍ (advanceController APPROVED) */
 const ADVANCE_APPROVED = 2;
-/** ພະນັກງານທີ່ເປັນ "ບັນຊີ": ບັນຊີຜູ້ໃຊ້ໃຊ້ງານ, ຜູກກັບພະນັກງານທີ່ຍັງເຮັດວຽກ, ມີສິດເມນູ ບັນທຶກບັນຊີປະຈຳວັນ */
-const accountingEmployeeIds = async () => {
-    if ((await (0, menuController_1.menusBlockedForCompany)()).has(accountingAccess_1.ACCOUNTING_MENU_PATH))
+/**
+ * ພະນັກງານທີ່ໃຊ້ເມນູ path ໄດ້: ບັນຊີຜູ້ໃຊ້ໃຊ້ງານ, ຜູກກັບພະນັກງານທີ່ຍັງເຮັດວຽກ, ມີສິດເມນູນັ້ນ (menu_access NULL = ທຸກເມນູ).
+ * ເມນູບໍ່ຢູ່ໃນແພັກເກດຂອງບໍລິສັດ = ບໍ່ມີໃຜ
+ */
+const menuEmployeeIds = async (path) => {
+    if ((await (0, menuController_1.menusBlockedForCompany)()).has(path))
         return [];
     const [menuId, users] = await Promise.all([
-        (0, menus_1.menuIdOf)(accountingAccess_1.ACCOUNTING_MENU_PATH),
+        (0, menus_1.menuIdOf)(path),
         userModel_1.default.findAll({
             where: { status: 1, employee_id: { [sequelize_1.Op.ne]: null } },
             attributes: ["employee_id", "menu_access"],
@@ -79,6 +82,9 @@ const accountingEmployeeIds = async () => {
         })
             .map((u) => Number(u.employee_id)))];
 };
+exports.menuEmployeeIds = menuEmployeeIds;
+/** ພະນັກງານທີ່ເປັນ "ບັນຊີ": ມີສິດເມນູ ບັນທຶກບັນຊີປະຈຳວັນ */
+const accountingEmployeeIds = () => (0, exports.menuEmployeeIds)(accountingAccess_1.ACCOUNTING_MENU_PATH);
 exports.accountingEmployeeIds = accountingEmployeeIds;
 /** ພະນັກງານທີ່ຜູກກັບບັນຊີຜູ້ໃຊ້ — ບໍ່ຜູກ = null */
 const employeeOfUser = async (userId) => userId ? Number((await userModel_1.default.findByPk(userId, { attributes: ["employee_id"] }))?.employee_id) || null : null;

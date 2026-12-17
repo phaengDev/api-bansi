@@ -9,6 +9,7 @@ import { scheduleWorkPlanReminders } from "./controllers/hr/myWorkPlanController
 import { scheduleCheckoutReminders } from "./controllers/hr/checkoutReminder";
 import { scheduleMovementApply } from "./controllers/hr/movementController";
 import { scheduleCrmReminders } from "./controllers/crm/crmController";
+import { scheduleArApReminders } from "./controllers/bansi/arapReminder";
 import { networkInterfaces } from "os";
 
 const PORT = process.env.PORT || 8888;
@@ -75,6 +76,8 @@ async function startServer() {
     scheduleMovementApply();
     // CRM: ຮອດມື້ນັດຕິດຕາມໃບສະເໜີລາຄາ → ແຈ້ງເຈົ້າຂອງ + ຜູ້ຕິດຕາມ (ທຸກຊົ່ວໂມງ ຕັ້ງແຕ່ 08:00)
     scheduleCrmReminders();
+    // ລູກໜີ້ / ເຈົ້າໜີ້ ເກີນກຳນົດ / ຄົບມື້ນີ້ / ໃກ້ຄົບ → ແຈ້ງຜູ້ໃຊ້ເວັບທີ່ມີເມນູນັ້ນ (ທຸກມື້ 08:00, ສະເພາະເວັບ)
+    scheduleArApReminders();
     app.listen(PORT, () => {
         console.log(`🚀 Server running at:`);
         console.log(`   Local:   http://localhost:${PORT}`);

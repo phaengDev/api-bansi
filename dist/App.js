@@ -14,6 +14,7 @@ const myWorkPlanController_1 = require("./controllers/hr/myWorkPlanController");
 const checkoutReminder_1 = require("./controllers/hr/checkoutReminder");
 const movementController_1 = require("./controllers/hr/movementController");
 const crmController_1 = require("./controllers/crm/crmController");
+const arapReminder_1 = require("./controllers/bansi/arapReminder");
 const os_1 = require("os");
 const PORT = process.env.PORT || 8888;
 const getPositiveNumber = (value, fallback) => {
@@ -71,6 +72,8 @@ async function startServer() {
     (0, movementController_1.scheduleMovementApply)();
     // CRM: ຮອດມື້ນັດຕິດຕາມໃບສະເໜີລາຄາ → ແຈ້ງເຈົ້າຂອງ + ຜູ້ຕິດຕາມ (ທຸກຊົ່ວໂມງ ຕັ້ງແຕ່ 08:00)
     (0, crmController_1.scheduleCrmReminders)();
+    // ລູກໜີ້ / ເຈົ້າໜີ້ ເກີນກຳນົດ / ຄົບມື້ນີ້ / ໃກ້ຄົບ → ແຈ້ງຜູ້ໃຊ້ເວັບທີ່ມີເມນູນັ້ນ (ທຸກມື້ 08:00, ສະເພາະເວັບ)
+    (0, arapReminder_1.scheduleArApReminders)();
     server_1.default.listen(PORT, () => {
         console.log(`🚀 Server running at:`);
         console.log(`   Local:   http://localhost:${PORT}`);

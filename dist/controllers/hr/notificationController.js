@@ -3,7 +3,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.registerDeviceToken = exports.announce = exports.readMyNotification = exports.readAllMyNotifications = exports.streamMyNotifications = exports.getMyNotifications = exports.scheduleBirthdayNotifications = exports.notifyAllWorking = exports.notify = void 0;
+exports.registerDeviceToken = exports.announce = exports.readMyNotification = exports.readAllMyNotifications = exports.streamMyNotifications = exports.getMyNotifications = exports.scheduleBirthdayNotifications = exports.notifyAllWorking = exports.notify = exports.WEB_ONLY_TYPES = void 0;
 const events_1 = require("events");
 const moment_1 = __importDefault(require("moment"));
 const sequelize_1 = require("sequelize");
@@ -15,6 +15,7 @@ const bansiHelpers_1 = require("../bansi/bansiHelpers");
 const attendanceController_1 = require("./attendanceController");
 const workCalendar_1 = require("./workCalendar");
 const tenantSchema_1 = require("../../utils/tenantSchema");
+const auth_1 = require("../../middleware/auth");
 /**
  * ແຈ້ງເຕືອນ (ກະດິ່ງຢູ່ຫົວໜ້າຫຼັກຂອງ app ມືຖື):
  * - GET /notification/me — ແຈ້ງເຕືອນຂອງຕົນເອງ (ໃໝ່ສຸດກ່ອນ) + unread
@@ -25,7 +26,14 @@ const tenantSchema_1 = require("../../utils/tenantSchema");
  *   → FCM ຕອບວ່າ token ໃຊ້ບໍ່ໄດ້ ແລ້ວ utils/push ລຶບອອກເອງ
  * ສ່ວນອື່ນຂອງລະບົບເອີ້ນ notify() / notifyAllWorking() ເມື່ອມີເຫດການ (ໂອນເງິນເດືອນ, ອະນຸມັດລາພັກ, ວັນພັກໃໝ່, ອວຍພອນ).
  * push: true = ສົ່ງເດັ້ງຂຶ້ນຈໍມືຖືນຳ (ແອັບປິດຢູ່ກໍ່ເຫັນ): ເງິນເດືອນ, ຜົນຄຳຂໍລາ, ພັກບໍ່ເປັນທາງການ, ວັນເກີດ
+ * ປະເພດໃນ WEB_ONLY_TYPES (ເຊັ່ນ arap ລູກໜີ້ / ເຈົ້າໜີ້ຄົບກຳນົດ) ສະເພາະໜ້າເວັບ: token ຂອງ app ພະນັກງານບໍ່ເຫັນ, ບໍ່ push
  */
+/** ແຈ້ງເຕືອນສະເພາະໜ້າເວັບ (ກ່ອງ "ຂອງຂ້ອຍ") — app ພະນັກງານ: ບໍ່ຢູ່ໃນລາຍການ, ບໍ່ນັບ, ບໍ່ສົ່ງທາງ stream, ບໍ່ push */
+exports.WEB_ONLY_TYPES = ["arap"];
+const webOnly = new Set(exports.WEB_ONLY_TYPES);
+const fromApp = (req) => req.user?.typ === auth_1.EMPLOYEE_TOKEN;
+/** ເງື່ອນໄຂເພີ່ມສຳລັບ request ຈາກ app — ຕັດປະເພດສະເພາະເວັບອອກ */
+const appFilter = (req) => (fromApp(req) ? { type: { [sequelize_1.Op.notIn]: exports.WEB_ONLY_TYPES } } : {});
 const MAX_LIST = 100;
 /** ສົ່ງ comment ທຸກ 25 ວິ ກັນ proxy / ເຄືອຂ່າຍມືຖືຕັດການເຊື່ອມຕໍ່ທີ່ງຽບ */
 const PING_MS = 25000;
@@ -55,7 +63,7 @@ const notify = async (items) => {
         // push: app ທີ່ເປີດຢູ່ສະແດງແຈ້ງເຕືອນນີ້ເດັ້ງຂຶ້ນຈໍແລ້ວ (Firebase) — ບໍ່ຕ້ອງ toast ຊ້ຳ
         rows.forEach((row, index) => hub.emit(String(row.employee_id), { ...presentOf(row), push: !!items[index].push }));
         // ບໍ່ await — ການສົ່ງຫາ Firebase ບໍ່ໃຫ້ວຽກຫຼັກ (ເຊັ່ນ ຈ່າຍເງິນເດືອນ) ລໍຖ້າ; bulkCreate ຄືນແຖວຕາມລຳດັບ items
-        void (0, push_1.sendPush)(rows.flatMap((row, index) => (items[index].push ? [{
+        void (0, push_1.sendPush)(rows.flatMap((row, index) => (items[index].push && !webOnly.has(items[index].type) ? [{
                 employee_id: Number(row.employee_id),
                 title: row.title,
                 body: row.body,
@@ -168,12 +176,12 @@ const getMyNotifications = async (req, res) => {
         await notifyBirthdays([me]);
         const [rows, unread] = await Promise.all([
             notification_1.default.findAll({
-                where: { employee_id: me._uuid },
+                where: { employee_id: me._uuid, ...appFilter(req) },
                 attributes: ["_uuid", "type", "title", "body", "ref", "read_at", "createdAt"],
                 order: [["createdAt", "DESC"], ["_uuid", "DESC"]],
                 limit: MAX_LIST,
             }),
-            notification_1.default.count({ where: { employee_id: me._uuid, read_at: null } }),
+            notification_1.default.count({ where: { employee_id: me._uuid, read_at: null, ...appFilter(req) } }),
         ]);
         res.status(200).json({ data: rows.map(presentOf), unread });
     }
@@ -201,7 +209,12 @@ const streamMyNotifications = async (req, res) => {
             "X-Accel-Buffering": "no", // nginx: ບໍ່ເກັບ buffer
         });
         res.write(": connected\n\n");
-        const send = (data) => res.write(`event: notification\ndata: ${JSON.stringify(data)}\n\n`);
+        const app = fromApp(req);
+        const send = (data) => {
+            if (app && webOnly.has(data?.type))
+                return;
+            res.write(`event: notification\ndata: ${JSON.stringify(data)}\n\n`);
+        };
         const ping = setInterval(() => res.write(": ping\n\n"), PING_MS);
         hub.on(key, send);
         req.on("close", () => {
@@ -223,7 +236,7 @@ const readAllMyNotifications = async (req, res) => {
             res.status(self.code).json({ message: self.message });
             return;
         }
-        await notification_1.default.update({ read_at: new Date() }, { where: { employee_id: self.employee._uuid, read_at: null }, silent: true });
+        await notification_1.default.update({ read_at: new Date() }, { where: { employee_id: self.employee._uuid, read_at: null, ...appFilter(req) }, silent: true });
         res.status(200).json({ message: "ອ່ານແລ້ວທັງໝົດ" });
     }
     catch (error) {

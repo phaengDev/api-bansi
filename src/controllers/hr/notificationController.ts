@@ -10,6 +10,7 @@ import { actorOf, decodeId, sendError } from "../bansi/bansiHelpers";
 import { selfEmployee } from "./attendanceController";
 import { WORKING, employedOn, nowLao, todayLao } from "./workCalendar";
 import { forEachCompany } from "../../utils/tenantSchema";
+import { EMPLOYEE_TOKEN } from "../../middleware/auth";
 
 /**
  * ແຈ້ງເຕືອນ (ກະດິ່ງຢູ່ຫົວໜ້າຫຼັກຂອງ app ມືຖື):
@@ -21,7 +22,15 @@ import { forEachCompany } from "../../utils/tenantSchema";
  *   → FCM ຕອບວ່າ token ໃຊ້ບໍ່ໄດ້ ແລ້ວ utils/push ລຶບອອກເອງ
  * ສ່ວນອື່ນຂອງລະບົບເອີ້ນ notify() / notifyAllWorking() ເມື່ອມີເຫດການ (ໂອນເງິນເດືອນ, ອະນຸມັດລາພັກ, ວັນພັກໃໝ່, ອວຍພອນ).
  * push: true = ສົ່ງເດັ້ງຂຶ້ນຈໍມືຖືນຳ (ແອັບປິດຢູ່ກໍ່ເຫັນ): ເງິນເດືອນ, ຜົນຄຳຂໍລາ, ພັກບໍ່ເປັນທາງການ, ວັນເກີດ
+ * ປະເພດໃນ WEB_ONLY_TYPES (ເຊັ່ນ arap ລູກໜີ້ / ເຈົ້າໜີ້ຄົບກຳນົດ) ສະເພາະໜ້າເວັບ: token ຂອງ app ພະນັກງານບໍ່ເຫັນ, ບໍ່ push
  */
+
+/** ແຈ້ງເຕືອນສະເພາະໜ້າເວັບ (ກ່ອງ "ຂອງຂ້ອຍ") — app ພະນັກງານ: ບໍ່ຢູ່ໃນລາຍການ, ບໍ່ນັບ, ບໍ່ສົ່ງທາງ stream, ບໍ່ push */
+export const WEB_ONLY_TYPES = ["arap"];
+const webOnly = new Set(WEB_ONLY_TYPES);
+const fromApp = (req: Request) => req.user?.typ === EMPLOYEE_TOKEN;
+/** ເງື່ອນໄຂເພີ່ມສຳລັບ request ຈາກ app — ຕັດປະເພດສະເພາະເວັບອອກ */
+const appFilter = (req: Request) => (fromApp(req) ? { type: { [Op.notIn]: WEB_ONLY_TYPES } } : {});
 
 const MAX_LIST = 100;
 /** ສົ່ງ comment ທຸກ 25 ວິ ກັນ proxy / ເຄືອຂ່າຍມືຖືຕັດການເຊື່ອມຕໍ່ທີ່ງຽບ */
@@ -69,7 +78,7 @@ export const notify = async (items: NotifyInput[]) => {
     // push: app ທີ່ເປີດຢູ່ສະແດງແຈ້ງເຕືອນນີ້ເດັ້ງຂຶ້ນຈໍແລ້ວ (Firebase) — ບໍ່ຕ້ອງ toast ຊ້ຳ
     rows.forEach((row, index) => hub.emit(String(row.employee_id), { ...presentOf(row), push: !!items[index].push }));
     // ບໍ່ await — ການສົ່ງຫາ Firebase ບໍ່ໃຫ້ວຽກຫຼັກ (ເຊັ່ນ ຈ່າຍເງິນເດືອນ) ລໍຖ້າ; bulkCreate ຄືນແຖວຕາມລຳດັບ items
-    void sendPush(rows.flatMap((row, index) => (items[index].push ? [{
+    void sendPush(rows.flatMap((row, index) => (items[index].push && !webOnly.has(items[index].type) ? [{
       employee_id: Number(row.employee_id),
       title: row.title,
       body: row.body,
@@ -180,12 +189,12 @@ export const getMyNotifications = async (req: Request, res: Response) => {
     await notifyBirthdays([me]);
     const [rows, unread] = await Promise.all([
       Notification.findAll({
-        where: { employee_id: me._uuid },
+        where: { employee_id: me._uuid, ...appFilter(req) },
         attributes: ["_uuid", "type", "title", "body", "ref", "read_at", "createdAt"],
         order: [["createdAt", "DESC"], ["_uuid", "DESC"]],
         limit: MAX_LIST,
       }),
-      Notification.count({ where: { employee_id: me._uuid, read_at: null } }),
+      Notification.count({ where: { employee_id: me._uuid, read_at: null, ...appFilter(req) } }),
     ]);
     res.status(200).json({ data: rows.map(presentOf), unread });
   } catch (error) {
@@ -212,7 +221,11 @@ export const streamMyNotifications = async (req: Request, res: Response) => {
       "X-Accel-Buffering": "no", // nginx: ບໍ່ເກັບ buffer
     });
     res.write(": connected\n\n");
-    const send = (data: unknown) => res.write(`event: notification\ndata: ${JSON.stringify(data)}\n\n`);
+    const app = fromApp(req);
+    const send = (data: any) => {
+      if (app && webOnly.has(data?.type)) return;
+      res.write(`event: notification\ndata: ${JSON.stringify(data)}\n\n`);
+    };
     const ping = setInterval(() => res.write(": ping\n\n"), PING_MS);
     hub.on(key, send);
     req.on("close", () => {
@@ -232,7 +245,7 @@ export const readAllMyNotifications = async (req: Request, res: Response) => {
       res.status(self.code).json({ message: self.message });
       return;
     }
-    await Notification.update({ read_at: new Date() }, { where: { employee_id: self.employee._uuid, read_at: null }, silent: true });
+    await Notification.update({ read_at: new Date() }, { where: { employee_id: self.employee._uuid, read_at: null, ...appFilter(req) }, silent: true });
     res.status(200).json({ message: "ອ່ານແລ້ວທັງໝົດ" });
   } catch (error) {
     sendError(res, error, "Error reading notifications");

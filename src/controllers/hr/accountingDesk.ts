@@ -25,11 +25,14 @@ import { currencyFx, fxJson, payrollFxOf } from "./payCurrency";
 /** ເງິນເບີກທີ່ອະນຸມັດແລ້ວ ລໍຖ້າບັນຊີຈ່າຍ (advanceController APPROVED) */
 const ADVANCE_APPROVED = 2;
 
-/** ພະນັກງານທີ່ເປັນ "ບັນຊີ": ບັນຊີຜູ້ໃຊ້ໃຊ້ງານ, ຜູກກັບພະນັກງານທີ່ຍັງເຮັດວຽກ, ມີສິດເມນູ ບັນທຶກບັນຊີປະຈຳວັນ */
-export const accountingEmployeeIds = async () => {
-  if ((await menusBlockedForCompany()).has(ACCOUNTING_MENU_PATH)) return [];
+/**
+ * ພະນັກງານທີ່ໃຊ້ເມນູ path ໄດ້: ບັນຊີຜູ້ໃຊ້ໃຊ້ງານ, ຜູກກັບພະນັກງານທີ່ຍັງເຮັດວຽກ, ມີສິດເມນູນັ້ນ (menu_access NULL = ທຸກເມນູ).
+ * ເມນູບໍ່ຢູ່ໃນແພັກເກດຂອງບໍລິສັດ = ບໍ່ມີໃຜ
+ */
+export const menuEmployeeIds = async (path: string) => {
+  if ((await menusBlockedForCompany()).has(path)) return [];
   const [menuId, users] = await Promise.all([
-    menuIdOf(ACCOUNTING_MENU_PATH),
+    menuIdOf(path),
     Users.findAll({
       where: { status: 1, employee_id: { [Op.ne]: null } },
       attributes: ["employee_id", "menu_access"],
@@ -43,6 +46,9 @@ export const accountingEmployeeIds = async () => {
     })
     .map((u) => Number(u.employee_id)))];
 };
+
+/** ພະນັກງານທີ່ເປັນ "ບັນຊີ": ມີສິດເມນູ ບັນທຶກບັນຊີປະຈຳວັນ */
+export const accountingEmployeeIds = () => menuEmployeeIds(ACCOUNTING_MENU_PATH);
 
 type Alert = { title: string; body: string; ref: string; actorId: number | null };
 
