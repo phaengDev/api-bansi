@@ -36,7 +36,8 @@ import { BASE_FX, moneyText } from "./payCurrency";
  * - GET /approve/me/:kind — ລໍຖ້າອະນຸມັດ (ເກົ່າສຸດກ່ອນ) + ທີ່ຕັດສິນແລ້ວໃນ 30 ມື້
  * - PUT /approve/me/:kind/:id/approve { note? }, PUT /approve/me/:kind/:id/reject { note? }
  * ລາພັກລູກທີມ (kind "team"): ຫົວໜ້າທີມອະນຸມັດຂັ້ນທຳອິດ — ບໍ່ຕ້ອງມີສິດຈາກ HR, ເຫັນສະເພາະຄຳຂໍທີ່ລໍຕົນ (lead_id).
- * ລາພັກ (kind "leave", HR) ບໍ່ສະແດງຄຳຂໍທີ່ຍັງລໍຫົວໜ້າທີມ
+ * ລາພັກ (kind "leave", HR): ເຫັນທຸກຄຳຂໍ — ທີ່ຍັງລໍຫົວໜ້າທີມ = locked (ຕັດສິນບໍ່ໄດ້ຈົນກວ່າຫົວໜ້າອະນຸມັດ, ບໍ່ນັບໃນຈຳນວນ),
+ * ຍົກເວັ້ນຜູ້ອະນຸມັດເປັນຫົວໜ້າທີມຂອງຄຳຂໍນັ້ນເອງ = ກົດເທື່ອດຽວໄດ້ທັງສອງຂັ້ນ (ຜ່ານ kind leave ຫຼື team)
  */
 
 const PENDING = 1;
@@ -127,7 +128,7 @@ const scansOf = async (rows: any[]) => {
  * ຄຳຂໍ → ຮູບແບບດຽວກັນສຳລັບ app: ຫົວຂໍ້, ລາຍລະອຽດ (lines), ຄຳເຕືອນ (warn), ເຫດຜົນ, ຜົນການຕັດສິນ.
  * ຂໍ້ມູນເສີມ (ສິດວັນລາ, ສະແກນ, ເບີກຄ້າງ, ຊື່ໃນການເຄື່ອນໄຫວ) ອ່ານເທື່ອດຽວສຳລັບທຸກແຖວ
  */
-const itemsOf = async (kind: Kind, rows: any[]) => {
+const itemsOf = async (kind: Kind, rows: any[], me: number) => {
   const waiting = rows.filter((row) => isPending(kind, row));
   const leaveLike = kind === "leave" || kind === "team";
   const asked = waiting.filter((r) => leaveLike && r.leave_type_id);
@@ -147,6 +148,8 @@ const itemsOf = async (kind: Kind, rows: any[]) => {
     const pending = isPending(kind, r);
     const lines: string[] = [];
     const warn: string[] = [];
+    /** ລາພັກທີ່ຍັງລໍຫົວໜ້າທີມຄົນອື່ນ — app ສະແດງແຕ່ບໍ່ມີປຸ່ມ */
+    let locked: string | null = null;
     let title = "";
     if (kind === "leave" || kind === "team") {
       title = r.type?.name ?? "ລາພັກ";
@@ -164,6 +167,10 @@ const itemsOf = async (kind: Kind, rows: any[]) => {
           lines.push(Number(r.status) === PENDING ? "ສົ່ງຕໍ່ HR ແລ້ວ — ລໍ HR ອະນຸມັດ" : Number(r.status) === 2 ? "HR ອະນຸມັດແລ້ວ" : Number(r.status) === 3 ? "HR ບໍ່ອະນຸມັດ" : "ພະນັກງານຍົກເລີກ");
         }
       } else {
+        if (pending && Number(r.lead_status) === LEAD_WAITING) {
+          if (Number(r.lead_id) === me) lines.push("ທ່ານເປັນຫົວໜ້າທີມຂອງຄົນນີ້ — ອະນຸມັດເທື່ອດຽວ ໄດ້ທັງຂັ້ນຫົວໜ້າ ແລະ HR");
+          else locked = `ລໍຫົວໜ້າທີມ${r.lead ? ` (${fullName(r.lead)})` : ""} ອະນຸມັດກ່ອນ`;
+        }
         if (Number(r.lead_status) === LEAD_APPROVED) lines.push(`✓ ຫົວໜ້າທີມ${r.lead ? ` (${fullName(r.lead)})` : ""} ອະນຸມັດແລ້ວ${r.lead_note ? `: ${r.lead_note}` : ""}`);
         if (Number(r.lead_status) === LEAD_REJECTED) lines.push(`ຫົວໜ້າທີມ${r.lead ? ` (${fullName(r.lead)})` : ""} ບໍ່ອະນຸມັດ`);
         if (!pending) lines.push(Number(r.leave_type) === 2 ? "ໄດ້ເງິນເດືອນ" : "ບໍ່ໄດ້ເງິນເດືອນ");
@@ -203,6 +210,7 @@ const itemsOf = async (kind: Kind, rows: any[]) => {
       title,
       lines,
       warn,
+      locked,
       reason: r.reason ?? null,
       // ໃບລາທີ່ແນບ (ລາພັກ) — app ເປີດຜ່ານ GET /leave/me/file/:id (ຜູ້ມີສິດອະນຸມັດລາພັກເປີດໄດ້)
       files: (r.files ?? []).map((f: any) => ({ _uuid: f._uuid, original_name: f.original_name, mime_type: f.mime_type, file_size: f.file_size })),
@@ -266,10 +274,10 @@ export const getMyApprovalList = async (req: Request<{ kind: string }>, res: Res
     const include = [personInclude, ...(leaveLike ? [{ model: LeaveType, as: "type", attributes: ["name"] }, leaveFileInclude, leadInclude] : [])];
     const notMine = { employee_id: { [Op.ne]: who.me } };
     const since = moment().subtract(HISTORY_DAYS, "days").toDate();
-    // ລາພັກລູກທີມ: ລໍຕົນ / ທີ່ຕົນຕັດສິນແລ້ວໃນ 30 ມື້; ລາພັກ (HR): ບໍ່ລວມທີ່ລໍຫົວໜ້າທີມ
+    // ລາພັກລູກທີມ: ລໍຕົນ / ທີ່ຕົນຕັດສິນແລ້ວໃນ 30 ມື້; ລາພັກ (HR): ທຸກຄຳຂໍ (ທີ່ລໍຫົວໜ້າທີມ = locked)
     const pendingWhere = kind === "team"
       ? { lead_id: who.me, status: PENDING, lead_status: LEAD_WAITING }
-      : { ...notMine, status: PENDING, ...(kind === "leave" ? notWaitingLead : {}) };
+      : { ...notMine, status: PENDING };
     const recentWhere = kind === "team"
       ? { lead_id: who.me, lead_status: { [Op.in]: [LEAD_APPROVED, LEAD_REJECTED] }, lead_at: { [Op.gte]: since } }
       : { ...notMine, status: { [Op.ne]: PENDING }, updatedAt: { [Op.gte]: since } };
@@ -282,7 +290,7 @@ export const getMyApprovalList = async (req: Request<{ kind: string }>, res: Res
         limit: HISTORY_LIMIT,
       }),
     ]);
-    res.status(200).json({ pending: await itemsOf(kind, pending), recent: await itemsOf(kind, recent) });
+    res.status(200).json({ pending: await itemsOf(kind, pending, who.me), recent: await itemsOf(kind, recent, who.me) });
   } catch (error) {
     sendError(res, error, "Error getting approval list");
   }
@@ -311,6 +319,17 @@ export const decideMyApproval = async (req: Request<{ kind: string; id: string; 
     }
     // ຫົວໜ້າທີມ: ກວດວ່າຄຳຂໍລໍຕົນຢູ່ (ໃນ decideLeaveAsLead) — ບໍ່ຕ້ອງມີບັນຊີຜູ້ໃຊ້
     if (kind === "team") {
+      // ຫົວໜ້າທີມທີ່ມີສິດອະນຸມັດລາພັກ (HR) ນຳ: ອະນຸມັດເທື່ອດຽວ = ທັງສອງຂັ້ນ (ຂັ້ນຕອນຂອງ HR)
+      const row: any = action === "approve" && who.rights.leave && who.user
+        ? await LeaveRequest.findByPk(decodeId(req), { attributes: ["_uuid", "employee_id", "status", "lead_id", "lead_status"] })
+        : null;
+      if (row && Number(row.lead_id) === who.me && Number(row.lead_status) === LEAD_WAITING && Number(row.status) === PENDING && Number(row.employee_id) !== who.me) {
+        (req as any).user = { ...(req as any).user, sub: who.user!.user_uuid };
+        (req as any).leadSelf = who.me;
+        req.body = { note: req.body?.note };
+        await HANDLERS.leave.approve(req, res);
+        return;
+      }
       const note = String(req.body?.note ?? "").trim().slice(0, 255) || null;
       await decideLeaveAsLead(Number(decodeId(req)) || 0, who.me, action === "approve", note, res);
       return;
@@ -330,6 +349,8 @@ export const decideMyApproval = async (req: Request<{ kind: string; id: string; 
     }
     // ຜູ້ອະນຸມັດ = ບັນຊີຜູ້ໃຊ້ທີ່ຜູກ (reviewedbyid / ຜູ້ບັນທຶກເວລາ) ຄືກັບອະນຸມັດໃນເວັບ
     (req as any).user = { ...(req as any).user, sub: who.user.user_uuid };
+    // ລາພັກທີ່ລໍຂ້ອຍເປັນຫົວໜ້າທີມ = ຜ່ານທັງສອງຂັ້ນ (ລໍຫົວໜ້າຄົນອື່ນ = ຍັງບລັອກ)
+    (req as any).leadSelf = who.me;
     req.body = { note: req.body?.note };
     await HANDLERS[kind as ApprovalKind][action](req, res);
   } catch (error) {

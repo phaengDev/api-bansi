@@ -1009,7 +1009,8 @@ const approveLeave = async (req, res) => {
             return fail(404, "ບໍ່ພົບຄຳຂໍລາພັກ");
         if (Number(row.status) !== PENDING)
             return fail(400, "ຄຳຂໍນີ້ບໍ່ໄດ້ລໍຖ້າອະນຸມັດແລ້ວ");
-        if (Number(row.lead_status) === exports.LEAD_WAITING)
+        const selfLead = isSelfLead(req, row);
+        if (Number(row.lead_status) === exports.LEAD_WAITING && !selfLead)
             return fail(400, await leadWaitMessage(row));
         const body = req.body || {};
         // ປະເພດໃໝ່ທີ່ HR ເລືອກ (ຕ້ອງໃຊ້ງານຢູ່) ຫຼື ປະເພດເດີມຂອງຄຳຂໍ (ປິດໃຊ້ງານພາຍຫຼັງກໍ່ຍັງອະນຸມັດໄດ້); ຄຳຂໍເກົ່າບໍ່ມີປະເພດ = null
@@ -1047,6 +1048,8 @@ const approveLeave = async (req, res) => {
             reviewedbyid: actor,
             reviewedAt: new Date(),
             updatedAt: new Date(),
+            // ຫົວໜ້າທີມທີ່ເປັນຜູ້ອະນຸມັດ HR ນຳ — ຂັ້ນຫົວໜ້າຜ່ານພ້ອມກັນ
+            ...(selfLead ? { lead_status: exports.LEAD_APPROVED, lead_note: text(body.note), lead_at: new Date() } : {}),
         }, { transaction: t });
         await t.commit();
         done = true;
@@ -1159,7 +1162,8 @@ const rejectLeave = async (req, res) => {
             res.status(400).json({ message: "ຄຳຂໍນີ້ບໍ່ໄດ້ລໍຖ້າອະນຸມັດແລ້ວ" });
             return;
         }
-        if (Number(row.lead_status) === exports.LEAD_WAITING) {
+        const selfLead = isSelfLead(req, row);
+        if (Number(row.lead_status) === exports.LEAD_WAITING && !selfLead) {
             res.status(400).json({ message: await leadWaitMessage(row) });
             return;
         }
@@ -1169,6 +1173,7 @@ const rejectLeave = async (req, res) => {
             reviewedbyid: Number((0, bansiHelpers_1.actorOf)(req)) || null,
             reviewedAt: new Date(),
             updatedAt: new Date(),
+            ...(selfLead ? { lead_status: exports.LEAD_REJECTED, lead_note: text(req.body?.note), lead_at: new Date() } : {}),
         });
         await notifyLeave(row, "ຄຳຂໍລາພັກບໍ່ໄດ້ຮັບການອະນຸມັດ", [`${dayText(row.start_date)} – ${dayText(row.end_date)}`, text(req.body?.note)], Number((0, bansiHelpers_1.actorOf)(req)) || null);
         const saved = await findWithEmployee(row._uuid);
@@ -1179,6 +1184,14 @@ const rejectLeave = async (req, res) => {
     }
 };
 exports.rejectLeave = rejectLeave;
+/**
+ * ຜູ້ອະນຸມັດ HR ທີ່ເປັນຫົວໜ້າທີມຂອງຄຳຂໍນີ້ເອງ (ອະນຸມັດຜ່ານ app) — ກົດເທື່ອດຽວ = ທັງຂັ້ນຫົວໜ້າ ແລະ ຂັ້ນ HR.
+ * approvalController ໃສ່ req.leadSelf = ລະຫັດພະນັກງານຂອງຜູ້ອະນຸມັດ; ເວັບບໍ່ໃສ່ = ຕ້ອງລໍຫົວໜ້າທີມຄືເກົ່າ
+ */
+const isSelfLead = (req, row) => {
+    const me = Number(req.leadSelf) || 0;
+    return me > 0 && Number(row.lead_status) === exports.LEAD_WAITING && Number(row.lead_id) === me;
+};
 /** HR ກົດອະນຸມັດ / ປະຕິເສດ ຕອນຍັງລໍຫົວໜ້າທີມ */
 const leadWaitMessage = async (row) => {
     const lead = row.lead_id ? await employee_1.default.findByPk(row.lead_id, { attributes: ["first_name", "last_name"] }) : null;

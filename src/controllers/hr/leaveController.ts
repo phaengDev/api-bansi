@@ -1004,7 +1004,8 @@ export const approveLeave = async (req: Request<{ id: string }>, res: Response) 
     const row = await LeaveRequest.findByPk(decodeId(req), { transaction: t, lock: t.LOCK.UPDATE });
     if (!row) return fail(404, "ບໍ່ພົບຄຳຂໍລາພັກ");
     if (Number(row.status) !== PENDING) return fail(400, "ຄຳຂໍນີ້ບໍ່ໄດ້ລໍຖ້າອະນຸມັດແລ້ວ");
-    if (Number(row.lead_status) === LEAD_WAITING) return fail(400, await leadWaitMessage(row));
+    const selfLead = isSelfLead(req, row);
+    if (Number(row.lead_status) === LEAD_WAITING && !selfLead) return fail(400, await leadWaitMessage(row));
     const body = req.body || {};
     // ປະເພດໃໝ່ທີ່ HR ເລືອກ (ຕ້ອງໃຊ້ງານຢູ່) ຫຼື ປະເພດເດີມຂອງຄຳຂໍ (ປິດໃຊ້ງານພາຍຫຼັງກໍ່ຍັງອະນຸມັດໄດ້); ຄຳຂໍເກົ່າບໍ່ມີປະເພດ = null
     const changed = body.leave_type_id !== undefined && body.leave_type_id !== null && body.leave_type_id !== "";
@@ -1038,6 +1039,8 @@ export const approveLeave = async (req: Request<{ id: string }>, res: Response) 
       reviewedbyid: actor,
       reviewedAt: new Date(),
       updatedAt: new Date(),
+      // ຫົວໜ້າທີມທີ່ເປັນຜູ້ອະນຸມັດ HR ນຳ — ຂັ້ນຫົວໜ້າຜ່ານພ້ອມກັນ
+      ...(selfLead ? { lead_status: LEAD_APPROVED, lead_note: text(body.note), lead_at: new Date() } : {}),
     }, { transaction: t });
     await t.commit();
     done = true;
@@ -1146,7 +1149,8 @@ export const rejectLeave = async (req: Request<{ id: string }>, res: Response) =
       res.status(400).json({ message: "ຄຳຂໍນີ້ບໍ່ໄດ້ລໍຖ້າອະນຸມັດແລ້ວ" });
       return;
     }
-    if (Number(row.lead_status) === LEAD_WAITING) {
+    const selfLead = isSelfLead(req, row);
+    if (Number(row.lead_status) === LEAD_WAITING && !selfLead) {
       res.status(400).json({ message: await leadWaitMessage(row) });
       return;
     }
@@ -1156,6 +1160,7 @@ export const rejectLeave = async (req: Request<{ id: string }>, res: Response) =
       reviewedbyid: Number(actorOf(req)) || null,
       reviewedAt: new Date(),
       updatedAt: new Date(),
+      ...(selfLead ? { lead_status: LEAD_REJECTED, lead_note: text(req.body?.note), lead_at: new Date() } : {}),
     });
     await notifyLeave(row, "ຄຳຂໍລາພັກບໍ່ໄດ້ຮັບການອະນຸມັດ", [`${dayText(row.start_date)} – ${dayText(row.end_date)}`, text(req.body?.note)], Number(actorOf(req)) || null);
     const saved = await findWithEmployee(row._uuid);
@@ -1163,6 +1168,15 @@ export const rejectLeave = async (req: Request<{ id: string }>, res: Response) =
   } catch (error) {
     sendError(res, error, "Error rejecting leave request");
   }
+};
+
+/**
+ * ຜູ້ອະນຸມັດ HR ທີ່ເປັນຫົວໜ້າທີມຂອງຄຳຂໍນີ້ເອງ (ອະນຸມັດຜ່ານ app) — ກົດເທື່ອດຽວ = ທັງຂັ້ນຫົວໜ້າ ແລະ ຂັ້ນ HR.
+ * approvalController ໃສ່ req.leadSelf = ລະຫັດພະນັກງານຂອງຜູ້ອະນຸມັດ; ເວັບບໍ່ໃສ່ = ຕ້ອງລໍຫົວໜ້າທີມຄືເກົ່າ
+ */
+const isSelfLead = (req: Request, row: LeaveRequest) => {
+  const me = Number((req as any).leadSelf) || 0;
+  return me > 0 && Number(row.lead_status) === LEAD_WAITING && Number(row.lead_id) === me;
 };
 
 /** HR ກົດອະນຸມັດ / ປະຕິເສດ ຕອນຍັງລໍຫົວໜ້າທີມ */
