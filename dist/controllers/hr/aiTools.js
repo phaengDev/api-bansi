@@ -25,6 +25,7 @@ const overtimeController_1 = require("./overtimeController");
 const payrollController_1 = require("./payrollController");
 const taskController_1 = require("./taskController");
 const teamController_1 = require("./teamController");
+const welfareController_1 = require("./welfareController");
 /** ຄຳຕອບຂອງ endpoint ຜິດພາດ (4xx / 5xx) — ສົ່ງກັບໃຫ້ AI ເປັນຂໍ້ຄວາມ */
 class SelfCallError extends Error {
 }
@@ -260,6 +261,12 @@ const aiTools = (req, employeeId, today, onPlans) => [
             const [mine, byMe] = await Promise.all([fetchSelf(taskController_1.getMyTasks, req), fetchSelf(taskController_1.getMyAssignedTasks, req)]);
             return compact({ assigned_to_me: mine, assigned_by_me: byMe });
         },
+    }),
+    (0, json_schema_1.betaTool)({
+        name: "get_my_welfare",
+        description: "The employee's welfare benefits (ສະຫວັດດີການ) that HR set for them, the same list as the Welfare section of the app profile: current = paid now, each with its monthly amount, currency, start_date and end_date (null = no end), taxable (1 = counts for income tax) and in_sso (1 = counts for social security); upcoming = items HR scheduled to start later. Both empty = HR has not set any welfare for this employee yet. Welfare is paid with the monthly salary and appears as welfare rows in payslips.",
+        inputSchema: noArgs,
+        run: () => lookup(welfareController_1.getMyWelfare, req),
     }),
     (0, json_schema_1.betaTool)({
         name: "get_my_work_history",

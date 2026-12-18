@@ -20,6 +20,7 @@ import { getMyOvertime } from "./overtimeController";
 import { getMyPayrollPreview, getMyPayslips } from "./payrollController";
 import { getMyAssignedTasks, getMyTasks } from "./taskController";
 import { getMyColleagues } from "./teamController";
+import { getMyWelfare } from "./welfareController";
 
 /**
  * ເຄື່ອງມືຂອງຜູ້ຊ່ວຍ AI — ອ່ານຂໍ້ມູນຂອງພະນັກງານທີ່ຖາມ ຜ່ານ endpoint "ຂອງຂ້ອຍ" ອັນດຽວກັບແອັບ (GET …/me):
@@ -276,6 +277,13 @@ export const aiTools = (req: Request, employeeId: number, today: string, onPlans
         const [mine, byMe] = await Promise.all([fetchSelf(getMyTasks, req), fetchSelf(getMyAssignedTasks, req)]);
         return compact({ assigned_to_me: mine, assigned_by_me: byMe });
       },
+    }),
+    betaTool({
+      name: "get_my_welfare",
+      description:
+        "The employee's welfare benefits (ສະຫວັດດີການ) that HR set for them, the same list as the Welfare section of the app profile: current = paid now, each with its monthly amount, currency, start_date and end_date (null = no end), taxable (1 = counts for income tax) and in_sso (1 = counts for social security); upcoming = items HR scheduled to start later. Both empty = HR has not set any welfare for this employee yet. Welfare is paid with the monthly salary and appears as welfare rows in payslips.",
+      inputSchema: noArgs,
+      run: () => lookup(getMyWelfare, req),
     }),
     betaTool({
       name: "get_my_work_history",
