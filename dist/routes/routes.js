@@ -604,6 +604,8 @@ router.post("/allowance/employee/:id", salaryAccess_1.requireSalaryAccess, (0, p
 router.put("/allowance/employee/end/:id", salaryAccess_1.requireSalaryAccess, (0, permission_1.requirePermission)("updates"), allowanceController_1.endEmployeeAllowance);
 router.delete("/allowance/employee/row/:id", salaryAccess_1.requireSalaryAccess, (0, permission_1.requirePermission)("deletes"), allowanceController_1.deleteEmployeeAllowance);
 // ສະຫວັດດີການ (ສະເພາະຜູ້ມີສິດເມນູເງິນເດືອນ) — ລາຍການຈາກເຈົ້າຂອງລະບົບ, ບໍລິສັດຕັ້ງຍອດຕໍ່ເດືອນລາຍຄົນ (ມີວັນເລີ່ມມີຜົນ)
+// ສະຫວັດດີການຂອງຕົນເອງ (app ມືຖື, ເບິ່ງຢ່າງດຽວ) — ບໍ່ຕ້ອງມີສິດເມນູເງິນເດືອນ
+router.get("/welfare/me", welfareController_1.getMyWelfare);
 router.get("/welfare/item/fetch", salaryAccess_1.requireSalaryAccess, welfareController_1.getWelfareItems);
 router.get("/welfare/overview", salaryAccess_1.requireSalaryAccess, welfareController_1.getWelfareOverview);
 router.get("/welfare/employee/:id", salaryAccess_1.requireSalaryAccess, welfareController_1.getEmployeeWelfare);

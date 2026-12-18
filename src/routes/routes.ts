@@ -149,7 +149,7 @@ import {
   saveEmployeeAllowance, updateAllowanceType,
 } from "../controllers/hr/allowanceController";
 import {
-  deleteEmployeeWelfare, endEmployeeWelfare, getEmployeeWelfare, getWelfareItems, getWelfareOverview, saveEmployeeWelfare,
+  deleteEmployeeWelfare, endEmployeeWelfare, getEmployeeWelfare, getMyWelfare, getWelfareItems, getWelfareOverview, saveEmployeeWelfare,
 } from "../controllers/hr/welfareController";
 import {
   approveMovement, cancelMovement, createMovement, downloadMovementFile, getMovementCurrent, getMovements, rejectMovement, updateMovement,
@@ -701,6 +701,8 @@ router.post("/allowance/employee/:id", requireSalaryAccess, requirePermission("u
 router.put("/allowance/employee/end/:id", requireSalaryAccess, requirePermission("updates"), endEmployeeAllowance);
 router.delete("/allowance/employee/row/:id", requireSalaryAccess, requirePermission("deletes"), deleteEmployeeAllowance);
 // ສະຫວັດດີການ (ສະເພາະຜູ້ມີສິດເມນູເງິນເດືອນ) — ລາຍການຈາກເຈົ້າຂອງລະບົບ, ບໍລິສັດຕັ້ງຍອດຕໍ່ເດືອນລາຍຄົນ (ມີວັນເລີ່ມມີຜົນ)
+// ສະຫວັດດີການຂອງຕົນເອງ (app ມືຖື, ເບິ່ງຢ່າງດຽວ) — ບໍ່ຕ້ອງມີສິດເມນູເງິນເດືອນ
+router.get("/welfare/me", getMyWelfare);
 router.get("/welfare/item/fetch", requireSalaryAccess, getWelfareItems);
 router.get("/welfare/overview", requireSalaryAccess, getWelfareOverview);
 router.get("/welfare/employee/:id", requireSalaryAccess, getEmployeeWelfare);

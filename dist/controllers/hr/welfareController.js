@@ -3,7 +3,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.deleteEmployeeWelfare = exports.endEmployeeWelfare = exports.saveEmployeeWelfare = exports.getEmployeeWelfare = exports.getWelfareOverview = exports.getWelfareItems = void 0;
+exports.deleteEmployeeWelfare = exports.endEmployeeWelfare = exports.saveEmployeeWelfare = exports.getEmployeeWelfare = exports.getMyWelfare = exports.getWelfareOverview = exports.getWelfareItems = void 0;
 const moment_1 = __importDefault(require("moment"));
 const sequelize_1 = require("sequelize");
 const welfare_1 = require("../../models/welfare");
@@ -18,12 +18,14 @@ const payCurrency_1 = require("./payCurrency");
 const payrollRules_1 = require("./payrollRules");
 const workCalendar_1 = require("./workCalendar");
 const hrHelpers_1 = require("./hrHelpers");
+const attendanceController_1 = require("./attendanceController");
 /**
  * ສະຫວັດດີການ (ສະເພາະຜູ້ມີສິດເມນູເງິນເດືອນ — routes ໃສ່ requireSalaryAccess). ລາຍການມາຈາກເຈົ້າຂອງລະບົບ (tbl_welfare_item),
  * ບໍລິສັດພຽງຕັ້ງຍອດຕໍ່ເດືອນໃຫ້ແຕ່ລະຄົນ:
  * - GET /welfare/item/fetch, GET /welfare/overview (ຕາຕະລາງ ຄົນ × ລາຍການ)
  * - GET /welfare/employee/:id, POST /welfare/employee/:id, PUT /welfare/employee/end/:id, DELETE /welfare/employee/row/:id
  * ທຸກການປ່ຽນ = ໃບເງິນເດືອນຮ່າງຄິດໃໝ່; ເດືອນທີ່ຈ່າຍ/ສົ່ງແລ້ວປ່ຽນບໍ່ໄດ້
+ * ຍົກເວັ້ນ GET /welfare/me — ຂອງຕົນເອງ (app ມືຖື), ບໍ່ຕ້ອງມີສິດເມນູເງິນເດືອນ
  */
 const text = (value, max) => String(value ?? "").trim().slice(0, max) || null;
 const dayText = (date) => (0, moment_1.default)(date).format("DD/MM/YYYY");
@@ -83,6 +85,59 @@ const getWelfareOverview = async (_req, res) => {
     }
 };
 exports.getWelfareOverview = getWelfareOverview;
+/**
+ * GET /welfare/me — ສະຫວັດດີການຂອງຕົນເອງ (ໜ້າໂປຣໄຟລ໌ app ມືຖື), ເບິ່ງຢ່າງດຽວ:
+ * current = ທີ່ໃຊ້ຢູ່ມື້ນີ້ ຄືທີ່ເຂົ້າໃບເງິນເດືອນ (ສະກຸນເງິນເດືອນປັດຈຸບັນ, ກຸ່ມດຽວກັນໄດ້ອັນດຽວ);
+ * upcoming = ແຖວທີ່ HR ຕັ້ງໄວ້ລ່ວງໜ້າ (ເລີ່ມຫຼັງມື້ນີ້ — ເຊັ່ນ ປ່ຽນຍອດເດືອນໜ້າ);
+ * ແຕ່ລະແຖວ = { item_id, name_la, name_en, name_cn, taxable, in_sso, amount ຕໍ່ເດືອນ, start_date, end_date, currency }
+ */
+const getMyWelfare = async (req, res) => {
+    try {
+        const self = await (0, attendanceController_1.selfEmployee)(req, []);
+        if ("code" in self) {
+            res.status(self.code).json({ message: self.message });
+            return;
+        }
+        const employee = self.employee;
+        const today = (0, workCalendar_1.todayLao)();
+        const [ctx, later, fxOf] = await Promise.all([
+            (0, payTerms_1.loadAllowanceContext)([employee._uuid], today, today),
+            welfare_1.EmployeeWelfare.findAll({
+                where: { employee_id: employee._uuid, start_date: { [sequelize_1.Op.gt]: today } },
+                order: [["start_date", "ASC"], ["_uuid", "ASC"]],
+            }),
+            (0, payrollRules_1.payFxOfCompany)(),
+        ]);
+        // ctx.welfareItems = ລາຍການທີ່ເປີດ ຕາມລຳດັບ sort — ລາຍການທີ່ປິດແລ້ວ ບໍ່ສະແດງ (ບໍ່ຈ່າຍອີກ)
+        const order = new Map([...ctx.welfareItems.keys()].map((id, index) => [id, index]));
+        const row = (itemId, amount, start, end, currencyId) => {
+            const item = ctx.welfareItems.get(itemId);
+            return {
+                item_id: itemId,
+                name_la: item.name_la,
+                name_en: item.name_en ?? null,
+                name_cn: item.name_cn ?? null,
+                taxable: Number(item.taxable) || 0,
+                in_sso: Number(item.in_sso) || 0,
+                amount,
+                start_date: start,
+                end_date: end,
+                currency: (0, payCurrency_1.fxJson)(fxOf(currencyId)),
+            };
+        };
+        const current = [...(0, payTerms_1.welfareAt)(ctx, employee._uuid, today, ctx.currency.keyOf(employee.currency_id))]
+            .sort(([a], [b]) => (order.get(a) ?? 0) - (order.get(b) ?? 0))
+            .map(([itemId, now]) => row(itemId, now.amount, now.start_date, now.end_date, employee.currency_id));
+        const upcoming = later
+            .filter((r) => ctx.welfareItems.has(Number(r.item_id)) && Number(r.amount) > 0)
+            .map((r) => row(Number(r.item_id), Number(r.amount), String(r.start_date), r.end_date ? String(r.end_date) : null, r.currency_id));
+        res.status(200).json({ today, current, upcoming });
+    }
+    catch (error) {
+        (0, bansiHelpers_1.sendError)(res, error, "Error getting my welfare");
+    }
+};
+exports.getMyWelfare = getMyWelfare;
 /**
  * GET /welfare/employee/:id — ສະຫວັດດີການທີ່ໃຊ້ຢູ່ມື້ນີ້ (ສະກຸນປັດຈຸບັນ) ແລະ ປະຫວັດທຸກແຖວຂອງຄົນ (ແຕ່ລະແຖວມີສະກຸນຂອງມັນ)
  * + currency / currency_change (payCurrencyInfo — ຟອມສະແດງສະກຸນຕາມວັນເລີ່ມ)

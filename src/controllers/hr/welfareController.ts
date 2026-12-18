@@ -13,6 +13,7 @@ import { fxJson } from "./payCurrency";
 import { payFxOfCompany } from "./payrollRules";
 import { todayLao } from "./workCalendar";
 import { profileUrl } from "./hrHelpers";
+import { selfEmployee } from "./attendanceController";
 
 /**
  * ສະຫວັດດີການ (ສະເພາະຜູ້ມີສິດເມນູເງິນເດືອນ — routes ໃສ່ requireSalaryAccess). ລາຍການມາຈາກເຈົ້າຂອງລະບົບ (tbl_welfare_item),
@@ -20,6 +21,7 @@ import { profileUrl } from "./hrHelpers";
  * - GET /welfare/item/fetch, GET /welfare/overview (ຕາຕະລາງ ຄົນ × ລາຍການ)
  * - GET /welfare/employee/:id, POST /welfare/employee/:id, PUT /welfare/employee/end/:id, DELETE /welfare/employee/row/:id
  * ທຸກການປ່ຽນ = ໃບເງິນເດືອນຮ່າງຄິດໃໝ່; ເດືອນທີ່ຈ່າຍ/ສົ່ງແລ້ວປ່ຽນບໍ່ໄດ້
+ * ຍົກເວັ້ນ GET /welfare/me — ຂອງຕົນເອງ (app ມືຖື), ບໍ່ຕ້ອງມີສິດເມນູເງິນເດືອນ
  */
 
 const text = (value: unknown, max: number) => String(value ?? "").trim().slice(0, max) || null;
@@ -81,6 +83,58 @@ export const getWelfareOverview = async (_req: Request, res: Response) => {
     });
   } catch (error) {
     sendError(res, error, "Error getting welfare overview");
+  }
+};
+
+/**
+ * GET /welfare/me — ສະຫວັດດີການຂອງຕົນເອງ (ໜ້າໂປຣໄຟລ໌ app ມືຖື), ເບິ່ງຢ່າງດຽວ:
+ * current = ທີ່ໃຊ້ຢູ່ມື້ນີ້ ຄືທີ່ເຂົ້າໃບເງິນເດືອນ (ສະກຸນເງິນເດືອນປັດຈຸບັນ, ກຸ່ມດຽວກັນໄດ້ອັນດຽວ);
+ * upcoming = ແຖວທີ່ HR ຕັ້ງໄວ້ລ່ວງໜ້າ (ເລີ່ມຫຼັງມື້ນີ້ — ເຊັ່ນ ປ່ຽນຍອດເດືອນໜ້າ);
+ * ແຕ່ລະແຖວ = { item_id, name_la, name_en, name_cn, taxable, in_sso, amount ຕໍ່ເດືອນ, start_date, end_date, currency }
+ */
+export const getMyWelfare = async (req: Request, res: Response) => {
+  try {
+    const self = await selfEmployee(req, []);
+    if ("code" in self) {
+      res.status(self.code).json({ message: self.message });
+      return;
+    }
+    const employee = self.employee;
+    const today = todayLao();
+    const [ctx, later, fxOf] = await Promise.all([
+      loadAllowanceContext([employee._uuid], today, today),
+      EmployeeWelfare.findAll({
+        where: { employee_id: employee._uuid, start_date: { [Op.gt]: today } },
+        order: [["start_date", "ASC"], ["_uuid", "ASC"]],
+      }),
+      payFxOfCompany(),
+    ]);
+    // ctx.welfareItems = ລາຍການທີ່ເປີດ ຕາມລຳດັບ sort — ລາຍການທີ່ປິດແລ້ວ ບໍ່ສະແດງ (ບໍ່ຈ່າຍອີກ)
+    const order = new Map([...ctx.welfareItems.keys()].map((id, index) => [id, index]));
+    const row = (itemId: number, amount: number, start: string, end: string | null, currencyId: unknown) => {
+      const item = ctx.welfareItems.get(itemId)!;
+      return {
+        item_id: itemId,
+        name_la: item.name_la,
+        name_en: item.name_en ?? null,
+        name_cn: item.name_cn ?? null,
+        taxable: Number(item.taxable) || 0,
+        in_sso: Number(item.in_sso) || 0,
+        amount,
+        start_date: start,
+        end_date: end,
+        currency: fxJson(fxOf(currencyId)),
+      };
+    };
+    const current = [...welfareAt(ctx, employee._uuid, today, ctx.currency.keyOf(employee.currency_id))]
+      .sort(([a], [b]) => (order.get(a) ?? 0) - (order.get(b) ?? 0))
+      .map(([itemId, now]) => row(itemId, now.amount, now.start_date, now.end_date, employee.currency_id));
+    const upcoming = later
+      .filter((r) => ctx.welfareItems.has(Number(r.item_id)) && Number(r.amount) > 0)
+      .map((r) => row(Number(r.item_id), Number(r.amount), String(r.start_date), r.end_date ? String(r.end_date) : null, r.currency_id));
+    res.status(200).json({ today, current, upcoming });
+  } catch (error) {
+    sendError(res, error, "Error getting my welfare");
   }
 };
 
