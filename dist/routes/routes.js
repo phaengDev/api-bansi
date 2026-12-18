@@ -22,7 +22,8 @@ const creditDocController_1 = require("../controllers/credit/creditDocController
 const creditReportController_1 = require("../controllers/credit/creditReportController");
 const auditController_1 = require("../controllers/auditController");
 // ເງິນເດືອນ / ເງິນເບີກ / ເງິນ OT ທີ່ຄິດຈາກເງິນເດືອນ — ຊ່ອນສຳລັບຜູ້ທີ່ບໍ່ມີສິດເມນູເງິນເດືອນ (middleware/salaryAccess)
-const hideEmployeeSalary = (0, salaryAccess_1.hideSalaryFields)("basic_salary");
+// ເງິນເດືອນ + ສະກຸນເງິນເດືອນ: ຄົນທີ່ບໍ່ມີສິດເງິນເດືອນ ບໍ່ເຫັນ ແລະ ປ່ຽນບໍ່ໄດ້
+const hideEmployeeSalary = (0, salaryAccess_1.hideSalaryFields)("basic_salary", "currency_id", "pay_currency");
 const hideSummaryMoney = (0, salaryAccess_1.hideSalaryFields)("advance_balance", "last_payroll");
 const hideOvertimeEstimate = (0, salaryAccess_1.hideSalaryFields)("estimate");
 const userController_1 = require("../controllers/userController");
@@ -83,6 +84,7 @@ const positionController_1 = require("../controllers/hr/positionController");
 const branchController_1 = require("../controllers/hr/branchController");
 const shiftController_1 = require("../controllers/hr/shiftController");
 const allowanceController_1 = require("../controllers/hr/allowanceController");
+const welfareController_1 = require("../controllers/hr/welfareController");
 const movementController_1 = require("../controllers/hr/movementController");
 const hrOptionController_1 = require("../controllers/hr/hrOptionController");
 const skillController_1 = require("../controllers/hr/skillController");
@@ -601,6 +603,13 @@ router.get("/allowance/employee/:id", salaryAccess_1.requireSalaryAccess, allowa
 router.post("/allowance/employee/:id", salaryAccess_1.requireSalaryAccess, (0, permission_1.requirePermission)("updates"), allowanceController_1.saveEmployeeAllowance);
 router.put("/allowance/employee/end/:id", salaryAccess_1.requireSalaryAccess, (0, permission_1.requirePermission)("updates"), allowanceController_1.endEmployeeAllowance);
 router.delete("/allowance/employee/row/:id", salaryAccess_1.requireSalaryAccess, (0, permission_1.requirePermission)("deletes"), allowanceController_1.deleteEmployeeAllowance);
+// ສະຫວັດດີການ (ສະເພາະຜູ້ມີສິດເມນູເງິນເດືອນ) — ລາຍການຈາກເຈົ້າຂອງລະບົບ, ບໍລິສັດຕັ້ງຍອດຕໍ່ເດືອນລາຍຄົນ (ມີວັນເລີ່ມມີຜົນ)
+router.get("/welfare/item/fetch", salaryAccess_1.requireSalaryAccess, welfareController_1.getWelfareItems);
+router.get("/welfare/overview", salaryAccess_1.requireSalaryAccess, welfareController_1.getWelfareOverview);
+router.get("/welfare/employee/:id", salaryAccess_1.requireSalaryAccess, welfareController_1.getEmployeeWelfare);
+router.post("/welfare/employee/:id", salaryAccess_1.requireSalaryAccess, (0, permission_1.requirePermission)("updates"), welfareController_1.saveEmployeeWelfare);
+router.put("/welfare/employee/end/:id", salaryAccess_1.requireSalaryAccess, (0, permission_1.requirePermission)("updates"), welfareController_1.endEmployeeWelfare);
+router.delete("/welfare/employee/row/:id", salaryAccess_1.requireSalaryAccess, (0, permission_1.requirePermission)("deletes"), welfareController_1.deleteEmployeeWelfare);
 // ການເຄື່ອນໄຫວພະນັກງານ — HR ສະເໜີ, ຜູ້ມີສິດ approve_movement ອະນຸມັດ (ເງິນເດືອນເຊື່ອງສຳລັບຜູ້ບໍ່ມີສິດເງິນເດືອນ)
 router.get("/movement/fetch", movementController_1.getMovements);
 router.get("/movement/file/:id", movementController_1.downloadMovementFile);

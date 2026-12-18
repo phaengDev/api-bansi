@@ -1,6 +1,6 @@
 import moment from "moment";
 import { Transaction } from "sequelize";
-import Payroll, { PAYROLL_DRAFT, PAYROLL_LOCKED } from "../../models/payroll";
+import Payroll, { PAYROLL_LOCKED } from "../../models/payroll";
 import { payrollSetting } from "./payrollRules";
 import { todayLao } from "./workCalendar";
 
@@ -12,7 +12,8 @@ import { todayLao } from "./workCalendar";
  *
  * ໃບເງິນເດືອນເກັບ start_date / end_date ຂອງມັນ: ໃບທີ່ສົ່ງ / ຈ່າຍແລ້ວ ໃຊ້ວັນທີທີ່ເກັບ (ປ່ຽນວັນຕັດຮອບພາຍຫຼັງບໍ່ກະທົບ),
  * ໃບຮ່າງ / ຍັງບໍ່ສ້າງ ໃຊ້ສູດປັດຈຸບັນ ແຕ່ເລີ່ມຖັດຈາກວັນສິ້ນຮອບຂອງໃບເດືອນກ່ອນທີ່ສົ່ງ/ຈ່າຍແລ້ວ — ບໍ່ຊ້ອນ ບໍ່ຂາດມື້.
- * ໃບເກົ່າທີ່ບໍ່ມີວັນທີ = ເດືອນປະຕິທິນ
+ * ໃບເກົ່າທີ່ບໍ່ມີວັນທີ = ເດືອນປະຕິທິນ.
+ * ໃບເງິນເດືອນແຍກຕາມສະກຸນ (ຫຼາຍໃບຕໍ່ເດືອນ) ໃຊ້ຮອບດຽວກັນ; ຮອບລັອກເມື່ອໃບໃດໜຶ່ງຂອງເດືອນສົ່ງ / ຈ່າຍແລ້ວ (ລັອກທັງຮອບ — ບໍ່ແຍກສະກຸນ)
  */
 
 const DAY = "YYYY-MM-DD";
@@ -54,15 +55,15 @@ const lockedRanges = async (t?: Transaction) =>
 
 /** ຮອບຂອງໃບເງິນເດືອນ period — ເບິ່ງຄຳອະທິບາຍເທິງສຸດ */
 export const cycleOf = async (period: string, t?: Transaction, cutoff?: number): Promise<Cycle> => {
-  // ໃບຂອງເດືອນ, ວັນຕັດຮອບ ແລະ ໃບເດືອນກ່ອນທີ່ລັອກ ອ່ານພ້ອມກັນ (ໃບນີ້ສົ່ງ/ຈ່າຍແລ້ວ = ບໍ່ໃຊ້ສອງອັນຫຼັງ)
+  // ໃບທີ່ລັອກຂອງເດືອນ (ສະກຸນໃດກໍ່ໄດ້), ວັນຕັດຮອບ ແລະ ໃບເດືອນກ່ອນທີ່ລັອກ ອ່ານພ້ອມກັນ (ມີໃບລັອກ = ບໍ່ໃຊ້ສອງອັນຫຼັງ)
   const [row, cut, prev]: [any, number, any] = await Promise.all([
-    Payroll.findOne({ where: { period }, attributes: ["period", "status", "start_date", "end_date"], raw: true, transaction: t }),
+    Payroll.findOne({ where: { period, status: PAYROLL_LOCKED }, attributes: ["period", "status", "start_date", "end_date"], raw: true, transaction: t }),
     cutoff ?? loadCutoff(t),
     Payroll.findOne({
       where: { period: prevPeriod(period), status: PAYROLL_LOCKED }, attributes: ["period", "start_date", "end_date"], raw: true, transaction: t,
     }),
   ]);
-  if (row && Number(row.status) !== PAYROLL_DRAFT) {
+  if (row) {
     const { start, end } = rangeOf(row);
     return { start, end, dates: datesBetween(start, end) };
   }

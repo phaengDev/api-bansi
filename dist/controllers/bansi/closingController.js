@@ -81,10 +81,17 @@ const postedSources = async (month) => {
      WHERE source_type IN ('DEPRECIATION', 'FX_REVAL', 'LOAN_ACCRUAL') AND source_id = :month AND reversed_by IS NULL AND reversal_of IS NULL AND ${(0, tenant_1.companySql)()}`, { type: sequelize_1.QueryTypes.SELECT, replacements: { month } });
     return new Set(rows.map((r) => r.source_type));
 };
-/** ໃບເງິນເດືອນຂອງເດືອນ + ບໍລິສັດເຄີຍມີໃບເງິນເດືອນກ່ອນເດືອນນີ້ບໍ */
+/**
+ * ໃບເງິນເດືອນຂອງເດືອນ (ແຍກຕາມສະກຸນ — ສະຖານະທີ່ຍັງຄ້າງສຸດ: ຮ່າງ > ສົ່ງແລ້ວ > ຈ່າຍແລ້ວ) + ບໍລິສັດເຄີຍມີໃບເງິນເດືອນກ່ອນເດືອນນີ້ບໍ
+ */
 const payrollOfMonth = async (month) => {
-    const rows = await payroll_1.default.findAll({ where: { period: { [sequelize_1.Op.lte]: month } }, attributes: ["period", "status"], order: [["period", "DESC"]], limit: 2, raw: true });
-    return { payroll: rows.find((r) => String(r.period) === month) ?? null, used: rows.length > 0 };
+    const [rows, used] = await Promise.all([
+        payroll_1.default.findAll({ where: { period: month }, attributes: ["period", "status"], raw: true }),
+        payroll_1.default.count({ where: { period: { [sequelize_1.Op.lte]: month } } }),
+    ]);
+    const rank = (status) => (Number(status) === payroll_1.PAYROLL_PAID ? 0 : Number(status) === payroll_1.PAYROLL_SUBMITTED ? 1 : 2);
+    const payroll = rows.reduce((worst, r) => (!worst || rank(r.status) > rank(worst.status) ? r : worst), null);
+    return { payroll, used: used > 0 };
 };
 /** ລາຍການກວດກ່ອນປິດເດືອນ — ສະເພາະຟັງຊັນທີ່ບໍລິສັດເປີດໃຊ້ */
 const checksOf = async (month, setting, banks, foreign) => {

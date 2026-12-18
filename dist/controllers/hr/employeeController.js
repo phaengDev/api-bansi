@@ -37,6 +37,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
 };
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.deleteEmployeeDocument = exports.downloadEmployeeDocument = exports.uploadEmployeeDocuments = exports.updateEmployeeDocument = exports.DOC_TYPES = exports.deleteEmployee = exports.updateEmployee = exports.resetAppPassword = exports.createEmployee = exports.setAttendanceMode = exports.getAttendanceModes = exports.getEmployeeOption = exports.updateMyProfilePhoto = exports.getMyEmployee = exports.getEmployees = exports.findFull = void 0;
+const moment_1 = __importDefault(require("moment"));
 const planAccess_1 = require("../../middleware/planAccess");
 const path_1 = __importDefault(require("path"));
 const fs_1 = __importDefault(require("fs"));
@@ -75,6 +76,11 @@ const advanceController_1 = require("./advanceController");
 const payrollController_1 = require("./payrollController");
 const payrollRules_1 = require("./payrollRules");
 const payCurrency_1 = require("./payCurrency");
+const currencies_1 = require("../../queries/currencies");
+const movementController_2 = require("./movementController");
+const payTerms_1 = require("./payTerms");
+const payCycle_1 = require("./payCycle");
+const payCurrency_2 = require("./payCurrency");
 const tenant_1 = require("../../utils/tenant");
 const numbers_1 = require("../../queries/numbers");
 /**
@@ -117,11 +123,13 @@ const includeAll = [
     { model: bankModel_1.default, as: "bank", attributes: ["_uuid", "abbr", "name_la", "logo"] },
     { model: employeeDocument_1.default, as: "documents", attributes: ["_uuid", "original_name", "mime_type", "file_size", "doc_type", "createdAt"] },
 ];
-const present = (row, users) => {
+const present = (row, users, fxOf) => {
     const r = row.get({ plain: true });
     return {
         ...r,
         basic_salary: Number(r.basic_salary) || 0,
+        // ສະກຸນເງິນເດືອນຂອງຄົນນີ້ (currency_id ວ່າງ = ຂອງບໍລິສັດ) — ເງິນເດືອນ / ເງິນອຸດໜູນ / ສະຫວັດດີການ / ເງິນເບີກ ເປັນສະກຸນນີ້
+        ...(fxOf ? { pay_currency: (0, payCurrency_1.fxJson)(fxOf(r.currency_id)) } : {}),
         profile_url: (0, hrHelpers_1.profileUrl)(r.profile),
         reportsTo: r.reportsTo ? { ...r.reportsTo, profile_url: (0, hrHelpers_1.profileUrl)(r.reportsTo.profile) } : null,
         home_distance_km: r.home_distance_km === null || r.home_distance_km === undefined ? null : Number(r.home_distance_km),
@@ -154,14 +162,15 @@ const linkedUsers = async (employeeIds) => {
     return new Map(rows.map((u) => [Number(u.employee_id), u]));
 };
 const findFull = async (id) => {
-    const [row, users] = await Promise.all([
+    const [row, users, fxOf] = await Promise.all([
         employee_1.default.findByPk(id, {
             include: includeAll,
             order: [[{ model: employeeDocument_1.default, as: "documents" }, "_uuid", "ASC"]],
         }),
         linkedUsers([id]),
+        (0, payrollRules_1.payFxOfCompany)(),
     ]);
-    return row && present(row, users);
+    return row && present(row, users, fxOf);
 };
 exports.findFull = findFull;
 /** ລະຫັດຕໍ່ໄປ EMP-0001, EMP-0002… (ເລກທ້າຍທີ່ໃຫຍ່ສຸດ + 1) */
@@ -169,14 +178,15 @@ const nextCode = () => (0, numbers_1.nextNumber)(employee_1.default, "emp_code",
 /** GET /employee/fetch — ທຸກຄົນ (ລະຫັດນ້ອຍກ່ອນ) + ພະແນກ, ຕຳແໜ່ງ, ທີ່ຢູ່, ລາຍການເອກະສານ, ບັນຊີຜູ້ໃຊ້ */
 const getEmployees = async (_req, res) => {
     try {
-        const [rows, users] = await Promise.all([
+        const [rows, users, fxOf] = await Promise.all([
             employee_1.default.findAll({
                 include: includeAll,
                 order: [["emp_code", "ASC"], [{ model: employeeDocument_1.default, as: "documents" }, "_uuid", "ASC"]],
             }),
             linkedUsers(),
+            (0, payrollRules_1.payFxOfCompany)(),
         ]);
-        const data = rows.map((r) => present(r, users));
+        const data = rows.map((r) => present(r, users, fxOf));
         res.status(200).json({ data, total: data.length, next_code: await nextCode() });
     }
     catch (error) {
@@ -236,18 +246,20 @@ exports.updateMyProfilePhoto = updateMyProfilePhoto;
 /** GET /employee/option — ຄົນທີ່ເຮັດວຽກຢູ່ (ຟອມຜູ້ໃຊ້) + user_id ຂອງບັນຊີທີ່ຜູກແລ້ວ */
 const getEmployeeOption = async (_req, res) => {
     try {
-        const [rows, users] = await Promise.all([
+        const [rows, users, fxOf] = await Promise.all([
             employee_1.default.findAll({
                 where: { work_status: WORKING },
-                attributes: ["_uuid", "emp_code", "first_name", "last_name", "phone", "profile"],
+                attributes: ["_uuid", "emp_code", "first_name", "last_name", "phone", "profile", "currency_id"],
                 include: [{ model: department_1.default, as: "department", attributes: ["_uuid", "depart_name"] }],
                 order: [["emp_code", "ASC"]],
             }),
             linkedUsers(),
+            (0, payrollRules_1.payFxOfCompany)(),
         ]);
+        // pay_currency = ສະກຸນເງິນເດືອນຂອງຄົນ (ຟອມເງິນເບີກ / OT ສະແດງເງິນຕາມຄົນທີ່ເລືອກ) — route ລຶບອອກໃຫ້ຄົນບໍ່ມີສິດເງິນເດືອນ
         const data = rows.map((row) => {
-            const r = row.get({ plain: true });
-            return { ...r, profile_url: (0, hrHelpers_1.profileUrl)(r.profile), user_id: users.get(r._uuid)?.user_uuid ?? null };
+            const { currency_id, ...r } = row.get({ plain: true });
+            return { ...r, profile_url: (0, hrHelpers_1.profileUrl)(r.profile), user_id: users.get(r._uuid)?.user_uuid ?? null, pay_currency: (0, payCurrency_1.fxJson)(fxOf(currency_id)) };
         });
         res.status(200).json({ data });
     }
@@ -384,7 +396,7 @@ const parseInput = async (body, existing, directEdit = false) => {
                 : (Number(next) || null) !== (Number(now) || null);
         });
         if (changed.length)
-            return { error: "ພະແນກ / ຕຳແໜ່ງ / ສາຂາ / ເງິນເດືອນ ປ່ຽນໄດ້ຜ່ານ ການເຄື່ອນໄຫວພະນັກງານ (ມີຜູ້ອະນຸມັດ)" };
+            return { error: "ພະແນກ / ຕຳແໜ່ງ / ສາຂາ / ເງິນເດືອນ / ສະກຸນເງິນເດືອນ ປ່ຽນໄດ້ຜ່ານ ການເຄື່ອນໄຫວພະນັກງານ (ມີຜູ້ອະນຸມັດ)" };
     }
     const departmentId = Number(merged("department_id"));
     if (has("department_id") || !existing) {
@@ -503,6 +515,21 @@ const parseInput = async (body, existing, directEdit = false) => {
         if (salary < 0)
             return { error: "ເງິນເດືອນຕ້ອງບໍ່ຕິດລົບ" };
         input.basic_salary = salary;
+    }
+    // ສະກຸນເງິນເດືອນ (ວ່າງ = ຕາມບໍລິສັດ) — ຫຼັງເຂົ້າວຽກ ປ່ຽນຜ່ານການເຄື່ອນໄຫວ (ກວດເທິງ); ຍັງມີເງິນເບີກຄ້າງ = ປ່ຽນບໍ່ໄດ້
+    if (has("currency_id")) {
+        const id = Number(body.currency_id) || null;
+        if (id && !(await (0, currencies_1.currencyMap)()).has(id))
+            return { error: "ບໍ່ພົບສະກຸນເງິນທີ່ເລືອກ" };
+        if (existing) {
+            const keys = await (0, payCurrency_1.currencyKeys)((await (0, payrollRules_1.payrollSetting)())?.currency_id);
+            if (keys.keyOf(id) !== keys.keyOf(existing.currency_id)) {
+                const problem = await (0, movementController_2.currencyChangeProblem)(existing._uuid, null);
+                if (problem)
+                    return { error: problem };
+            }
+        }
+        input.currency_id = id;
     }
     // ທີ່ຢູ່ເກັບແຕ່ເມືອງ (ແຂວງມາກັບເມືອງ)
     if (has("district_id")) {
@@ -633,7 +660,14 @@ const updateEmployee = async (req, res) => {
         const oldProfile = uploaded || Number(req.body?.remove_profile) === 1 ? row.profile : null;
         if (uploaded || Number(req.body?.remove_profile) === 1)
             input.profile = uploaded ?? null;
+        const oldCurrency = row.currency_id ?? null;
         await row.update({ ...input, updatedAt: new Date() });
+        // ແກ້ສະກຸນໂດຍກົງ (ຜູ້ມີສິດອະນຸມັດ): ມີຜົນທຸກຮອບທີ່ຍັງບໍ່ລັອກ — ເງິນອຸດໜູນ / ສະຫວັດດີການລາຍຄົນສະກຸນເກົ່າ ສິ້ນສຸດກ່ອນຮອບນັ້ນ
+        if ("currency_id" in input && (Number(input.currency_id) || null) !== (Number(oldCurrency) || null)) {
+            const locked = await (0, payCycle_1.lastLockedCycle)();
+            const from = locked ? (0, moment_1.default)(locked.end).add(1, "day").format("YYYY-MM-DD") : String(row.start_date ?? "1900-01-01");
+            await (0, payTerms_1.endOtherCurrencyRows)(row._uuid, input.currency_id, from);
+        }
         if (oldProfile)
             (0, uploadFile_1.deleteFile)(hrHelpers_1.PROFILE_FOLDER, oldProfile);
         await closeAccountIfResigned(row._uuid, row.work_status);
@@ -643,7 +677,7 @@ const updateEmployee = async (req, res) => {
         res.status(200).json({
             message: "Successfully updated employee",
             data: await (0, exports.findFull)(row._uuid),
-            ...(advanceBalance > 0 ? { warning: `ຍັງມີເງິນເບີກຄ້າງ ${(0, payCurrency_1.moneyText)(advanceBalance, await (0, payrollRules_1.companyPayFx)())} — ຈະຫັກໃນເງິນເດືອນງວດສຸດທ້າຍ, ສ່ວນທີ່ຫັກບໍ່ໝົດ ຮັບຄືນເປັນເງິນສົດ` } : {}),
+            ...(advanceBalance > 0 ? { warning: `ຍັງມີເງິນເບີກຄ້າງ ${(0, payCurrency_2.moneyText)(advanceBalance, await (0, payrollRules_1.employeePayFx)(row))} — ຈະຫັກໃນເງິນເດືອນງວດສຸດທ້າຍ, ສ່ວນທີ່ຫັກບໍ່ໝົດ ຮັບຄືນເປັນເງິນສົດ` } : {}),
         });
     }
     catch (error) {

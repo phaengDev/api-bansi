@@ -52,6 +52,7 @@ EmployeeAllowance.init({
     employee_id: { type: sequelize_1.DataTypes.INTEGER, allowNull: false },
     type_id: { type: sequelize_1.DataTypes.INTEGER, allowNull: false },
     amount: { type: sequelize_1.DataTypes.DECIMAL(15, 2), allowNull: false, defaultValue: 0 },
+    currency_id: sequelize_1.DataTypes.INTEGER,
     start_date: { type: sequelize_1.DataTypes.DATEONLY, allowNull: false },
     end_date: sequelize_1.DataTypes.DATEONLY,
     note: sequelize_1.DataTypes.STRING(255),

@@ -24,8 +24,7 @@ import { advanceBalances, approveAdvance, rejectAdvance } from "./advanceControl
 import { APPROVAL_FLAGS, ApprovalKind, fullName } from "./approvers";
 import { WORKING } from "./workCalendar";
 import { accountOfEmployee } from "../../queries/session";
-import { companyPayFx } from "./payrollRules";
-import { BASE_FX, moneyText } from "./payCurrency";
+import { BASE_FX, currencyFx, moneyText } from "./payCurrency";
 
 /**
  * ອະນຸມັດຄຳຂໍຜ່ານ app — ສະເພາະພະນັກງານທີ່ຜູກກັບບັນຊີຜູ້ໃຊ້ ແລະ HR ຕິກສິດແຕ່ລະປະເພດໃນຟອມຜູ້ໃຊ້ (ເວັບ).
@@ -132,18 +131,18 @@ const itemsOf = async (kind: Kind, rows: any[], me: number) => {
   const waiting = rows.filter((row) => isPending(kind, row));
   const leaveLike = kind === "leave" || kind === "team";
   const asked = waiting.filter((r) => leaveLike && r.leave_type_id);
-  const [reviewers, balances, scanOf, owedOf, names, pay] = await Promise.all([
+  const [reviewers, balances, scanOf, owedOf, names] = await Promise.all([
     reviewerNames(rows.map((r) => Number(r.reviewedbyid) || 0)),
     asked.length ? leaveBalances(asked.map((r) => ({ employeeId: r.employee_id, year: String(r.start_date).slice(0, 4) }))) : null,
     kind === "correction" ? scansOf(waiting) : null,
     kind === "advance" ? advanceBalances(waiting.map((r) => r.employee_id)) : null,
     kind === "movement" ? movementNames(rows) : null,
-    kind === "advance" ? companyPayFx() : null,
   ]);
-  /** ເງິນເບີກ / ເງິນເດືອນ ເປັນສະກຸນເງິນເດືອນຂອງບໍລິສັດ */
-  const money = (value: unknown) => moneyText(value, pay ?? BASE_FX);
   return Promise.all(rows.map(async (row) => {
     const r: any = row.get({ plain: true });
+    /** ເງິນເບີກ / ເງິນເດືອນ ເປັນສະກຸນຂອງເງິນເບີກ (= ສະກຸນເງິນເດືອນຂອງຄົນນັ້ນ, null = ກີບ) */
+    const pay = kind === "advance" ? await currencyFx(r.currency_id) : BASE_FX;
+    const money = (value: unknown) => moneyText(value, pay);
     const e = r.employee ?? {};
     const pending = isPending(kind, r);
     const lines: string[] = [];

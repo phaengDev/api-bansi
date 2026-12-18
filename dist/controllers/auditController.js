@@ -12,10 +12,11 @@ const position_1 = __importDefault(require("../models/position"));
 const bankModel_1 = __importDefault(require("../models/bankModel"));
 const partner_1 = __importDefault(require("../models/partner"));
 const salaryAccess_1 = require("../middleware/salaryAccess");
+const currencies_1 = require("../queries/currencies");
 const bansiHelpers_1 = require("./bansi/bansiHelpers");
 /** ປະເພດທີ່ກ່ຽວກັບເງິນເດືອນ — ຜູ້ບໍ່ມີສິດເມນູເງິນເດືອນບໍ່ເຫັນ */
 const SALARY_ENTITIES = new Set(["payroll", "payroll_line", "advance"]);
-const SALARY_FIELDS = new Set(["basic_salary"]);
+const SALARY_FIELDS = new Set(["basic_salary", "currency_id"]);
 const MAX_ROWS = 1000;
 /** id → ຊື່ ສຳລັບຊ່ອງທີ່ເປັນ id (ພະແນກ, ຕຳແໜ່ງ, ທະນາຄານ, ຄູ່ຄ້າ) */
 const LOOKUPS = {
@@ -23,6 +24,11 @@ const LOOKUPS = {
     position_id: async (ids) => new Map((await position_1.default.findAll({ where: { _uuid: ids }, attributes: ["_uuid", "position_name"], raw: true })).map((r) => [Number(r._uuid), r.position_name])),
     bank_id: async (ids) => new Map((await bankModel_1.default.findAll({ where: { _uuid: ids }, attributes: ["_uuid", "abbr"], raw: true })).map((r) => [Number(r._uuid), r.abbr])),
     partner_id: async (ids) => new Map((await partner_1.default.findAll({ where: { _uuid: ids }, attributes: ["_uuid", "name"], raw: true })).map((r) => [Number(r._uuid), r.name])),
+    // ສະກຸນເງິນເດືອນລາຍຄົນ (ວ່າງ = ຕາມບໍລິສັດ — ໜ້າເວັບສະແດງ "—")
+    currency_id: async (ids) => {
+        const all = await (0, currencies_1.currencyMap)();
+        return new Map(ids.flatMap((id) => (all.get(id) ? [[id, String(all.get(id).name)]] : [])));
+    },
 };
 /**
  * GET /audit/fetch?month=YYYY-MM&entity=&user_id= — ປະຫວັດການແກ້ໄຂ/ຍົກເລີກ/ລຶບ ຂອງເດືອນ (ໃໝ່ສຸດກ່ອນ, ສູງສຸດ 1000 ແຖວ).

@@ -31,7 +31,8 @@ import { getCreditReport } from "../controllers/credit/creditReportController";
 import { getAuditLogs } from "../controllers/auditController";
 
 // ເງິນເດືອນ / ເງິນເບີກ / ເງິນ OT ທີ່ຄິດຈາກເງິນເດືອນ — ຊ່ອນສຳລັບຜູ້ທີ່ບໍ່ມີສິດເມນູເງິນເດືອນ (middleware/salaryAccess)
-const hideEmployeeSalary = hideSalaryFields("basic_salary");
+// ເງິນເດືອນ + ສະກຸນເງິນເດືອນ: ຄົນທີ່ບໍ່ມີສິດເງິນເດືອນ ບໍ່ເຫັນ ແລະ ປ່ຽນບໍ່ໄດ້
+const hideEmployeeSalary = hideSalaryFields("basic_salary", "currency_id", "pay_currency");
 const hideSummaryMoney = hideSalaryFields("advance_balance", "last_payroll");
 const hideOvertimeEstimate = hideSalaryFields("estimate");
 import { getUsers, createUser, getUserById, updateUser, deleteUser, updatePassword, getTypeUser } from "../controllers/userController";
@@ -147,6 +148,9 @@ import {
   createAllowanceType, deleteAllowanceType, deleteEmployeeAllowance, endEmployeeAllowance, getAllowanceOverview, getAllowanceTypes, getEmployeeAllowances,
   saveEmployeeAllowance, updateAllowanceType,
 } from "../controllers/hr/allowanceController";
+import {
+  deleteEmployeeWelfare, endEmployeeWelfare, getEmployeeWelfare, getWelfareItems, getWelfareOverview, saveEmployeeWelfare,
+} from "../controllers/hr/welfareController";
 import {
   approveMovement, cancelMovement, createMovement, downloadMovementFile, getMovementCurrent, getMovements, rejectMovement, updateMovement,
 } from "../controllers/hr/movementController";
@@ -696,6 +700,13 @@ router.get("/allowance/employee/:id", requireSalaryAccess, getEmployeeAllowances
 router.post("/allowance/employee/:id", requireSalaryAccess, requirePermission("updates"), saveEmployeeAllowance);
 router.put("/allowance/employee/end/:id", requireSalaryAccess, requirePermission("updates"), endEmployeeAllowance);
 router.delete("/allowance/employee/row/:id", requireSalaryAccess, requirePermission("deletes"), deleteEmployeeAllowance);
+// ສະຫວັດດີການ (ສະເພາະຜູ້ມີສິດເມນູເງິນເດືອນ) — ລາຍການຈາກເຈົ້າຂອງລະບົບ, ບໍລິສັດຕັ້ງຍອດຕໍ່ເດືອນລາຍຄົນ (ມີວັນເລີ່ມມີຜົນ)
+router.get("/welfare/item/fetch", requireSalaryAccess, getWelfareItems);
+router.get("/welfare/overview", requireSalaryAccess, getWelfareOverview);
+router.get("/welfare/employee/:id", requireSalaryAccess, getEmployeeWelfare);
+router.post("/welfare/employee/:id", requireSalaryAccess, requirePermission("updates"), saveEmployeeWelfare);
+router.put("/welfare/employee/end/:id", requireSalaryAccess, requirePermission("updates"), endEmployeeWelfare);
+router.delete("/welfare/employee/row/:id", requireSalaryAccess, requirePermission("deletes"), deleteEmployeeWelfare);
 // ການເຄື່ອນໄຫວພະນັກງານ — HR ສະເໜີ, ຜູ້ມີສິດ approve_movement ອະນຸມັດ (ເງິນເດືອນເຊື່ອງສຳລັບຜູ້ບໍ່ມີສິດເງິນເດືອນ)
 router.get("/movement/fetch", getMovements);
 router.get("/movement/file/:id", downloadMovementFile);

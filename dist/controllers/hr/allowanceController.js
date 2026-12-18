@@ -13,6 +13,8 @@ const bansiHelpers_1 = require("../bansi/bansiHelpers");
 const payrollController_1 = require("./payrollController");
 const payCycle_1 = require("./payCycle");
 const payTerms_1 = require("./payTerms");
+const payCurrency_1 = require("./payCurrency");
+const payrollRules_1 = require("./payrollRules");
 const workCalendar_1 = require("./workCalendar");
 const hrHelpers_1 = require("./hrHelpers");
 /**
@@ -22,7 +24,8 @@ const hrHelpers_1 = require("./hrHelpers");
  * ທຸກການປ່ຽນ = ໃບເງິນເດືອນຮ່າງຄິດໃໝ່; ເດືອນທີ່ຈ່າຍແລ້ວປ່ຽນບໍ່ໄດ້
  */
 const text = (value, max) => String(value ?? "").trim().slice(0, max) || null;
-const money = (value) => Math.round(Number(value) || 0);
+/** ຈຳນວນເງິນ (2 ທົດສະນິຍົມ — ຄົນທີ່ຮັບໂດລາ / ບາດ ມີເສດສະຕາງໄດ້) */
+const money = (value) => Math.round((Number(value) || 0) * 100) / 100;
 const dayText = (date) => (0, moment_1.default)(date).format("DD/MM/YYYY");
 /** ເງິນເດືອນທີ່ສົ່ງ/ຈ່າຍແລ້ວຫຼ້າສຸດ ພ້ອມຮອບ (ວັນຕັດຮອບ — payCycle) — ວັນທີມີຜົນຕ້ອງຢູ່ຫຼັງວັນສິ້ນຮອບ */
 const lastPaidPeriod = () => (0, payCycle_1.lastLockedCycle)();
@@ -166,22 +169,28 @@ const deleteAllowanceType = async (req, res) => {
 };
 exports.deleteAllowanceType = deleteAllowanceType;
 // ================= ລາຍຄົນ
-/** GET /allowance/employee/:id — ເງິນອຸດໜູນທີ່ໃຊ້ຢູ່ມື້ນີ້ (ຕຳແໜ່ງ + ລາຍຄົນ) ແລະ ປະຫວັດແຖວລາຍຄົນ */
+/**
+ * GET /allowance/employee/:id — ເງິນອຸດໜູນທີ່ໃຊ້ຢູ່ມື້ນີ້ (ຕຳແໜ່ງ + ລາຍຄົນ, ສະກຸນປັດຈຸບັນ) ແລະ ປະຫວັດແຖວລາຍຄົນ (ແຕ່ລະແຖວມີສະກຸນຂອງມັນ)
+ * + currency / currency_change ຂອງຄົນ (ຈຳນວນຕາມຕຳແໜ່ງ ສະເພາະຄົນທີ່ຮັບສະກຸນຂອງບໍລິສັດ)
+ */
 const getEmployeeAllowances = async (req, res) => {
     try {
-        const employee = await employee_1.default.findByPk(Number((0, bansiHelpers_1.decodeId)(req)), { attributes: ["_uuid", "position_id"] });
+        const employee = await employee_1.default.findByPk(Number((0, bansiHelpers_1.decodeId)(req)), { attributes: ["_uuid", "position_id", "currency_id"] });
         if (!employee) {
             res.status(404).json({ message: "ບໍ່ພົບພະນັກງານ" });
             return;
         }
         const today = (0, workCalendar_1.todayLao)();
-        const [ctx, rows, types] = await Promise.all([
+        const [ctx, rows, types, info, fxOf] = await Promise.all([
             (0, payTerms_1.loadAllowanceContext)([employee._uuid], today, today),
             allowance_1.EmployeeAllowance.findAll({ where: { employee_id: employee._uuid }, order: [["start_date", "DESC"], ["_uuid", "DESC"]] }),
             allowance_1.AllowanceType.findAll({ attributes: ["_uuid", "name", "basis", "status"] }),
+            (0, payTerms_1.payCurrencyInfo)(employee),
+            (0, payrollRules_1.payFxOfCompany)(),
         ]);
         const typeOf = new Map(types.map((t) => [t._uuid, t]));
-        const current = [...(0, payTerms_1.allowancesAt)(ctx, employee._uuid, employee.position_id, today)].map(([typeId, item]) => ({
+        const key = ctx.currency.keyOf(employee.currency_id);
+        const current = [...(0, payTerms_1.allowancesAt)(ctx, employee._uuid, employee.position_id, today, key)].map(([typeId, item]) => ({
             type_id: typeId,
             name: typeOf.get(typeId)?.name ?? "",
             basis: Number(typeOf.get(typeId)?.basis ?? allowance_1.ALLOWANCE_MONTHLY),
@@ -189,12 +198,14 @@ const getEmployeeAllowances = async (req, res) => {
             source: item.source,
         }));
         res.status(200).json({
+            ...info,
             current,
             history: rows.map((r) => ({
                 ...r.get({ plain: true }),
                 amount: Number(r.amount) || 0,
                 name: typeOf.get(r.type_id)?.name ?? "",
                 basis: Number(typeOf.get(r.type_id)?.basis ?? allowance_1.ALLOWANCE_MONTHLY),
+                currency: (0, payCurrency_1.fxJson)(fxOf(r.currency_id)),
             })),
         });
     }
@@ -205,18 +216,19 @@ const getEmployeeAllowances = async (req, res) => {
 exports.getEmployeeAllowances = getEmployeeAllowances;
 /**
  * GET /allowance/overview — ພະນັກງານທີ່ເຮັດວຽກຢູ່ ແລະ ເງິນອຸດໜູນທີ່ໃຊ້ຢູ່ມື້ນີ້ຂອງແຕ່ລະຄົນ (ຕາຕະລາງ ຄົນ × ປະເພດ):
- * amounts = { type_id: { amount, source } } — source "position" = ຕາມຕຳແໜ່ງ, "personal" = ລາຍຄົນ
+ * amounts = { type_id: { amount, source } } — source "position" = ຕາມຕຳແໜ່ງ, "personal" = ລາຍຄົນ;
+ * currency = ສະກຸນເງິນເດືອນຂອງຄົນ (ຄົນທີ່ຮັບສະກຸນອື່ນ ບໍ່ໄດ້ຈຳນວນຕາມຕຳແໜ່ງ — ສະເພາະລາຍຄົນ), currency_change = ປ່ຽນສະກຸນທີ່ລໍວັນມີຜົນ
  */
 const getAllowanceOverview = async (_req, res) => {
     try {
         const today = (0, workCalendar_1.todayLao)();
         const employees = await employee_1.default.findAll({
             where: { work_status: 1 },
-            attributes: ["_uuid", "emp_code", "first_name", "last_name", "profile", "position_id", "department_id"],
+            attributes: ["_uuid", "emp_code", "first_name", "last_name", "profile", "position_id", "department_id", "currency_id"],
             include: [{ model: position_1.default, as: "position", attributes: ["_uuid", "position_name"] }],
             order: [["emp_code", "ASC"]],
         });
-        const ctx = await (0, payTerms_1.loadAllowanceContext)(employees.map((e) => e._uuid), today, today);
+        const [ctx, infos] = await Promise.all([(0, payTerms_1.loadAllowanceContext)(employees.map((e) => e._uuid), today, today), (0, payTerms_1.payCurrencyInfos)(employees)]);
         res.status(200).json({
             today,
             data: employees.map((e) => ({
@@ -227,7 +239,8 @@ const getAllowanceOverview = async (_req, res) => {
                 profile_url: (0, hrHelpers_1.profileUrl)(e.profile),
                 department_id: e.department_id,
                 position: e.position ?? null,
-                amounts: Object.fromEntries([...(0, payTerms_1.allowancesAt)(ctx, e._uuid, e.position_id, today)].map(([typeId, item]) => [typeId, item])),
+                ...infos.get(e._uuid),
+                amounts: Object.fromEntries([...(0, payTerms_1.allowancesAt)(ctx, e._uuid, e.position_id, today, ctx.currency.keyOf(e.currency_id))].map(([typeId, item]) => [typeId, item])),
             })),
         });
     }
@@ -244,7 +257,7 @@ const saveEmployeeAllowance = async (req, res) => {
     try {
         const body = req.body || {};
         const fail = (message) => res.status(400).json({ message });
-        const employee = await employee_1.default.findByPk(Number((0, bansiHelpers_1.decodeId)(req)), { attributes: ["_uuid", "start_date"] });
+        const employee = await employee_1.default.findByPk(Number((0, bansiHelpers_1.decodeId)(req)), { attributes: ["_uuid", "start_date", "currency_id"] });
         if (!employee)
             return fail("ບໍ່ພົບພະນັກງານ");
         const type = await allowance_1.AllowanceType.findByPk(Number(body.type_id));
@@ -262,11 +275,13 @@ const saveEmployeeAllowance = async (req, res) => {
         const rows = await allowance_1.EmployeeAllowance.findAll({ where: { employee_id: employee._uuid, type_id: type._uuid }, order: [["start_date", "ASC"]] });
         if (rows.some((r) => String(r.start_date) > start))
             return fail("ມີຈຳນວນທີ່ເລີ່ມຫຼັງວັນທີນີ້ແລ້ວ — ລຶບອັນນັ້ນກ່ອນ");
+        // ຈຳນວນເປັນສະກຸນເງິນເດືອນຂອງຄົນນີ້ໃນວັນເລີ່ມ
+        const currencyId = await (0, payTerms_1.rowCurrencyAt)(employee, start);
         const t = await allowance_1.EmployeeAllowance.sequelize.transaction();
         try {
             const sameDay = rows.find((r) => String(r.start_date) === start);
             if (sameDay) {
-                await sameDay.update({ amount, end_date: null, note: text(body.note, 255), updatedAt: new Date() }, { transaction: t });
+                await sameDay.update({ amount, currency_id: currencyId, end_date: null, note: text(body.note, 255), updatedAt: new Date() }, { transaction: t });
             }
             else {
                 // ປິດແຖວທີ່ຍັງໃຊ້ຢູ່ ໃນມື້ກ່ອນວັນມີຜົນ
@@ -276,7 +291,7 @@ const saveEmployeeAllowance = async (req, res) => {
                         await r.update({ end_date: dayBefore, updatedAt: new Date() }, { transaction: t });
                 }
                 await allowance_1.EmployeeAllowance.create({
-                    employee_id: employee._uuid, type_id: type._uuid, amount, start_date: start, end_date: null,
+                    employee_id: employee._uuid, type_id: type._uuid, amount, currency_id: currencyId, start_date: start, end_date: null,
                     note: text(body.note, 255), createdbyid: Number((0, bansiHelpers_1.actorOf)(req)) || null,
                 }, { transaction: t });
             }

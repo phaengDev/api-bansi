@@ -35,7 +35,7 @@ exports.AI_WINDOWS = [
     { id: "tasks", path: "/hr/tasks", name: "ມອບໝາຍວຽກ" },
     { id: "hr", path: "/hr", name: "ຕັ້ງຄ່າຂໍ້ມູນພື້ນຖານ", tabs: { users: "ຜູ້ໃຊ້ລະບົບ", appRelease: "ອັບເດດແອັບພະນັກງານ", auditLog: "ປະຫວັດການແກ້ໄຂ", company: "ຂໍ້ມູນບໍລິສັດ", branches: "ສາຂາ", shifts: "ກະເຮັດວຽກ", departments: "ພະແນກ", positions: "ຕຳແໜ່ງ", empOptions: "ຕົວເລືອກຂໍ້ມູນພະນັກງານ", skills: "ທັກສະ", orgChart: "ໂຄງຮ່າງການຈັດຕັ້ງ" } },
     { id: "attendance", path: "/hr/attendance", name: "ການເຂົ້າ-ອອກວຽກ", tabs: { daily: "ລາຍວັນ", monthly: "ລາຍເດືອນ", leaves: "ຄຳຂໍລາພັກ", corrections: "ແຈ້ງລືມສະແກນ", overtime: "ລ່ວງເວລາ (OT)", roster: "ຕາຕະລາງກະ", holidays: "ວັນພັກ", leaveTypes: "ປະເພດການລາພັກ", attendanceModes: "ຍົກເວັ້ນລາຍຄົນ" } },
-    { id: "payroll", path: "/hr/payroll", name: "ເງິນເດືອນ", tabs: { runs: "ໃບເງິນເດືອນ", allowances: "ເງິນອຸດໜູນ", advances: "ເງິນເບີກລ່ວງໜ້າ", taxReport: "ລາຍງານອາກອນ ແລະ ປກສ", settings: "ຕັ້ງຄ່າເງິນເດືອນ" } },
+    { id: "payroll", path: "/hr/payroll", name: "ເງິນເດືອນ", tabs: { runs: "ໃບເງິນເດືອນ", allowances: "ເງິນອຸດໜູນ", welfare: "ສະຫວັດດີການ", advances: "ເງິນເບີກລ່ວງໜ້າ", taxReport: "ລາຍງານອາກອນ ແລະ ປກສ", settings: "ຕັ້ງຄ່າເງິນເດືອນ" } },
     { id: "calendar", path: "/calendar", name: "ປະຕິທິນ" },
     { id: "myWork", path: "/me/work", name: "ການເຂົ້າວຽກຂອງຂ້ອຍ", tabs: { today: "ມື້ນີ້", attendance: "ເຂົ້າ-ອອກວຽກ", leaves: "ລາພັກ", corrections: "ແຈ້ງລືມສະແກນ" } },
     { id: "myPay", path: "/me/pay", name: "ເງິນເດືອນຂອງຂ້ອຍ", tabs: { pay: "ເງິນເດືອນ ແລະ ສະລິບ", advances: "ເບີກເງິນລ່ວງໜ້າ" } },

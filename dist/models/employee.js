@@ -107,6 +107,7 @@ Employee.init({
         allowNull: false,
         defaultValue: 0
     },
+    currency_id: sequelize_1.DataTypes.INTEGER,
     bank_id: sequelize_1.DataTypes.INTEGER,
     bank_account_name: sequelize_1.DataTypes.STRING(150),
     bank_account_no: sequelize_1.DataTypes.STRING(50),

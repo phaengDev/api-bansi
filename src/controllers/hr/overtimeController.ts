@@ -7,8 +7,10 @@ import Department from "../../models/department";
 import { actorOf, decodeId, sendError, toDateOnly } from "../bansi/bansiHelpers";
 import { profileUrl } from "./hrHelpers";
 import {
-  OT_KINDS, OT_PAY_RATE, OT_PAY_TYPES, loadPayrollSettings, otFixedOf, otRateOf, otTotals,
+  OT_KINDS, OT_PAY_RATE, OT_PAY_TYPES, loadPayrollSettings, otFixedOf, otRateOf, otTotals, payFxOfCompany,
 } from "./payrollRules";
+import { fxJson, roundMoney, type PayFx } from "./payCurrency";
+import { loadTimeline, valueAt } from "./movementTimeline";
 import { syncDraftPayrollForDates } from "./payrollController";
 import { currentPayrollPeriod, cycleOf, lockedDateChecker, lockedPeriodOn } from "./payCycle";
 import { notify } from "./notificationController";
@@ -30,22 +32,36 @@ const MAX_HOURS = 24;
 const employeeInclude = {
   model: Employee,
   as: "employee",
-  attributes: ["_uuid", "emp_code", "first_name", "last_name", "profile", "basic_salary", "branch_id", "shift_id"],
+  attributes: ["_uuid", "emp_code", "first_name", "last_name", "profile", "basic_salary", "currency_id", "branch_id", "shift_id"],
   include: [{ model: Department, as: "department", attributes: ["_uuid", "depart_name"] }],
 };
 
-/** ບໍ່ສົ່ງເງິນເດືອນພື້ນຖານອອກໄປ (ໃຊ້ຄິດປະມານຄ່າ OT ຢູ່ backend ເທົ່ານັ້ນ) */
-const present = (row: Overtime) => {
+/**
+ * ບໍ່ສົ່ງເງິນເດືອນພື້ນຖານອອກໄປ (ໃຊ້ຄິດປະມານຄ່າ OT ຢູ່ backend ເທົ່ານັ້ນ); fx = ສະກຸນເງິນເດືອນຂອງຄົນໃນຮອບນັ້ນ —
+ * ເງິນ OT ທີ່ກຳນົດເອງເປັນສະກຸນນີ້ (ຄົນຮັບໂດລາ = ໂດລາ)
+ */
+const present = (row: Overtime, fx: PayFx) => {
   const { employee, ...r }: any = row.get({ plain: true });
-  const { basic_salary: _salary, ...person } = employee ?? {};
+  const { basic_salary: _salary, currency_id: _currency, ...person } = employee ?? {};
   return {
     ...r,
     hours: Number(r.hours) || 0,
     amount: Number(r.amount) || 0,
     /** ເງິນຂອງລາຍການທີ່ກຳນົດເງິນເອງ (ຕໍ່ຊົ່ວໂມງ × ຊົ່ວໂມງ / ເໝົາຈ່າຍ); ຕາມອັດຕາ = 0 (ຄິດຕອນເຮັດເງິນເດືອນ) */
-    fixed_amount: otFixedOf(r),
+    fixed_amount: otFixedOf(r, fx.decimals),
+    currency: fxJson(fx),
     employee: employee ? { ...person, profile_url: profileUrl(person.profile) } : null,
   };
+};
+
+/**
+ * ສະກຸນເງິນເດືອນຂອງແຕ່ລະຄົນໃນວັນ date (ການເຄື່ອນໄຫວປ່ຽນສະກຸນ ມີຜົນມື້ທຳອິດຂອງຮອບ — ທັງຮອບເປັນສະກຸນດຽວ)
+ * → (ພະນັກງານ) => PayFx
+ */
+const payFxOn = async (employees: { _uuid: number; currency_id?: unknown }[], date: string) => {
+  const [fxOf, timeline] = await Promise.all([payFxOfCompany(), loadTimeline(employees.map((e) => Number(e._uuid)), "currency")]);
+  const byId = new Map(employees.map((e) => [Number(e._uuid), fxOf(valueAt(e, timeline.get(Number(e._uuid)), "currency", date))]));
+  return (id: number) => byId.get(id) ?? fxOf(null);
 };
 
 const minutesOf = (hhmm: string) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5));
@@ -90,7 +106,8 @@ const parseInput = (body: any): OvertimeInput | { error: string } => {
   if (!(hours > 0) || hours > MAX_HOURS) return { error: `ຊົ່ວໂມງ OT ຕ້ອງຫຼາຍກວ່າ 0 ແລະ ບໍ່ເກີນ ${MAX_HOURS}` };
   const payType = Number(body.pay_type ?? OT_PAY_RATE);
   if (!OT_PAY_TYPES.includes(payType)) return { error: "ວິທີຈ່າຍ OT ບໍ່ຖືກຕ້ອງ" };
-  const amount = payType === OT_PAY_RATE ? 0 : Math.round(Number(body.amount) || 0);
+  // ສະກຸນອື່ນມີເຊັນ (2 ຕຳແໜ່ງ) — ໃບເງິນເດືອນປັດຕາມສະກຸນຂອງຄົນເອງ (ກີບເຕັມ)
+  const amount = payType === OT_PAY_RATE ? 0 : Math.round((Number(body.amount) || 0) * 100) / 100;
   if (payType !== OT_PAY_RATE && !(amount > 0)) return { error: "ກະລຸນາປ້ອນຍອດເງິນ OT" };
   const note = String(body.note ?? "").trim().slice(0, 255) || null;
   return { work_date: workDate, start_time: start || null, end_time: end || null, hours, kind, pay_type: payType, amount, note };
@@ -141,15 +158,18 @@ export const getOvertimes = async (req: Request, res: Response) => {
       return workdayCount.get(id)!;
     };
 
+    // ສະກຸນຂອງແຕ່ລະຄົນໃນຮອບນີ້ (ເງິນ OT ກຳນົດເອງ / ປະມານ ເປັນສະກຸນນີ້)
+    const fxOf = await payFxOn(rows.flatMap((r) => ((r as any).employee ? [(r as any).employee] : [])), end);
     const people = new Map<number, { employee: any; basic: number; rows: Overtime[] }>();
     for (const row of rows) {
       const id = Number(row.employee_id);
-      const entry = people.get(id) ?? { employee: present(row).employee, basic: Number((row as any).employee?.basic_salary) || 0, rows: [] };
+      const entry = people.get(id) ?? { employee: present(row, fxOf(id)).employee, basic: Number((row as any).employee?.basic_salary) || 0, rows: [] };
       entry.rows.push(row);
       people.set(id, entry);
     }
     const summary = [...people.entries()].map(([employeeId, p]) => {
-      const totals = otTotals(p.rows, settings);
+      const fx = fxOf(employeeId);
+      const totals = otTotals(p.rows, settings, fx.decimals);
       const byKind = Object.fromEntries(KINDS.map((k) => [k, p.rows.filter((r) => Number(r.kind) === k).reduce((n, r) => n + (Number(r.hours) || 0), 0)]));
       const workdays = workdaysOf((p.rows[0] as any)?.employee);
       const hourly = workdays > 0 ? p.basic / workdays / Math.max(1, settings.ot_hours_per_day) : 0;
@@ -162,24 +182,28 @@ export const getOvertimes = async (req: Request, res: Response) => {
         by_kind: byKind,
         /** ເງິນທີ່ກຳນົດເອງ (ຕໍ່ຊົ່ວໂມງ + ເໝົາຈ່າຍ) */
         fixed_amount: totals.fixed,
-        estimate: Math.round(hourly * totals.weighted) + totals.fixed,
+        estimate: roundMoney(roundMoney(hourly * totals.weighted, fx.decimals) + totals.fixed, fx.decimals),
+        currency: fxJson(fx),
       };
     }).sort((a, b) => b.hours - a.hours);
 
     // ເງິນຂອງແຕ່ລະລາຍການ — ຕາມອັດຕາ: ເງິນເດືອນ ÷ ມື້ເຮັດວຽກ ÷ ຊົ່ວໂມງຕໍ່ມື້ × ຊົ່ວໂມງ × % (ໂດຍປະມານ — ຕົວເລກແທ້ຢູ່ໃບເງິນເດືອນ)
-    const payOf = (row: Overtime) => {
-      if (Number(row.pay_type) !== OT_PAY_RATE) return otFixedOf(row);
+    const payOf = (row: Overtime, fx: PayFx) => {
+      if (Number(row.pay_type) !== OT_PAY_RATE) return otFixedOf(row, fx.decimals);
       const basic = Number((row as any).employee?.basic_salary) || 0;
       const workdays = workdaysOf((row as any).employee);
       const hourly = workdays > 0 ? basic / workdays / Math.max(1, settings.ot_hours_per_day) : 0;
-      return Math.round((hourly * (Number(row.hours) || 0) * otRateOf(Number(row.kind), settings)) / 100);
+      return roundMoney((hourly * (Number(row.hours) || 0) * otRateOf(Number(row.kind), settings)) / 100, fx.decimals);
     };
     res.status(200).json({
       period,
       start,
       end,
       paid,
-      data: rows.map((row) => ({ ...present(row), pay: payOf(row) })),
+      data: rows.map((row) => {
+        const fx = fxOf(Number(row.employee_id));
+        return { ...present(row, fx), pay: payOf(row, fx) };
+      }),
       summary,
       days,
       rates: Object.fromEntries(KINDS.map((k) => [k, otRateOf(k, settings)])),
@@ -215,13 +239,14 @@ export const getMyOvertime = async (req: Request, res: Response) => {
       lockedDateChecker().then((lockedOn) => dates.every((d) => !!lockedOn(d))),
     ]);
     const workdays = workdaysFor(sched, me, dates).length;
-    // ຄ່າແຮງຕໍ່ຊົ່ວໂມງ = ເງິນເດືອນ ÷ ມື້ເຮັດວຽກ ÷ ຊົ່ວໂມງຕໍ່ມື້ (ຄືກັບ POST /overtime/fetch)
+    // ຄ່າແຮງຕໍ່ຊົ່ວໂມງ = ເງິນເດືອນ ÷ ມື້ເຮັດວຽກ ÷ ຊົ່ວໂມງຕໍ່ມື້ (ຄືກັບ POST /overtime/fetch) — ເປັນສະກຸນເງິນເດືອນຂອງຕົນເອງ
+    const fx = (await payFxOn([me], end))(Number(me._uuid));
     const hourly = workdays > 0 ? (Number(me.basic_salary) || 0) / workdays / Math.max(1, settings.ot_hours_per_day) : 0;
     const payOf = (row: Overtime) =>
       Number(row.pay_type) !== OT_PAY_RATE
-        ? otFixedOf(row)
-        : Math.round((hourly * (Number(row.hours) || 0) * otRateOf(Number(row.kind), settings)) / 100);
-    const totals = otTotals(rows, settings);
+        ? otFixedOf(row, fx.decimals)
+        : roundMoney((hourly * (Number(row.hours) || 0) * otRateOf(Number(row.kind), settings)) / 100, fx.decimals);
+    const totals = otTotals(rows, settings, fx.decimals);
     res.status(200).json({
       period,
       paid,
@@ -241,8 +266,9 @@ export const getMyOvertime = async (req: Request, res: Response) => {
         hours: totals.hours,
         weighted_hours: totals.weighted,
         by_kind: Object.fromEntries(KINDS.map((k) => [k, rows.filter((r) => Number(r.kind) === k).reduce((n, r) => n + (Number(r.hours) || 0), 0)])),
-        estimate: Math.round(hourly * totals.weighted) + totals.fixed,
+        estimate: roundMoney(roundMoney(hourly * totals.weighted, fx.decimals) + totals.fixed, fx.decimals),
       },
+      currency: fxJson(fx),
       rates: Object.fromEntries(KINDS.map((k) => [k, otRateOf(k, settings)])),
     });
   } catch (error) {
@@ -265,8 +291,14 @@ export const createOvertime = async (req: Request, res: Response) => {
     if (ids.length > 500) return fail("ເລືອກພະນັກງານໄດ້ບໍ່ເກີນ 500 ຄົນຕໍ່ຄັ້ງ");
     if (await payrollPaidFor(input.work_date)) return fail(paidMessage(input.work_date));
 
-    const employees = await Employee.findAll({ where: { _uuid: { [Op.in]: ids } }, attributes: ["_uuid", "emp_code", "first_name", "start_date", "end_date", "work_status"] });
+    const employees = await Employee.findAll({ where: { _uuid: { [Op.in]: ids } }, attributes: ["_uuid", "emp_code", "first_name", "start_date", "end_date", "work_status", "currency_id"] });
     if (employees.length !== ids.length) return fail("ບໍ່ພົບພະນັກງານບາງຄົນ");
+    // OT ເປັນຈຳນວນເງິນ (ຕໍ່ຊົ່ວໂມງ / ເໝົາຈ່າຍ) = ເງິນສະກຸນເງິນເດືອນຂອງຄົນ — ຫຼາຍຄົນຕ້ອງສະກຸນດຽວກັນ
+    if (input.pay_type !== OT_PAY_RATE) {
+      const fxOf = await payFxOn(employees, input.work_date);
+      const codes = [...new Set(employees.map((e) => fxOf(e._uuid).code))];
+      if (codes.length > 1) return fail(`OT ເປັນຈຳນວນເງິນ: ພະນັກງານທີ່ເລືອກຮັບເງິນເດືອນຕ່າງສະກຸນ (${codes.join(", ")}) — ບັນທຶກແຍກຕາມສະກຸນ`);
+    }
     const notEmployed = employees.find((e: any) => !employedOn(e, input.work_date));
     if (notEmployed) return fail(`${notEmployed.emp_code} ${notEmployed.first_name} ບໍ່ໄດ້ເປັນພະນັກງານໃນວັນທີ ${moment(input.work_date).format("DD/MM/YYYY")}`);
     for (const e of employees) {

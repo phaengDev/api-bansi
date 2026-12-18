@@ -74,6 +74,8 @@ class Employee extends Model {
   public end_date!: string | null;
   public work_status!: number;
   public basic_salary!: string;
+  /** ສະກຸນເງິນເດືອນຂອງຄົນນີ້ (_id ໃນ tbl_currency) — null = ສະກຸນເງິນເດືອນຂອງບໍລິສັດ (ຕັ້ງຄ່າເງິນເດືອນ); ປ່ຽນຜ່ານການເຄື່ອນໄຫວ */
+  public currency_id!: number | null;
   public bank_id!: number | null;
   public bank_account_name!: string | null;
   public bank_account_no!: string | null;
@@ -172,6 +174,7 @@ Employee.init(
       allowNull: false,
       defaultValue: 0
     },
+    currency_id: DataTypes.INTEGER,
     bank_id: DataTypes.INTEGER,
     bank_account_name: DataTypes.STRING(150),
     bank_account_no: DataTypes.STRING(50),

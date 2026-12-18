@@ -8,6 +8,7 @@ const sequelize_1 = require("sequelize");
 const treasuryAcountController_1 = require("../controllers/bansi/treasuryAcountController");
 const hrOptionController_1 = require("../controllers/hr/hrOptionController");
 const skillController_1 = require("../controllers/hr/skillController");
+const welfareSeed_1 = require("../controllers/hr/welfareSeed");
 const moment_1 = __importDefault(require("moment"));
 const database_1 = __importDefault(require("../config/database"));
 const schemaInfo_1 = require("./schemaInfo");
@@ -337,7 +338,7 @@ const ACCOUNT_MENUS = [
 ];
 /**
  * ສ່ວນກາງຂອງລະບົບ (ເອີ້ນເທື່ອດຽວຕອນເປີດ server, ບໍ່ມີບໍລິສັດໃນ context): index, ສະກຸນເງິນ, ລະດັບຜູ້ໃຊ້,
- * ແຂວງ/ເມືອງ, ບັນຊີ app ຂອງພະນັກງານເກົ່າ (ທຸກບໍລິສັດ)
+ * ແຂວງ/ເມືອງ, ລາຍການສະຫວັດດີການເລີ່ມຕົ້ນ (ຕອນຍັງຫວ່າງ), ບັນຊີ app ຂອງພະນັກງານເກົ່າ (ທຸກບໍລິສັດ)
  */
 const seedDefaults = async () => {
     // ຕາຕະລາງ ແລະ index ທັງ DB ອ່ານເທື່ອດຽວ (ແທນ 2 query ຕໍ່ index)
@@ -352,6 +353,7 @@ const seedDefaults = async () => {
         console.log(`🌱 tbl_currency: ${CURRENCIES.length} rows`);
     }
     await seedHrDefaults();
+    await (0, welfareSeed_1.seedWelfareItems)();
     await seedEmployeeAppAccounts();
     await (0, plans_1.seedPackages)();
 };

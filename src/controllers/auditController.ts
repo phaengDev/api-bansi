@@ -7,11 +7,12 @@ import Position from "../models/position";
 import Banks from "../models/bankModel";
 import Partner from "../models/partner";
 import { canSeeSalary } from "../middleware/salaryAccess";
+import { currencyMap } from "../queries/currencies";
 import { sendError } from "./bansi/bansiHelpers";
 
 /** ປະເພດທີ່ກ່ຽວກັບເງິນເດືອນ — ຜູ້ບໍ່ມີສິດເມນູເງິນເດືອນບໍ່ເຫັນ */
 const SALARY_ENTITIES = new Set(["payroll", "payroll_line", "advance"]);
-const SALARY_FIELDS = new Set(["basic_salary"]);
+const SALARY_FIELDS = new Set(["basic_salary", "currency_id"]);
 const MAX_ROWS = 1000;
 
 /** id → ຊື່ ສຳລັບຊ່ອງທີ່ເປັນ id (ພະແນກ, ຕຳແໜ່ງ, ທະນາຄານ, ຄູ່ຄ້າ) */
@@ -20,6 +21,11 @@ const LOOKUPS: Record<string, (ids: number[]) => Promise<Map<number, string>>> =
   position_id: async (ids) => new Map((await Position.findAll({ where: { _uuid: ids }, attributes: ["_uuid", "position_name"], raw: true }) as any[]).map((r) => [Number(r._uuid), r.position_name])),
   bank_id: async (ids) => new Map((await Banks.findAll({ where: { _uuid: ids }, attributes: ["_uuid", "abbr"], raw: true }) as any[]).map((r) => [Number(r._uuid), r.abbr])),
   partner_id: async (ids) => new Map((await Partner.findAll({ where: { _uuid: ids }, attributes: ["_uuid", "name"], raw: true }) as any[]).map((r) => [Number(r._uuid), r.name])),
+  // ສະກຸນເງິນເດືອນລາຍຄົນ (ວ່າງ = ຕາມບໍລິສັດ — ໜ້າເວັບສະແດງ "—")
+  currency_id: async (ids) => {
+    const all = await currencyMap();
+    return new Map(ids.flatMap((id) => (all.get(id) ? [[id, String((all.get(id) as any).name)] as [number, string]] : [])));
+  },
 };
 
 /**

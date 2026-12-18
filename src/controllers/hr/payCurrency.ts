@@ -26,10 +26,8 @@ export const BASE_FX: PayFx = { currency_id: null, code: "LAK", symbol: "₭", n
 
 export const isBaseFx = (fx: PayFx) => fx.currency_id === null;
 
-/** ສະກຸນ (ບໍ່ມີອັດຕາ) ຈາກ _id — ບໍ່ລະບຸ / ບໍ່ພົບ / LAK = ກີບ */
-export const currencyFx = async (currencyId: unknown): Promise<PayFx> => {
-  const id = Number(currencyId) || 0;
-  const row: any = id ? (await currencyMap()).get(id) : null;
+/** ສະກຸນ (ບໍ່ມີອັດຕາ) ຂອງແຖວໃນ tbl_currency — ບໍ່ພົບ / LAK = ກີບ */
+const fxOfRow = (id: number, row: any): PayFx => {
   if (!row || String(row.name ?? "").toUpperCase() === BASE_FX.code) return BASE_FX;
   return {
     currency_id: id,
@@ -39,6 +37,12 @@ export const currencyFx = async (currencyId: unknown): Promise<PayFx> => {
     decimals: decimalsOf(row.name),
     rate: null,
   };
+};
+
+/** ສະກຸນ (ບໍ່ມີອັດຕາ) ຈາກ _id — ບໍ່ລະບຸ / ບໍ່ພົບ / LAK = ກີບ */
+export const currencyFx = async (currencyId: unknown): Promise<PayFx> => {
+  const id = Number(currencyId) || 0;
+  return id ? fxOfRow(id, (await currencyMap()).get(id)) : BASE_FX;
 };
 
 /** ອັດຕາຂອງວັນທີ ຈາກຕາຕະລາງອັດຕາແລກປ່ຽນ — ຍັງບໍ່ມີ = null */
@@ -78,6 +82,46 @@ export const fxJson = (fx: PayFx) => ({
 });
 
 export const roundMoney = (value: unknown, decimals: number) => roundTo(Number(value) || 0, decimals);
+
+/** ຄີຂອງສະກຸນ: 0 = ກີບ, ອື່ນໆ = _id ຂອງສະກຸນ (ໃບເງິນເດືອນ 1 ໃບ ຕໍ່ ເດືອນ ຕໍ່ ຄີ) */
+export const keyOfFx = (fx: Pick<PayFx, "currency_id">) => fx.currency_id ?? 0;
+
+/** ຄີ → ສະກຸນ (ບໍ່ມີອັດຕາ) */
+export const fxOfKey = (key: number) => currencyFx(key || null);
+
+/** currency_id ຂອງພະນັກງານ / ແຖວເງິນອຸດໜູນ ທີ່ "ບໍ່ໄດ້ຕັ້ງ" = ໃຊ້ສະກຸນເງິນເດືອນຂອງບໍລິສັດ */
+const unset = (id: unknown) => id === null || id === undefined || id === "" || !Number(id);
+
+/**
+ * ຕົວແປງ currency_id → ຄີສະກຸນ (ອ່ານລາຍຊື່ສະກຸນເທື່ອດຽວ ໃຊ້ຫຼາຍແຖວ). ສະກຸນເງິນເດືອນເປັນລາຍຄົນ (tbl_employee.currency_id):
+ * ບໍ່ໄດ້ຕັ້ງ = ສະກຸນເງິນເດືອນຂອງບໍລິສັດ (ຕັ້ງຄ່າເງິນເດືອນ) — companyKey. ສະກຸນທີ່ບໍ່ພົບ / LAK = 0
+ */
+export const currencyKeys = async (companyCurrencyId: unknown) => {
+  const map = await currencyMap();
+  const exact = (id: unknown) => {
+    const n = Number(id) || 0;
+    const row: any = n ? map.get(n) : null;
+    return !row || String(row.name ?? "").toUpperCase() === BASE_FX.code ? 0 : n;
+  };
+  const companyKey = exact(companyCurrencyId);
+  return { companyKey, keyOf: (id: unknown) => (unset(id) ? companyKey : exact(id)) };
+};
+export type CurrencyKeys = Awaited<ReturnType<typeof currencyKeys>>;
+
+/**
+ * ຕົວແປງ currency_id → ສະກຸນ (ບໍ່ມີອັດຕາ) ແບບບໍ່ຕ້ອງລໍ (ຫຼາຍແຖວ): ບໍ່ໄດ້ຕັ້ງ = ສະກຸນເງິນເດືອນຂອງບໍລິສັດ — ເງິນເດືອນ / ເງິນອຸດໜູນ /
+ * ສະຫວັດດີການ / ເງິນເບີກ ຂອງພະນັກງານແຕ່ລະຄົນ
+ */
+export const payFxResolver = async (companyCurrencyId: unknown) => {
+  const map = await currencyMap();
+  const exact = (id: unknown) => {
+    const n = Number(id) || 0;
+    return n ? fxOfRow(n, map.get(n)) : BASE_FX;
+  };
+  const company = exact(companyCurrencyId);
+  return (id: unknown) => (unset(id) ? company : exact(id));
+};
+export type PayFxOf = Awaited<ReturnType<typeof payFxResolver>>;
 
 /** "$ 1,250.50" / "₭ 1,250,000" */
 export const moneyText = (value: unknown, fx: Pick<PayFx, "symbol" | "decimals">) =>

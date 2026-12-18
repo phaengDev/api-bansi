@@ -37,6 +37,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
 };
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.getSalaryHistory = exports.getEmployeeSummary = exports.getHrPending = exports.getExpiring = exports.expiringItems = void 0;
+const moment_1 = __importDefault(require("moment"));
 const employee_1 = __importDefault(require("../../models/employee"));
 const leaveRequest_1 = __importDefault(require("../../models/leaveRequest"));
 const attendanceRequest_1 = __importDefault(require("../../models/attendanceRequest"));
@@ -51,6 +52,10 @@ const leaveController_1 = require("./leaveController");
 const workCalendar_1 = require("./workCalendar");
 const companyDocumentController_1 = require("./companyDocumentController");
 const movementController_1 = require("./movementController");
+const payCurrency_1 = require("./payCurrency");
+const payrollRules_1 = require("./payrollRules");
+const movementTimeline_1 = require("./movementTimeline");
+const journalHelpers_1 = require("../bansi/journalHelpers");
 /** ພາບລວມທີ່ດຶງຂໍ້ມູນຂ້າມໂມດູນ HR — ຄຳຮ້ອງທີ່ລໍຖ້າ HR ແລະ ສະຫຼຸບຂອງພະນັກງານ 1 ຄົນ */
 const PENDING = 1;
 /**
@@ -157,7 +162,7 @@ const getEmployeeSummary = async (req, res) => {
             payrollLine_1.default.findOne({
                 where: { employee_id: id },
                 attributes: ["net"],
-                include: [{ model: payroll_1.default, as: "payroll", required: true, where: { status: payroll_1.PAYROLL_PAID }, attributes: ["period", "pay_date"] }],
+                include: [{ model: payroll_1.default, as: "payroll", required: true, where: { status: payroll_1.PAYROLL_PAID }, attributes: ["period", "pay_date", "currency_id"] }],
                 order: [[{ model: payroll_1.default, as: "payroll" }, "period", "DESC"]],
             }),
         ]);
@@ -168,7 +173,10 @@ const getEmployeeSummary = async (req, res) => {
                 advance_balance,
                 leave,
                 pending: pendingLeave + pendingCorrection,
-                last_payroll: last ? { period: last.payroll.period, pay_date: last.payroll.pay_date, net: Number(last.net) || 0 } : null,
+                // ເງິນເດືອນງວດລ່າສຸດ ເປັນສະກຸນຂອງໃບນັ້ນ (ຄົນທີ່ປ່ຽນສະກຸນ ໃບເກົ່າຍັງເປັນສະກຸນເກົ່າ)
+                last_payroll: last
+                    ? { period: last.payroll.period, pay_date: last.payroll.pay_date, net: Number(last.net) || 0, currency: (0, payCurrency_1.fxJson)(await (0, payCurrency_1.currencyFx)(last.payroll.currency_id)) }
+                    : null,
             },
         });
     }
@@ -179,45 +187,61 @@ const getEmployeeSummary = async (req, res) => {
 exports.getEmployeeSummary = getEmployeeSummary;
 /**
  * GET /employee/salary-history/:id — ປະຫວັດເງິນເດືອນພື້ນຖານ ໂດຍບໍ່ມີຕາຕະລາງໃໝ່:
- * - periods: ຈາກໃບເງິນເດືອນທີ່ຈ່າຍແລ້ວ (ແຕ່ລະເດືອນເກັບເງິນເດືອນພື້ນຖານຂອງເດືອນນັ້ນໄວ້) → ລວມເດືອນຕິດກັນທີ່ເທົ່າກັນເປັນຊ່ວງ
- * - changes: ຈາກປະຫວັດການແກ້ໄຂ (tbl_audit_log) — ໃຜປ່ຽນ ເມື່ອໃດ ຈາກເທົ່າໃດ ເປັນເທົ່າໃດ
+ * - periods: ຈາກໃບເງິນເດືອນທີ່ຈ່າຍແລ້ວ (ແຕ່ລະເດືອນເກັບເງິນເດືອນພື້ນຖານຂອງເດືອນນັ້ນໄວ້) → ລວມເດືອນຕິດກັນທີ່ເທົ່າກັນ (ເງິນ + ສະກຸນ) ເປັນຊ່ວງ
+ * - changes: ຈາກປະຫວັດການແກ້ໄຂ (tbl_audit_log) — ໃຜປ່ຽນ ເມື່ອໃດ ຈາກເທົ່າໃດ ເປັນເທົ່າໃດ; ສະກຸນ = ທີ່ແກ້ພ້ອມກັນ ຫຼື ສະກຸນຂອງວັນນັ້ນ (ການເຄື່ອນໄຫວ)
+ * ທຸກຍອດມີ `currency` ຂອງມັນ (ເງິນເດືອນລາຍຄົນ — ກີບ / ບາດ / ໂດລາ)
  * ໃໝ່ສຸດກ່ອນທັງສອງລາຍການ. ສະເພາະຜູ້ມີສິດເມນູເງິນເດືອນ (route)
  */
 const getSalaryHistory = async (req, res) => {
     try {
         const id = Number((0, bansiHelpers_1.decodeId)(req));
-        const employee = await employee_1.default.findByPk(id, { attributes: ["_uuid", "basic_salary"] });
+        const employee = await employee_1.default.findByPk(id, { attributes: ["_uuid", "basic_salary", "currency_id"] });
         if (!employee) {
             res.status(404).json({ message: "ບໍ່ພົບພະນັກງານ" });
             return;
         }
-        const [lines, audits] = await Promise.all([
+        const [lines, audits, payFxOf, timeline] = await Promise.all([
             payrollLine_1.default.findAll({
                 where: { employee_id: id },
                 attributes: ["basic_salary", "net"],
-                include: [{ model: payroll_1.default, as: "payroll", required: true, where: { status: payroll_1.PAYROLL_PAID }, attributes: ["period"] }],
+                include: [{ model: payroll_1.default, as: "payroll", required: true, where: { status: payroll_1.PAYROLL_PAID }, attributes: ["period", "currency_id"] }],
                 order: [[{ model: payroll_1.default, as: "payroll" }, "period", "ASC"]],
             }),
             auditLog_1.default.findAll({ where: { entity: "employee", entity_id: id, action: "update" }, order: [["at", "DESC"]], limit: 100, raw: true }),
+            (0, payrollRules_1.payFxOfCompany)(),
+            (0, movementTimeline_1.loadTimeline)([id], "currency"),
         ]);
+        // ໃບເງິນເດືອນ: currency_id ວ່າງ = ກີບ
         const periods = [];
         for (const line of lines.map((l) => l.get({ plain: true }))) {
             const salary = Number(line.basic_salary) || 0;
+            const currency = await (0, payCurrency_1.currencyFx)(line.payroll.currency_id);
             const last = periods[periods.length - 1];
-            if (last && last.basic_salary === salary) {
+            if (last && last.basic_salary === salary && last.currency.currency_id === currency.currency_id) {
                 last.to = line.payroll.period;
                 last.months += 1;
             }
             else {
-                periods.push({ from: line.payroll.period, to: line.payroll.period, basic_salary: salary, months: 1 });
+                periods.push({ from: line.payroll.period, to: line.payroll.period, basic_salary: salary, months: 1, currency });
             }
         }
+        // ຂໍ້ມູນພະນັກງານ: currency_id ວ່າງ = ຕາມບໍລິສັດ
+        const plain = employee.get({ plain: true });
         const changes = audits.flatMap((row) => {
             try {
                 const diff = JSON.parse(row.changes ?? "{}");
-                if (!diff.basic_salary)
+                if (!diff.basic_salary && !diff.currency_id)
                     return [];
-                return [{ at: row.at, user_id: row.user_id, from: Number(diff.basic_salary[0]) || 0, to: Number(diff.basic_salary[1]) || 0 }];
+                const day = (0, moment_1.default)(row.at).utcOffset(journalHelpers_1.BUSINESS_OFFSET).format("YYYY-MM-DD");
+                const [fromCurrency, toCurrency] = diff.currency_id ?? [(0, movementTimeline_1.valueAt)(plain, timeline.get(id), "currency", day), (0, movementTimeline_1.valueAt)(plain, timeline.get(id), "currency", day)];
+                return [{
+                        at: row.at,
+                        user_id: row.user_id,
+                        from: diff.basic_salary ? Number(diff.basic_salary[0]) || 0 : null,
+                        to: diff.basic_salary ? Number(diff.basic_salary[1]) || 0 : null,
+                        from_currency: (0, payCurrency_1.fxJson)(payFxOf(fromCurrency)),
+                        to_currency: (0, payCurrency_1.fxJson)(payFxOf(toCurrency)),
+                    }];
             }
             catch {
                 return [];
@@ -229,7 +253,8 @@ const getSalaryHistory = async (req, res) => {
         res.status(200).json({
             data: {
                 current: Number(employee.basic_salary) || 0,
-                periods: periods.reverse(),
+                currency: (0, payCurrency_1.fxJson)(payFxOf(employee.currency_id)),
+                periods: periods.reverse().map((p) => ({ ...p, currency: (0, payCurrency_1.fxJson)(p.currency) })),
                 changes: changes.map((c) => ({ ...c, user_name: users.get(Number(c.user_id)) ?? null })),
             },
         });

@@ -2,6 +2,7 @@ import { Op, QueryTypes } from "sequelize";
 import { ensureTreasuryAccountCodes } from "../controllers/bansi/treasuryAcountController";
 import { seedHrOptions } from "../controllers/hr/hrOptionController";
 import { seedSkills } from "../controllers/hr/skillController";
+import { seedWelfareItems } from "../controllers/hr/welfareSeed";
 import moment from "moment";
 import sequelize from "../config/database";
 import { type IndexInfo, indexesInDb, indexesOfTable, tablesInDb } from "./schemaInfo";
@@ -355,7 +356,7 @@ const ACCOUNT_MENUS = [
 
 /**
  * ສ່ວນກາງຂອງລະບົບ (ເອີ້ນເທື່ອດຽວຕອນເປີດ server, ບໍ່ມີບໍລິສັດໃນ context): index, ສະກຸນເງິນ, ລະດັບຜູ້ໃຊ້,
- * ແຂວງ/ເມືອງ, ບັນຊີ app ຂອງພະນັກງານເກົ່າ (ທຸກບໍລິສັດ)
+ * ແຂວງ/ເມືອງ, ລາຍການສະຫວັດດີການເລີ່ມຕົ້ນ (ຕອນຍັງຫວ່າງ), ບັນຊີ app ຂອງພະນັກງານເກົ່າ (ທຸກບໍລິສັດ)
  */
 export const seedDefaults = async () => {
   // ຕາຕະລາງ ແລະ index ທັງ DB ອ່ານເທື່ອດຽວ (ແທນ 2 query ຕໍ່ index)
@@ -371,6 +372,7 @@ export const seedDefaults = async () => {
     console.log(`🌱 tbl_currency: ${CURRENCIES.length} rows`);
   }
   await seedHrDefaults();
+  await seedWelfareItems();
   await seedEmployeeAppAccounts();
   await seedPackages();
 };

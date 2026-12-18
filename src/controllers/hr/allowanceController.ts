@@ -7,7 +7,9 @@ import Position from "../../models/position";
 import { actorOf, decodeId, sendError, toDateOnly } from "../bansi/bansiHelpers";
 import { syncDraftPayrolls } from "./payrollController";
 import { lastLockedCycle } from "./payCycle";
-import { allowancesAt, loadAllowanceContext } from "./payTerms";
+import { allowancesAt, loadAllowanceContext, payCurrencyInfo, payCurrencyInfos, rowCurrencyAt } from "./payTerms";
+import { fxJson } from "./payCurrency";
+import { payFxOfCompany } from "./payrollRules";
 import { todayLao } from "./workCalendar";
 import { profileUrl } from "./hrHelpers";
 
@@ -19,7 +21,8 @@ import { profileUrl } from "./hrHelpers";
  */
 
 const text = (value: unknown, max: number) => String(value ?? "").trim().slice(0, max) || null;
-const money = (value: unknown) => Math.round(Number(value) || 0);
+/** ຈຳນວນເງິນ (2 ທົດສະນິຍົມ — ຄົນທີ່ຮັບໂດລາ / ບາດ ມີເສດສະຕາງໄດ້) */
+const money = (value: unknown) => Math.round((Number(value) || 0) * 100) / 100;
 const dayText = (date: string) => moment(date).format("DD/MM/YYYY");
 
 /** ເງິນເດືອນທີ່ສົ່ງ/ຈ່າຍແລ້ວຫຼ້າສຸດ ພ້ອມຮອບ (ວັນຕັດຮອບ — payCycle) — ວັນທີມີຜົນຕ້ອງຢູ່ຫຼັງວັນສິ້ນຮອບ */
@@ -160,22 +163,28 @@ export const deleteAllowanceType = async (req: Request<{ id: string }>, res: Res
 
 // ================= ລາຍຄົນ
 
-/** GET /allowance/employee/:id — ເງິນອຸດໜູນທີ່ໃຊ້ຢູ່ມື້ນີ້ (ຕຳແໜ່ງ + ລາຍຄົນ) ແລະ ປະຫວັດແຖວລາຍຄົນ */
+/**
+ * GET /allowance/employee/:id — ເງິນອຸດໜູນທີ່ໃຊ້ຢູ່ມື້ນີ້ (ຕຳແໜ່ງ + ລາຍຄົນ, ສະກຸນປັດຈຸບັນ) ແລະ ປະຫວັດແຖວລາຍຄົນ (ແຕ່ລະແຖວມີສະກຸນຂອງມັນ)
+ * + currency / currency_change ຂອງຄົນ (ຈຳນວນຕາມຕຳແໜ່ງ ສະເພາະຄົນທີ່ຮັບສະກຸນຂອງບໍລິສັດ)
+ */
 export const getEmployeeAllowances = async (req: Request<{ id: string }>, res: Response) => {
   try {
-    const employee = await Employee.findByPk(Number(decodeId(req)), { attributes: ["_uuid", "position_id"] });
+    const employee = await Employee.findByPk(Number(decodeId(req)), { attributes: ["_uuid", "position_id", "currency_id"] });
     if (!employee) {
       res.status(404).json({ message: "ບໍ່ພົບພະນັກງານ" });
       return;
     }
     const today = todayLao();
-    const [ctx, rows, types] = await Promise.all([
+    const [ctx, rows, types, info, fxOf] = await Promise.all([
       loadAllowanceContext([employee._uuid], today, today),
       EmployeeAllowance.findAll({ where: { employee_id: employee._uuid }, order: [["start_date", "DESC"], ["_uuid", "DESC"]] }),
       AllowanceType.findAll({ attributes: ["_uuid", "name", "basis", "status"] }),
+      payCurrencyInfo(employee),
+      payFxOfCompany(),
     ]);
     const typeOf = new Map(types.map((t) => [t._uuid, t]));
-    const current = [...allowancesAt(ctx, employee._uuid, employee.position_id, today)].map(([typeId, item]) => ({
+    const key = ctx.currency.keyOf(employee.currency_id);
+    const current = [...allowancesAt(ctx, employee._uuid, employee.position_id, today, key)].map(([typeId, item]) => ({
       type_id: typeId,
       name: typeOf.get(typeId)?.name ?? "",
       basis: Number(typeOf.get(typeId)?.basis ?? ALLOWANCE_MONTHLY),
@@ -183,12 +192,14 @@ export const getEmployeeAllowances = async (req: Request<{ id: string }>, res: R
       source: item.source,
     }));
     res.status(200).json({
+      ...info,
       current,
       history: rows.map((r) => ({
         ...(r.get({ plain: true }) as any),
         amount: Number(r.amount) || 0,
         name: typeOf.get(r.type_id)?.name ?? "",
         basis: Number(typeOf.get(r.type_id)?.basis ?? ALLOWANCE_MONTHLY),
+        currency: fxJson(fxOf(r.currency_id)),
       })),
     });
   } catch (error) {
@@ -198,18 +209,19 @@ export const getEmployeeAllowances = async (req: Request<{ id: string }>, res: R
 
 /**
  * GET /allowance/overview — ພະນັກງານທີ່ເຮັດວຽກຢູ່ ແລະ ເງິນອຸດໜູນທີ່ໃຊ້ຢູ່ມື້ນີ້ຂອງແຕ່ລະຄົນ (ຕາຕະລາງ ຄົນ × ປະເພດ):
- * amounts = { type_id: { amount, source } } — source "position" = ຕາມຕຳແໜ່ງ, "personal" = ລາຍຄົນ
+ * amounts = { type_id: { amount, source } } — source "position" = ຕາມຕຳແໜ່ງ, "personal" = ລາຍຄົນ;
+ * currency = ສະກຸນເງິນເດືອນຂອງຄົນ (ຄົນທີ່ຮັບສະກຸນອື່ນ ບໍ່ໄດ້ຈຳນວນຕາມຕຳແໜ່ງ — ສະເພາະລາຍຄົນ), currency_change = ປ່ຽນສະກຸນທີ່ລໍວັນມີຜົນ
  */
 export const getAllowanceOverview = async (_req: Request, res: Response) => {
   try {
     const today = todayLao();
     const employees = await Employee.findAll({
       where: { work_status: 1 },
-      attributes: ["_uuid", "emp_code", "first_name", "last_name", "profile", "position_id", "department_id"],
+      attributes: ["_uuid", "emp_code", "first_name", "last_name", "profile", "position_id", "department_id", "currency_id"],
       include: [{ model: Position, as: "position", attributes: ["_uuid", "position_name"] }],
       order: [["emp_code", "ASC"]],
     });
-    const ctx = await loadAllowanceContext(employees.map((e) => e._uuid), today, today);
+    const [ctx, infos] = await Promise.all([loadAllowanceContext(employees.map((e) => e._uuid), today, today), payCurrencyInfos(employees)]);
     res.status(200).json({
       today,
       data: employees.map((e) => ({
@@ -220,7 +232,8 @@ export const getAllowanceOverview = async (_req: Request, res: Response) => {
         profile_url: profileUrl(e.profile),
         department_id: e.department_id,
         position: (e as any).position ?? null,
-        amounts: Object.fromEntries([...allowancesAt(ctx, e._uuid, e.position_id, today)].map(([typeId, item]) => [typeId, item])),
+        ...infos.get(e._uuid),
+        amounts: Object.fromEntries([...allowancesAt(ctx, e._uuid, e.position_id, today, ctx.currency.keyOf(e.currency_id))].map(([typeId, item]) => [typeId, item])),
       })),
     });
   } catch (error) {
@@ -236,7 +249,7 @@ export const saveEmployeeAllowance = async (req: Request<{ id: string }>, res: R
   try {
     const body = req.body || {};
     const fail = (message: string) => res.status(400).json({ message });
-    const employee = await Employee.findByPk(Number(decodeId(req)), { attributes: ["_uuid", "start_date"] });
+    const employee = await Employee.findByPk(Number(decodeId(req)), { attributes: ["_uuid", "start_date", "currency_id"] });
     if (!employee) return fail("ບໍ່ພົບພະນັກງານ");
     const type = await AllowanceType.findByPk(Number(body.type_id));
     if (!type) return fail("ກະລຸນາເລືອກປະເພດເງິນອຸດໜູນ");
@@ -249,11 +262,13 @@ export const saveEmployeeAllowance = async (req: Request<{ id: string }>, res: R
 
     const rows = await EmployeeAllowance.findAll({ where: { employee_id: employee._uuid, type_id: type._uuid }, order: [["start_date", "ASC"]] });
     if (rows.some((r) => String(r.start_date) > start)) return fail("ມີຈຳນວນທີ່ເລີ່ມຫຼັງວັນທີນີ້ແລ້ວ — ລຶບອັນນັ້ນກ່ອນ");
+    // ຈຳນວນເປັນສະກຸນເງິນເດືອນຂອງຄົນນີ້ໃນວັນເລີ່ມ
+    const currencyId = await rowCurrencyAt(employee, start);
     const t = await EmployeeAllowance.sequelize!.transaction();
     try {
       const sameDay = rows.find((r) => String(r.start_date) === start);
       if (sameDay) {
-        await sameDay.update({ amount, end_date: null, note: text(body.note, 255), updatedAt: new Date() }, { transaction: t });
+        await sameDay.update({ amount, currency_id: currencyId, end_date: null, note: text(body.note, 255), updatedAt: new Date() }, { transaction: t });
       } else {
         // ປິດແຖວທີ່ຍັງໃຊ້ຢູ່ ໃນມື້ກ່ອນວັນມີຜົນ
         const dayBefore = moment(start).subtract(1, "day").format("YYYY-MM-DD");
@@ -261,7 +276,7 @@ export const saveEmployeeAllowance = async (req: Request<{ id: string }>, res: R
           if (!r.end_date || String(r.end_date) >= start) await r.update({ end_date: dayBefore, updatedAt: new Date() }, { transaction: t });
         }
         await EmployeeAllowance.create({
-          employee_id: employee._uuid, type_id: type._uuid, amount, start_date: start, end_date: null,
+          employee_id: employee._uuid, type_id: type._uuid, amount, currency_id: currencyId, start_date: start, end_date: null,
           note: text(body.note, 255), createdbyid: Number(actorOf(req)) || null,
         }, { transaction: t });
       }

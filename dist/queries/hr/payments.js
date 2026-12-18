@@ -103,12 +103,19 @@ const paidAdvances = async (year) => {
     }));
 };
 exports.paidAdvances = paidAdvances;
-/** ເງິນເບີກທີ່ຍັງຄ້າງຄືນທັງໝົດ (ທຸກປີ) — ກົງກັບບັນຊີ ເງິນລ່ວງໜ້າພະນັກງານ */
-const outstandingAdvances = async () => {
-    const row = await salaryAdvance_1.default.findOne({
-        where: { status: payrollRules_1.ADVANCE_ACTIVE }, attributes: [[(0, sequelize_1.fn)("SUM", (0, sequelize_1.literal)("amount - repaid")), "balance"]], raw: true,
-    });
-    return n(row?.balance);
+/**
+ * ເງິນເບີກທີ່ຍັງຄ້າງຄືນທັງໝົດ (ທຸກປີ) ແຍກຕາມສະກຸນ (ເງິນເດືອນລາຍຄົນ — ກີບ / ບາດ / ໂດລາ) — ກົງກັບບັນຊີ ເງິນລ່ວງໜ້າພະນັກງານ.
+ * scope = ເງື່ອນໄຂເພີ່ມ (ເຊັ່ນ ພະນັກງານ / ປີ ຂອງໜ້າເງິນເບີກ HR)
+ */
+const outstandingAdvances = async (scope = {}) => {
+    const rows = (await salaryAdvance_1.default.findAll({
+        where: { ...scope, status: payrollRules_1.ADVANCE_ACTIVE },
+        attributes: ["currency_id", [(0, sequelize_1.fn)("SUM", (0, sequelize_1.literal)("amount - repaid")), "balance"]],
+        group: ["currency_id"],
+        raw: true,
+    }));
+    const list = await Promise.all(rows.map(async (r) => ({ currency: (0, payCurrency_1.fxJson)(await (0, payCurrency_1.currencyFx)(r.currency_id)), amount: n(r.balance) })));
+    return list.filter((x) => x.amount > 0).sort((a, b) => Number(a.currency.currency_id ?? 0) - Number(b.currency.currency_id ?? 0));
 };
 exports.outstandingAdvances = outstandingAdvances;
 /** ການສົ່ງຄືນເງິນເບີກ (ຫັກຈາກເງິນເດືອນ / ເງິນສົດ-ໂອນ, ລວມທີ່ລໍຖ້າບັນຊີຢືນຢັນ) — ຕາມວັນທີສົ່ງຄືນ, ໃໝ່ສຸດກ່ອນ */

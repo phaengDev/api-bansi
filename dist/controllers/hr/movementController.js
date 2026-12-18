@@ -36,7 +36,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.MOVEMENT_REJECTED = exports.MOVEMENT_PENDING = exports.MOVEMENT_CANCELLED = exports.MOVEMENT_APPROVED = exports.MOVEMENT_APPLIED = exports.pendingMovements = exports.downloadMovementFile = exports.cancelMovement = exports.rejectMovement = exports.approveMovement = exports.scheduleMovementApply = exports.applyDueMovements = exports.updateMovement = exports.createMovement = exports.getMovementCurrent = exports.getMovements = exports.approverUser = exports.movementTitle = exports.movementLines = exports.movementNames = exports.LOCKED_EMPLOYEE_FIELDS = exports.MOVEMENT_KINDS = void 0;
+exports.MOVEMENT_REJECTED = exports.MOVEMENT_PENDING = exports.MOVEMENT_CANCELLED = exports.MOVEMENT_APPROVED = exports.MOVEMENT_APPLIED = exports.pendingMovements = exports.downloadMovementFile = exports.cancelMovement = exports.rejectMovement = exports.approveMovement = exports.scheduleMovementApply = exports.applyDueMovements = exports.updateMovement = exports.createMovement = exports.getMovementCurrent = exports.getMovements = exports.approverUser = exports.movementTitle = exports.movementLines = exports.movementNames = exports.currencyChangeProblem = exports.LOCKED_EMPLOYEE_FIELDS = exports.MOVEMENT_KINDS = void 0;
 const fs_1 = __importDefault(require("fs"));
 const path_1 = __importDefault(require("path"));
 const moment_1 = __importDefault(require("moment"));
@@ -66,11 +66,16 @@ const tenantSchema_1 = require("../../utils/tenantSchema");
 const session_1 = require("../../queries/session");
 const payrollRules_1 = require("./payrollRules");
 const payCurrency_1 = require("./payCurrency");
+const currencies_1 = require("../../queries/currencies");
+const payTerms_1 = require("./payTerms");
+const salaryAdvance_1 = __importDefault(require("../../models/salaryAdvance"));
 /**
  * ການເຄື່ອນໄຫວພະນັກງານ — HR ສະເໜີ (ເລື່ອນ/ຫຼຸດຕຳແໜ່ງ, ຍ້າຍພະແນກ/ສາຂາ, ປັບເງິນເດືອນ, ຜ່ານທົດລອງວຽກ, ຕໍ່ສັນຍາ …) →
  * ຜູ້ມີສິດ approve_movement ອະນຸມັດ (ເວັບ ຫຼື app) → ມີຜົນໃນວັນທີກຳນົດ: ຂໍ້ມູນພະນັກງານປ່ຽນ (ມື້ນີ້ ຫຼື ລະບົບປ່ຽນໃຫ້ເອງ
  * ເມື່ອຮອດວັນ). ເງິນເດືອນຂອງເດືອນທີ່ປ່ຽນແບ່ງຕາມມື້ (payTerms). ຫຼັງເຂົ້າວຽກແລ້ວ ພະແນກ / ຕຳແໜ່ງ / ສາຂາ / ເງິນເດືອນ ປ່ຽນໄດ້ຜ່ານນີ້ເທົ່ານັ້ນ.
- * ແຕ່ລະຄົນມີການເຄື່ອນໄຫວທີ່ຍັງບໍ່ມີຜົນໄດ້ເທື່ອລະອັນ (ລໍຖ້າອະນຸມັດ / ລໍວັນມີຜົນ)
+ * ແຕ່ລະຄົນມີການເຄື່ອນໄຫວທີ່ຍັງບໍ່ມີຜົນໄດ້ເທື່ອລະອັນ (ລໍຖ້າອະນຸມັດ / ລໍວັນມີຜົນ).
+ * ປ່ຽນສະກຸນເງິນເດືອນ (currency): ມີຜົນມື້ທຳອິດຂອງຮອບເງິນເດືອນ, ຕ້ອງໃສ່ເງິນເດືອນໃໝ່ເປັນສະກຸນໃໝ່, ບໍ່ມີເງິນເບີກຄ້າງ;
+ * ມີຜົນແລ້ວ = ເງິນອຸດໜູນ / ສະຫວັດດີການລາຍຄົນສະກຸນເກົ່າ ສິ້ນສຸດ (HR ຕັ້ງໃໝ່ເປັນສະກຸນໃໝ່)
  */
 exports.MOVEMENT_KINDS = [1, 2, 3, 4, 5, 6, 7];
 /** ປະເພດທີ່ບໍ່ຕ້ອງປ່ຽນຂໍ້ມູນກໍ່ໄດ້ (ບັນທຶກເປັນປະຫວັດ) */
@@ -79,9 +84,28 @@ const KIND_NAMES = {
     1: "ເລື່ອນຕຳແໜ່ງ", 2: "ຫຼຸດຕຳແໜ່ງ", 3: "ຍ້າຍ", 4: "ປັບເງິນເດືອນ", 5: "ຜ່ານທົດລອງວຽກ", 6: "ຕໍ່ສັນຍາ", 7: "ອື່ນໆ",
 };
 /** ຊ່ອງທີ່ມີຜົນຕໍ່ເງິນເດືອນ — ວັນມີຜົນຕ້ອງບໍ່ຢູ່ໃນເດືອນທີ່ຈ່າຍແລ້ວ */
-const MONEY_FIELDS = ["salary", "position"];
+const MONEY_FIELDS = ["salary", "position", "currency"];
 /** ພາຍຫຼັງເຂົ້າວຽກ ປ່ຽນໄດ້ຜ່ານການເຄື່ອນໄຫວ — ຍົກເວັ້ນຜູ້ມີສິດອະນຸມັດ (ຕັ້ງຂໍ້ມູນເລີ່ມຕົ້ນ ເຊັ່ນ ໃສ່ສາຂາໃຫ້ພະນັກງານເກົ່າ) — employeeController ກວດ */
-exports.LOCKED_EMPLOYEE_FIELDS = ["department_id", "position_id", "branch_id", "basic_salary"];
+exports.LOCKED_EMPLOYEE_FIELDS = ["department_id", "position_id", "branch_id", "basic_salary", "currency_id"];
+/** ສະຖານະເງິນເບີກທີ່ຍັງບໍ່ຈົບ (ລໍຖ້າ / ອະນຸມັດ / ກຳລັງຫັກຄືນ) — ປ່ຽນສະກຸນເງິນເດືອນບໍ່ໄດ້ */
+const OPEN_ADVANCE = [1, 2, 3];
+/**
+ * ປ່ຽນສະກຸນເງິນເດືອນຂອງຄົນນີ້ໄດ້ບໍ: ວັນມີຜົນຕ້ອງເປັນມື້ທຳອິດຂອງຮອບເງິນເດືອນ (ທັງຮອບເປັນສະກຸນດຽວ) ແລະ ບໍ່ມີເງິນເບີກທີ່ຍັງບໍ່ຈົບ
+ * (ເງິນເບີກເປັນສະກຸນເກົ່າ ຫັກຈາກເງິນເດືອນສະກຸນໃໝ່ບໍ່ໄດ້) — ຄືນຂໍ້ຄວາມ ຫຼື null
+ */
+const currencyChangeProblem = async (employeeId, effective) => {
+    if (await salaryAdvance_1.default.count({ where: { employee_id: employeeId, status: { [sequelize_1.Op.in]: OPEN_ADVANCE } } })) {
+        return "ຍັງມີເງິນເບີກລ່ວງໜ້າທີ່ລໍຖ້າ / ຍັງຫັກບໍ່ໝົດ (ເປັນສະກຸນເກົ່າ) — ໃຫ້ຈົບກ່ອນ ຈຶ່ງປ່ຽນສະກຸນເງິນເດືອນໄດ້";
+    }
+    if (effective === null)
+        return null;
+    const period = await (0, payCycle_1.payrollPeriodOf)(effective);
+    const [cycle, next] = await Promise.all([(0, payCycle_1.cycleOf)(period), (0, payCycle_1.cycleOf)((0, payCycle_1.nextPeriod)(period))]);
+    if (effective === cycle.start)
+        return null;
+    return `ປ່ຽນສະກຸນເງິນເດືອນມີຜົນໄດ້ສະເພາະມື້ທຳອິດຂອງຮອບເງິນເດືອນ — ເລືອກວັນທີ ${day(next.start)} (ຮອບ ${day(next.start)} – ${day(next.end)})`;
+};
+exports.currencyChangeProblem = currencyChangeProblem;
 const OPEN = [employeeMovement_1.MOVEMENT_PENDING, employeeMovement_1.MOVEMENT_APPROVED];
 const text = (value, max) => String(value ?? "").trim().slice(0, max) || null;
 const day = (date) => (0, moment_1.default)(String(date), "YYYY-MM-DD").format("DD/MM/YYYY");
@@ -95,7 +119,7 @@ const discardFile = (req) => {
 const employeeInclude = {
     model: employee_1.default,
     as: "employee",
-    attributes: ["_uuid", "emp_code", "first_name", "last_name", "profile", "work_status"],
+    attributes: ["_uuid", "emp_code", "first_name", "last_name", "profile", "work_status", "currency_id"],
     include: [
         { model: department_1.default, as: "department", attributes: ["_uuid", "depart_name"] },
         { model: position_1.default, as: "position", attributes: ["_uuid", "position_name"] },
@@ -105,7 +129,7 @@ const employeeInclude = {
 const namesOf = async (rows) => {
     const ids = (from, to) => [...new Set(rows.flatMap((r) => [r[from], r[to]]).filter((v) => v !== null && v !== undefined).map(Number))];
     const users = [...new Set(rows.flatMap((r) => [r.createdbyid, r.reviewedbyid]).filter(Boolean).map(Number))];
-    const [departments, positions, branches, types, people, pay] = await Promise.all([
+    const [departments, positions, branches, types, people, fxOf] = await Promise.all([
         department_1.default.findAll({ where: { _uuid: ids("from_department_id", "to_department_id") }, attributes: ["_uuid", "depart_name"], raw: true }),
         position_1.default.findAll({ where: { _uuid: ids("from_position_id", "to_position_id") }, attributes: ["_uuid", "position_name"], raw: true }),
         branch_1.default.findAll({ where: { _uuid: ids("from_branch_id", "to_branch_id") }, attributes: ["_uuid", "name"], raw: true }),
@@ -113,11 +137,11 @@ const namesOf = async (rows) => {
         users.length
             ? userModel_1.default.findAll({ where: { user_uuid: users }, attributes: ["user_uuid", "user_name"], include: [{ model: employee_1.default, as: "employee", attributes: ["first_name", "last_name"] }] })
             : Promise.resolve([]),
-        (0, payrollRules_1.companyPayFx)(),
+        (0, payrollRules_1.payFxOfCompany)(),
     ]);
     return {
-        /** ສະກຸນເງິນເດືອນຂອງບໍລິສັດ — ເງິນເດືອນພື້ນຖານ ເກົ່າ → ໃໝ່ */
-        pay,
+        /** currency_id → ສະກຸນ (ບໍ່ໄດ້ຕັ້ງ = ຂອງບໍລິສັດ) — ເງິນເດືອນພື້ນຖານ ເກົ່າ → ໃໝ່ ເປັນສະກຸນຂອງແຕ່ລະຝັ່ງ */
+        fxOf,
         department: new Map(departments.map((d) => [Number(d._uuid), String(d.depart_name)])),
         position: new Map(positions.map((p) => [Number(p._uuid), String(p.position_name)])),
         branch: new Map(branches.map((b) => [Number(b._uuid), String(b.name)])),
@@ -127,10 +151,14 @@ const namesOf = async (rows) => {
 };
 const movementNames = (rows) => namesOf(rows);
 exports.movementNames = movementNames;
-/** ຄ່າຂອງຊ່ອງເປັນຂໍ້ຄວາມ (ສາຂາ null = ສຳນັກງານໃຫຍ່) */
-const labelOf = (field, value, names) => {
+/** ຄ່າຂອງຊ່ອງເປັນຂໍ້ຄວາມ (ສາຂາ null = ສຳນັກງານໃຫຍ່); currencyId = ສະກຸນຂອງເງິນເດືອນຝັ່ງນັ້ນ */
+const labelOf = (field, value, names, currencyId) => {
     if (field === "salary")
-        return value === null || value === undefined ? "—" : (0, payCurrency_1.moneyText)(value, names.pay);
+        return value === null || value === undefined ? "—" : (0, payCurrency_1.moneyText)(value, names.fxOf(currencyId));
+    if (field === "currency") {
+        const fx = names.fxOf(value);
+        return `${fx.code} · ${fx.name_la}`;
+    }
     if (field === "contract_end")
         return value ? day(value) : "ບໍ່ມີກຳນົດ";
     if (field === "branch" && !value)
@@ -141,20 +169,31 @@ const labelOf = (field, value, names) => {
 };
 const FIELD_LABELS = {
     department: "ພະແນກ", position: "ຕຳແໜ່ງ", branch: "ສາຂາ", salary: "ເງິນເດືອນ", employee_type: "ປະເພດພະນັກງານ", contract_end: "ສັນຍາສິ້ນສຸດ",
+    currency: "ສະກຸນເງິນເດືອນ",
 };
 /** ແຖວ → ຮູບແບບສົ່ງອອກ: changes = [{ field, label, from, to }] (ເງິນເດືອນເຊື່ອງ ເມື່ອບໍ່ມີສິດເງິນເດືອນ) */
 const present = (row, names, showSalary) => {
     const r = row.get({ plain: true });
-    const changes = (0, movementTimeline_1.fieldsOf)(r).map((field) => {
+    const fields = (0, movementTimeline_1.fieldsOf)(r);
+    // ສະກຸນຂອງເງິນເດືອນ: ປ່ຽນສະກຸນນຳ = ສະກຸນເກົ່າ → ໃໝ່, ບໍ່ດັ່ງນັ້ນ = ສະກຸນປັດຈຸບັນຂອງພະນັກງານ
+    const moved = fields.includes("currency");
+    const fromCurrency = moved ? r.from_currency_id : r.employee?.currency_id;
+    const toCurrency = moved ? r.to_currency_id : r.employee?.currency_id;
+    const changes = fields.map((field) => {
         const [from, to] = movementTimeline_1.MOVEMENT_COLUMNS[field];
-        const hide = field === "salary" && !showSalary;
-        return { field, label: FIELD_LABELS[field], from: hide ? null : labelOf(field, r[from], names), to: hide ? null : labelOf(field, r[to], names) };
+        const hide = (field === "salary" || field === "currency") && !showSalary;
+        return {
+            field, label: FIELD_LABELS[field],
+            from: hide ? null : labelOf(field, r[from], names, fromCurrency), to: hide ? null : labelOf(field, r[to], names, toCurrency),
+        };
     });
     const { file_name: _file, ...rest } = r;
     return {
         ...rest,
         from_salary: showSalary && r.from_salary !== null ? Number(r.from_salary) : null,
         to_salary: showSalary && r.to_salary !== null ? Number(r.to_salary) : null,
+        from_currency_id: showSalary ? r.from_currency_id ?? null : null,
+        to_currency_id: showSalary ? r.to_currency_id ?? null : null,
         kind_name: KIND_NAMES[Number(r.kind)] ?? "",
         changes,
         has_file: !!r.file_name,
@@ -210,25 +249,32 @@ const getMovements = async (req, res) => {
 exports.getMovements = getMovements;
 /**
  * GET /movement/current/:id — ຂໍ້ມູນປັດຈຸບັນຂອງພະນັກງານສຳລັບຟອມສະເໜີ (ພະແນກ, ຕຳແໜ່ງ, ສາຂາ, ເງິນເດືອນ, ປະເພດ, ສັນຍາ)
- * + ການເຄື່ອນໄຫວທີ່ຍັງບໍ່ມີຜົນ (ມີ = ສະເໜີໃໝ່ບໍ່ໄດ້) ແລະ ເດືອນທີ່ຈ່າຍເງິນເດືອນແລ້ວຫຼ້າສຸດ
+ * + ການເຄື່ອນໄຫວທີ່ຍັງບໍ່ມີຜົນ (ມີ = ສະເໜີໃໝ່ບໍ່ໄດ້) ແລະ ເດືອນທີ່ຈ່າຍເງິນເດືອນແລ້ວຫຼ້າສຸດ;
+ * ສະກຸນເງິນເດືອນ: currency (ຂອງຄົນນີ້) ແລະ next_cycle_start = ມື້ທຳອິດຂອງຮອບຖັດໄປ (ວັນມີຜົນທີ່ແນະນຳເມື່ອປ່ຽນສະກຸນ)
  */
 const getMovementCurrent = async (req, res) => {
     try {
         const employee = await employee_1.default.findByPk(Number((0, bansiHelpers_1.decodeId)(req)), {
-            attributes: ["_uuid", "emp_code", "first_name", "last_name", "department_id", "position_id", "branch_id", "basic_salary", "employee_type_id", "contract_end", "contract_fixed_term", "start_date", "work_status"],
+            attributes: ["_uuid", "emp_code", "first_name", "last_name", "department_id", "position_id", "branch_id", "basic_salary", "currency_id", "employee_type_id", "contract_end", "contract_fixed_term", "start_date", "work_status"],
         });
         if (!employee) {
             res.status(404).json({ message: "ບໍ່ພົບພະນັກງານ" });
             return;
         }
-        const [open, paid, show] = await Promise.all([
+        const [open, paid, show, fxOf, current] = await Promise.all([
             employeeMovement_1.default.findOne({ where: { employee_id: employee._uuid, status: { [sequelize_1.Op.in]: OPEN } }, attributes: ["_uuid", "kind", "effective_date", "status"] }),
             lastPaidPeriod(),
             (0, salaryAccess_1.canSeeSalary)(req),
+            (0, payrollRules_1.payFxOfCompany)(),
+            (0, payCycle_1.payrollPeriodOf)((0, workCalendar_1.todayLao)()),
         ]);
+        const next = await (0, payCycle_1.cycleOf)((0, payCycle_1.nextPeriod)(current));
         const e = employee.get({ plain: true });
+        const fx = fxOf(e.currency_id);
         res.status(200).json({
             data: { ...e, basic_salary: show ? Number(e.basic_salary) || 0 : null },
+            currency: { currency_id: fx.currency_id, code: fx.code, symbol: fx.symbol, name_la: fx.name_la, decimals: fx.decimals },
+            next_cycle_start: next.start,
             open: open && { ...open.get({ plain: true }), kind_name: KIND_NAMES[Number(open.kind)] ?? "" },
             paid_period: paid?.period ?? null,
             paid_until: paid?.end ?? null,
@@ -296,13 +342,42 @@ const parseInput = async (req, existing) => {
             return { error: "ບໍ່ພົບສາຂາ" };
         want("branch", body.branch_id, id);
     }
+    // ສະກຸນເງິນເດືອນ: ທຽບຕາມສະກຸນແທ້ (ບໍ່ໄດ້ຕັ້ງ = ຂອງບໍລິສັດ) — ເລືອກສະກຸນດຽວກັບປັດຈຸບັນ = ບໍ່ປ່ຽນ
+    if (body.currency_id !== undefined && body.currency_id !== null && body.currency_id !== "") {
+        if (!(await (0, salaryAccess_1.canSeeSalary)(req)))
+            return { error: "ທ່ານບໍ່ມີສິດປ່ຽນເງິນເດືອນ", code: 403 };
+        const wanted = Number(body.currency_id) || 0;
+        if (!wanted || !(await (0, currencies_1.currencyMap)()).has(wanted))
+            return { error: "ບໍ່ພົບສະກຸນເງິນທີ່ເລືອກ" };
+        const keys = await (0, payCurrency_1.currencyKeys)((await (0, payrollRules_1.payrollSetting)())?.currency_id);
+        if (keys.keyOf(wanted) !== keys.keyOf(employee.currency_id)) {
+            values.from_currency_id = employee.currency_id ?? null;
+            values.to_currency_id = wanted;
+            fields.push("currency");
+        }
+    }
+    let salaryInput = null;
     if (body.basic_salary !== undefined && body.basic_salary !== null && body.basic_salary !== "") {
         if (!(await (0, salaryAccess_1.canSeeSalary)(req)))
             return { error: "ທ່ານບໍ່ມີສິດປ່ຽນເງິນເດືອນ", code: 403 };
         const salary = Math.round((Number(body.basic_salary) || 0) * 100) / 100;
         if (salary < 0)
             return { error: "ເງິນເດືອນຕ້ອງບໍ່ຕິດລົບ" };
+        salaryInput = salary;
         want("salary", salary, (v) => (Number(v) || 0).toFixed(2));
+    }
+    if (fields.includes("currency")) {
+        // ເງິນເດືອນໃໝ່ເປັນສະກຸນໃໝ່ (ຕົວເລກເທົ່າເກົ່າກໍ່ບັນທຶກ — ສະກຸນປ່ຽນ)
+        if (salaryInput === null || salaryInput <= 0)
+            return { error: "ປ່ຽນສະກຸນເງິນເດືອນ: ກະລຸນາປ້ອນເງິນເດືອນໃໝ່ເປັນສະກຸນໃໝ່" };
+        if (!fields.includes("salary")) {
+            values.from_salary = employee.basic_salary ?? null;
+            values.to_salary = salaryInput.toFixed(2);
+            fields.push("salary");
+        }
+        const problem = await (0, exports.currencyChangeProblem)(employee._uuid, effective);
+        if (problem)
+            return { error: problem };
     }
     if (body.employee_type_id !== undefined) {
         if (body.employee_type_id && !(await hrOption_1.default.findByPk(Number(body.employee_type_id))))
@@ -414,6 +489,9 @@ const applyMovement = async (row) => {
         }
         if (Object.keys(patch).length)
             await employee.update({ ...patch, updatedAt: new Date() });
+        // ສະກຸນເງິນເດືອນປ່ຽນ: ເງິນອຸດໜູນ / ສະຫວັດດີການລາຍຄົນສະກຸນເກົ່າ ສິ້ນສຸດກ່ອນວັນມີຜົນ
+        if ((0, movementTimeline_1.fieldsOf)(row).includes("currency"))
+            await (0, payTerms_1.endOtherCurrencyRows)(employee._uuid, row.to_currency_id, String(row.effective_date));
     }
     await row.update({ status: employeeMovement_1.MOVEMENT_APPLIED, appliedAt: new Date() });
 };
@@ -470,6 +548,14 @@ const decide = async (req, res, approve) => {
             const paid = await lastPaidPeriod();
             if (paid && String(row.effective_date) <= paid.end) {
                 res.status(400).json({ message: `ເງິນເດືອນເດືອນ ${(0, moment_1.default)(`${paid.period}-01`).format("MM/YYYY")} (ຮອດ ${(0, moment_1.default)(paid.end).format("DD/MM/YYYY")}) ຈ່າຍແລ້ວ — ແກ້ວັນທີມີຜົນກ່ອນອະນຸມັດ` });
+                return;
+            }
+        }
+        if (approve && (0, movementTimeline_1.fieldsOf)(row).includes("currency")) {
+            // ກວດຄືນຕອນອະນຸມັດ (ວັນຕັດຮອບ / ເງິນເບີກ ອາດປ່ຽນຫຼັງສະເໜີ)
+            const problem = await (0, exports.currencyChangeProblem)(Number(row.employee_id), String(row.effective_date));
+            if (problem) {
+                res.status(400).json({ message: problem });
                 return;
             }
         }

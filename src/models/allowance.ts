@@ -69,6 +69,8 @@ export class EmployeeAllowance extends Model {
   public employee_id!: number;
   public type_id!: number;
   public amount!: string;
+  /** ສະກຸນຂອງຈຳນວນ = ສະກຸນເງິນເດືອນຂອງຄົນນີ້ຕອນເລີ່ມ (null = ຕາມບໍລິສັດ) — ສະກຸນບໍ່ກົງກັບໃບເງິນເດືອນ = ບໍ່ຈ່າຍ */
+  public currency_id!: number | null;
   public start_date!: string;
   public end_date!: string | null;
   public note!: string | null;
@@ -83,6 +85,7 @@ EmployeeAllowance.init(
     employee_id: { type: DataTypes.INTEGER, allowNull: false },
     type_id: { type: DataTypes.INTEGER, allowNull: false },
     amount: { type: DataTypes.DECIMAL(15, 2), allowNull: false, defaultValue: 0 },
+    currency_id: DataTypes.INTEGER,
     start_date: { type: DataTypes.DATEONLY, allowNull: false },
     end_date: DataTypes.DATEONLY,
     note: DataTypes.STRING(255),

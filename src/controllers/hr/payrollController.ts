@@ -23,7 +23,7 @@ import {
   findPayrollSetting, payrollSetting, loadPayrollSettings, overtimeByEmployee, parseBrackets, presentSettings, type AdvanceTotals, type OvertimeTotals,
   type PayrollSettings,
 } from "./payrollRules";
-import { currencyFx, draftFxOf, fxJson, isBaseFx, missingRateOf, moneyText, payrollFxOf, roundMoney, type PayFx } from "./payCurrency";
+import { BASE_FX, currencyFx, currencyKeys, draftFxOf, fxJson, isBaseFx, missingRateOf, moneyText, payrollFxOf, roundMoney, type PayFx } from "./payCurrency";
 import { lateLeaveLeftOf } from "./leaveController";
 import LeaveType from "../../models/leaveType";
 import SalaryAdvance from "../../models/salaryAdvance";
@@ -32,7 +32,7 @@ import {
   PERIOD, RESIGNED, WORKING, attendanceByEmployee, findCompany, isWorkday, monthOf, todayLao, workRulesOf,
 } from "./workCalendar";
 import { loadSchedule, monthStatsOf } from "./workSchedule";
-import { loadPayTerms, monthPayOf } from "./payTerms";
+import { loadPayTerms, monthPayOf, payKeyAt } from "./payTerms";
 import { selfEmployee } from "./attendanceController";
 import { companyLogoUrl } from "./hrHelpers";
 import { notify } from "./notificationController";
@@ -41,7 +41,8 @@ import { isSimpleMode } from "../bansi/accountSettingController";
 import { notifyAccounting, notifyUser } from "./accountingDesk";
 import { companyHasAccounting } from "../../middleware/accountingAccess";
 import Users from "../../models/userModel";
-import { cycleOf, currentPayrollPeriod, cycleText, payrollPeriodsOf, type Cycle } from "./payCycle";
+import { cycleOf, currentPayrollPeriod, cycleText, payrollPeriodsOf, prevPeriod, type Cycle } from "./payCycle";
+import { loadTimeline, valueAt } from "./movementTimeline";
 
 /**
  * ເງິນເດືອນປະຈຳເດືອນ: HR ສ້າງໃບ (ຄິດຈາກເງິນເດືອນພື້ນຖານ + ການເຂົ້າວຽກ) → ແກ້ລາຍຄົນ (ເງິນເພີ່ມ / ຫັກ / ປກສ / ອາກອນ)
@@ -49,7 +50,9 @@ import { cycleOf, currentPayrollPeriod, cycleText, payrollPeriodsOf, type Cycle 
  * + ຕັດຍອດເງິນເບີກລ່ວງໜ້າ) → ແຈ້ງພະນັກງານທຸກຄົນ. HR ບໍ່ແຕະເງິນ. ແກ້ໄຂໄດ້ສະເພາະໃບຮ່າງ; ຍົກເລີກການຈ່າຍ (ບັນຊີ) = ກັບເປັນ "ລໍຖ້າບັນຊີຈ່າຍ".
  * ບໍລິສັດທີ່ບໍ່ມີໂມດູນບັນຊີ (companyHasAccounting): HR ກົດຈ່າຍຈາກໃບຮ່າງ ຈົບເລີຍ (payByHr) — ບໍ່ມີບັນຊີເງິນຄັງ / ລົງບັນຊີ / ລາຍຈ່າຍ.
  * ໃບຮ່າງຕາມຂໍ້ມູນຕົ້ນທາງທັນທີ (syncDraftPayroll): ການເຂົ້າວຽກ, ລາພັກ, ວັນພັກ, OT, ເງິນເບີກ, ຂໍ້ມູນພະນັກງານ ແລະ ຕັ້ງຄ່າ.
- * ສະກຸນ (payCurrency): ໃບຮ່າງເປັນສະກຸນໃນຕັ້ງຄ່າ + ອັດຕາຂອງວັນສິ້ນຮອບ (ຫຼື ທີ່ HR ແກ້ — PUT /payroll/rate); ຈ່າຍຈາກບັນຊີສະກຸນດຽວກັນ
+ * ສະກຸນ (payCurrency): ສະກຸນເງິນເດືອນເປັນລາຍຄົນ (tbl_employee.currency_id, ບໍ່ຕັ້ງ = ສະກຸນຂອງບໍລິສັດ) — 1 ເດືອນມີ 1 ໃບ ຕໍ່ ສະກຸນ
+ * (ກີບ / ບາດ / ໂດລາ …), ແຕ່ລະໃບສົ່ງ / ຈ່າຍແຍກກັນ ຈາກບັນຊີສະກຸນດຽວກັນ; ອັດຕາຂອງວັນສິ້ນຮອບ (ຫຼື ທີ່ HR ແກ້ — PUT /payroll/rate).
+ * ຄົນທີ່ສະກຸນປ່ຽນ (ການເຄື່ອນໄຫວ) ຍ້າຍໄປໃບຮ່າງຂອງສະກຸນໃໝ່ເອງ (placeInCurrency)
  */
 
 
@@ -95,7 +98,7 @@ const presentLine = (row: any) => {
     ...r,
     ...numbers(r, LINE_NUMBER_FIELDS),
     prorated_base: r.prorated_base === null || r.prorated_base === undefined ? null : Number(r.prorated_base),
-    // ເງິນອຸດໜູນແຕ່ລະປະເພດ ແລະ ຊ່ວງເງິນເດືອນ (ປ່ຽນກາງເດືອນ) — ສະລິບສະແດງລາຍການ
+    // ເງິນອຸດໜູນແຕ່ລະປະເພດ + ສະຫວັດດີການ (welfare_id) ແລະ ຊ່ວງເງິນເດືອນ (ປ່ຽນກາງເດືອນ) — ສະລິບສະແດງລາຍການ
     allowance_items: json(r.allowance_items) ?? [],
     salary_segments: json(r.salary_segments),
   };
@@ -147,31 +150,53 @@ const eligibleEmployees = ({ start, end }: Pick<Cycle, "start" | "end">, t?: Tra
 };
 
 /**
- * ທຸກຢ່າງທີ່ຕ້ອງໃຊ້ຄິດເງິນເດືອນຂອງເດືອນ — ຮອບ (ວັນຕັດຮອບ: payCycle), ຕັ້ງຄ່າ, ເວລາເຮັດວຽກ (ບໍລິສັດ / ສາຂາ / ກະ / ຕາຕະລາງກະ), ວັນພັກ.
- * ການເຂົ້າວຽກ, ລາພັກ, OT ນັບສະເພາະມື້ໃນຮອບ
+ * ທຸກຢ່າງທີ່ຕ້ອງໃຊ້ຄິດເງິນເດືອນຂອງເດືອນ (ທຸກສະກຸນ) — ຮອບ (ວັນຕັດຮອບ: payCycle), ຕັ້ງຄ່າ, ເວລາເຮັດວຽກ (ບໍລິສັດ / ສາຂາ / ກະ / ຕາຕະລາງກະ),
+ * ວັນພັກ, ເງື່ອນໄຂເງິນເດືອນ (ການເຄື່ອນໄຫວ, ເງິນອຸດໜູນ, ສະຫວັດດີການ). ການເຂົ້າວຽກ, ລາພັກ, OT ນັບສະເພາະມື້ໃນຮອບ
  */
-const contextOf = async (period: string, t?: Transaction, employeeIds: number[] | null = null, payroll?: Payroll | null) => {
+const monthContextOf = async (period: string, t?: Transaction, employeeIds: number[] | null = null) => {
   const [cycle, settings] = await Promise.all([cycleOf(period, t), loadPayrollSettings(t)]);
-  return contextIn(cycle, settings, employeeIds, t, payroll);
+  return monthContextIn(cycle, settings, employeeIds, t);
 };
 
-/**
- * context ເມື່ອຮູ້ຮອບ ແລະ ຕັ້ງຄ່າແລ້ວ — ໂຫຼດເວລາເຮັດວຽກ ແລະ ເງື່ອນໄຂເງິນເດືອນຂອງຮອບ (ໃຫ້ອ່ານຢ່າງອື່ນຂອງຮອບພ້ອມກັນໄດ້)
- * + ສະກຸນ / ອັດຕາຂອງໃບຮ່າງ (payroll = ໃບທີ່ມີແລ້ວ — ອັດຕາທີ່ HR ແກ້ເອງຢູ່ຄືເກົ່າ)
- */
-const contextIn = async (cycle: Cycle, settings: PayrollSettings, employeeIds: number[] | null = null, t?: Transaction, payroll?: Payroll | null) => {
-  const [sched, terms, fx] = await Promise.all([
+/** context ຂອງເດືອນ ເມື່ອຮູ້ຮອບ ແລະ ຕັ້ງຄ່າແລ້ວ (ໃຫ້ອ່ານຢ່າງອື່ນຂອງຮອບພ້ອມກັນໄດ້) */
+const monthContextIn = async (cycle: Cycle, settings: PayrollSettings, employeeIds: number[] | null = null, t?: Transaction) => {
+  const [sched, terms] = await Promise.all([
     loadSchedule(cycle.start, cycle.end, employeeIds, t),
     loadPayTerms(employeeIds, cycle.start, cycle.end, t),
-    draftFxOf(settings.currency_id, payroll, cycle.end, t),
   ]);
-  return { ...cycle, settings, sched, terms, fx, today: todayLao() };
+  return { ...cycle, settings, sched, terms, today: todayLao() };
+};
+type MonthContext = Awaited<ReturnType<typeof monthContextIn>>;
+
+/**
+ * context ຂອງໃບເງິນເດືອນ 1 ໃບ (= 1 ສະກຸນ): key = ຄີສະກຸນ (0 ກີບ), fx = ສະກຸນ + ອັດຕາຂອງໃບຮ່າງ
+ * (ອັດຕາຂອງວັນສິ້ນຮອບ; payroll = ໃບທີ່ມີແລ້ວ — ອັດຕາທີ່ HR ແກ້ເອງຢູ່ຄືເກົ່າ)
+ */
+const inCurrency = async (month: MonthContext, key: number, payroll?: Payroll | null, t?: Transaction) =>
+  ({ ...month, key, fx: await draftFxOf(key || null, payroll, month.end, t) });
+
+type Context = Awaited<ReturnType<typeof inCurrency>>;
+
+/** ຄີສະກຸນຂອງໃບ (ໃບກີບ currency_id = null → 0) */
+const keyOfPayroll = (payroll: { currency_id?: unknown }) => Number(payroll.currency_id) || 0;
+
+/** ຄີສະກຸນເງິນເດືອນຂອງພະນັກງານໃນຮອບ (ວັນສິ້ນຮອບ — ການປ່ຽນສະກຸນມີຜົນມື້ທຳອິດຂອງຮອບ ຈຶ່ງທັງຮອບເປັນສະກຸນດຽວ) */
+const payKeyOf = (emp: any, month: MonthContext) => payKeyAt(month.terms.allowances, emp, month.terms.timeline, month.end);
+
+/** ພະນັກງານແຍກຕາມສະກຸນເງິນເດືອນ — ສະກຸນຂອງບໍລິສັດກ່ອນ */
+const byPayKey = <T>(people: T[], month: MonthContext) => {
+  const groups = new Map<number, T[]>();
+  for (const emp of people) {
+    const key = payKeyOf(emp, month);
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key)!.push(emp);
+  }
+  const first = month.terms.allowances.currency.companyKey;
+  return [...groups].sort(([a], [b]) => (a === first ? -1 : b === first ? 1 : a - b));
 };
 
-type Context = Awaited<ReturnType<typeof contextOf>>;
-
 /** ມື້ເຮັດວຽກທັງເດືອນຕາມເວລາຂອງບໍລິສັດ (ຫົວໃບເງິນເດືອນ — ແຕ່ລະຄົນນັບຕາມກະ/ສາຂາຂອງຕົນໃນແຖວ) */
-const workdaysOf = (ctx: Context) => ctx.dates.filter((d) => isWorkday(d, ctx.sched.base, ctx.sched.holidays)).length;
+const workdaysOf = (ctx: MonthContext) => ctx.dates.filter((d) => isWorkday(d, ctx.sched.base, ctx.sched.holidays)).length;
 
 /** ມື້ລາພັກທີ່ຍັງຕັດແທນມາຊ້າໄດ້ (ບໍລິສັດເລືອກຕັດມື້ລາ) — null = ຕັດເງິນ (ບໍ່ຕ້ອງອ່ານສິດວັນລາ) */
 const lateLeftFor = (ids: number[], period: string, settings: PayrollSettings, payrollId?: number | null) =>
@@ -184,7 +209,7 @@ const sourcesOf = async (ctx: Context, ids: number[], period: string, payrollId:
   const [attendance, overtime, advances, lateLeft] = await Promise.all([
     attendanceByEmployee(ids, ctx.start, ctx.end, t),
     overtimeByEmployee(ids, ctx.start, ctx.end, ctx.settings, t, ctx.fx.decimals),
-    advancesByEmployee(ids, period, t, ctx.fx.decimals),
+    advancesByEmployee(ids, period, t, ctx.fx),
     lateLeftFor(ids, period, ctx.settings, payrollId),
   ]);
   return { attendance, overtime, advances, lateLeft };
@@ -204,8 +229,10 @@ const buildLine = (emp: any, ctx: Context, src: Sources, existing?: any) => {
   const ot: OvertimeTotals = src.overtime.get(id) ?? NO_OVERTIME;
   const advance: AdvanceTotals = src.advances.get(id) ?? NO_ADVANCE;
   const { stats, plans, states } = monthStatsOf(emp, attendance, ctx.dates, ctx.sched, ctx.today, ctx.settings.late_grace_minutes);
-  // ເງິນເດືອນ (ແບ່ງຕາມມື້ເມື່ອປ່ຽນກາງເດືອນ) + ເງິນອຸດໜູນຕາມປະເພດ
-  const pay = monthPayOf(emp, ctx.terms.timeline, ctx.terms.allowances, ctx.dates, plans, states, stats.workdays);
+  // ເງິນເດືອນ (ແບ່ງຕາມມື້ເມື່ອປ່ຽນກາງເດືອນ) + ເງິນອຸດໜູນຕາມປະເພດ + ສະຫວັດດີການລາຍຄົນ — ສະເພາະຂອງສະກຸນໃບນີ້
+  const pay = monthPayOf(emp, ctx.terms.timeline, ctx.terms.allowances, ctx.dates, plans, states, stats.workdays, { key: ctx.key, decimals: ctx.fx.decimals });
+  // ເງິນອຸດໜູນກະ (ຈຳນວນຂອງກະ) ເປັນສະກຸນຂອງບໍລິສັດ — ຄົນທີ່ຮັບສະກຸນອື່ນບໍ່ໄດ້ (HR ຕັ້ງເງິນອຸດໜູນລາຍຄົນແທນ)
+  const companyCurrency = ctx.key === ctx.terms.allowances.currency.companyKey;
   const manual: Record<string, any> = existing
     ? Object.fromEntries(MANUAL_FIELDS.map((f) => [f, existing[f]]))
     : {
@@ -244,7 +271,7 @@ const buildLine = (emp: any, ctx: Context, src: Sources, existing?: any) => {
     ot_weighted_hours: ot.weighted,
     ot_fixed_amount: ot.fixed,
     shift_days: stats.shift_days,
-    shift_allowance: stats.shift_allowance,
+    shift_allowance: companyCurrency ? stats.shift_allowance : 0,
     minutes_per_day: stats.minutes_per_day,
     advance_due: advanceDueOf(emp, advance),
     advance_balance: advance.balance,
@@ -255,6 +282,12 @@ const buildLine = (emp: any, ctx: Context, src: Sources, existing?: any) => {
 
 /** ສະກຸນ / ອັດຕາ ຂອງໃບຮ່າງ ຕາມ context (ຂຽນລົງໃບທຸກຄັ້ງທີ່ຄິດໄລ່) */
 const fxFieldsOf = (fx: PayFx) => ({ currency_id: fx.currency_id, fx_rate: isBaseFx(fx) ? null : fx.rate });
+
+/** "ເງິນເດືອນ 12/2026" — ໃບທີ່ບໍ່ແມ່ນກີບ ບອກສະກຸນນຳ (1 ເດືອນມີຫຼາຍໃບໄດ້): "ເງິນເດືອນ 12/2026 (USD)" */
+const payrollTitle = (payroll: { period: string }, fx: PayFx) => `ເງິນເດືອນ ${periodText(payroll.period)}${isBaseFx(fx) ? "" : ` (${fx.code})`}`;
+
+/** ເລກທີການຈ່າຍ: SAL-2026-12 (ກີບ), SAL-2026-12-USD */
+const payNumberOf = (payroll: { period: string }, fx: PayFx) => `SAL-${payroll.period}${isBaseFx(fx) ? "" : `-${fx.code}`}`;
 
 /** ງວດເງິນເບີກທີ່ຕ້ອງຫັກເດືອນນີ້ — ລາອອກແລ້ວ = ຍອດຄ້າງທັງໝົດ */
 const advanceDueOf = (emp: { work_status?: unknown }, advance: AdvanceTotals) => (Number(emp.work_status) === RESIGNED ? advance.balance : advance.due);
@@ -336,7 +369,7 @@ const cycleToFreeze = async (payroll: Payroll, t: Transaction): Promise<{ start:
 const notifyPaid = (payroll: Payroll, lines: any[], actor: number | null, fx: PayFx) => notify(lines.map((l) => ({
   employee_id: Number(l.employee_id),
   type: "payroll",
-  title: `ເງິນເດືອນ ${periodText(payroll.period)} ໂອນແລ້ວ 💰`,
+  title: `${payrollTitle(payroll, fx)} ໂອນແລ້ວ 💰`,
   body: `ຍອດສຸດທິ ${moneyText(l.net, fx)}${Number(l.advance_deduction) > 0 ? ` (ຫັກເງິນເບີກ ${moneyText(l.advance_deduction, fx)})` : ""} — ເບິ່ງສະລິບເງິນເດືອນໄດ້ໃນແອັບ`,
   ref: `payroll:${payroll.period}`,
   createdbyid: actor,
@@ -407,7 +440,8 @@ export const savePayrollSetting = async (req: Request, res: Response) => {
     if (!Number.isInteger(cutoff) || cutoff < 0 || cutoff > 30) return fail("ວັນຕັດຮອບເງິນເດືອນຕ້ອງຢູ່ລະຫວ່າງ 1–30 (ຫຼື ທ້າຍເດືອນ)");
 
     const row = await findPayrollSetting();
-    // ສະກຸນເງິນເດືອນ (ບໍ່ສົ່ງ = ຄືເກົ່າ; LAK = null). ປ່ຽນໄດ້ເມື່ອບໍ່ມີໃບລໍຖ້າບັນຊີຈ່າຍ ແລະ ເງິນເບີກທີ່ຍັງບໍ່ຈົບ (ເປັນສະກຸນເກົ່າ)
+    // ສະກຸນເງິນເດືອນຂອງບໍລິສັດ = ສະກຸນຂອງຄົນທີ່ບໍ່ໄດ້ຕັ້ງສະກຸນເອງ + ເງິນອຸດໜູນຕາມຕຳແໜ່ງ / ກະ (ບໍ່ສົ່ງ = ຄືເກົ່າ; LAK = null).
+    // ປ່ຽນໄດ້ເມື່ອບໍ່ມີໃບລໍຖ້າບັນຊີຈ່າຍ ແລະ ເງິນເບີກທີ່ຍັງບໍ່ຈົບ (ເປັນສະກຸນເກົ່າ); ໃບຮ່າງ: ຄົນເຫຼົ່ານັ້ນຍ້າຍໄປໃບສະກຸນໃໝ່ເອງ
     const oldCurrency = Number(row?.currency_id) || null;
     let currencyId = oldCurrency;
     if (body.currency_id !== undefined) {
@@ -464,12 +498,45 @@ export const savePayrollSetting = async (req: Request, res: Response) => {
 
 // ================= ໃບເງິນເດືອນ
 
-/** POST /payroll/fetch { year? } — ໃບເງິນເດືອນ (ບໍ່ມີລາຍຄົນ) ໃໝ່ສຸດກ່ອນ; ບໍ່ສົ່ງປີ = ທັງໝົດ */
+/**
+ * ສະກຸນທີ່ຍັງບໍ່ມີໃບຂອງເດືອນ period (ເດືອນທີ່ມີໃບແລ້ວຢ່າງໜ້ອຍ 1 ໃບ) — ເຊັ່ນ ຄົນຕ່າງປະເທດເຂົ້າວຽກໃໝ່ຫຼັງສ້າງໃບ: ໜ້າເວັບສະແດງປຸ່ມສ້າງ.
+ * ອ່ານແບບເບົາ: ພະນັກງານທີ່ຕ້ອງຈ່າຍ + ການເຄື່ອນໄຫວປ່ຽນສະກຸນ (ບໍ່ໂຫຼດເວລາເຮັດວຽກ / ການເຂົ້າວຽກ)
+ */
+const missingCurrenciesOf = async (period: string, existing: Payroll[]) => {
+  const have = new Set(existing.filter((p) => p.period === period).map(keyOfPayroll));
+  if (!have.size) return [];
+  const cycle = await cycleOf(period);
+  const people = await Employee.findAll({
+    where: {
+      [Op.and]: [
+        { [Op.or]: [{ start_date: null }, { start_date: { [Op.lte]: cycle.end } }] },
+        { [Op.or]: [{ work_status: WORKING }, { work_status: RESIGNED, end_date: { [Op.gte]: cycle.start } }] },
+      ],
+    },
+    attributes: ["_uuid", "currency_id"],
+  });
+  const [timeline, keys] = await Promise.all([
+    loadTimeline(people.map((e) => e._uuid), "currency"),
+    currencyKeys((await payrollSetting())?.currency_id),
+  ]);
+  const missing = new Set<number>();
+  for (const e of people) {
+    const key = keys.keyOf(valueAt(e, timeline.get(e._uuid), "currency", cycle.end));
+    if (!have.has(key)) missing.add(key);
+  }
+  return Promise.all([...missing].map(async (key) => ({ period, currency: fxJson(await currencyFx(key || null)) })));
+};
+
+/**
+ * POST /payroll/fetch { year? } — ໃບເງິນເດືອນ (ບໍ່ມີລາຍຄົນ) ໃໝ່ສຸດກ່ອນ — ເດືອນໜຶ່ງມີຫຼາຍໃບໄດ້ (1 ໃບ ຕໍ່ ສະກຸນ); ບໍ່ສົ່ງປີ = ທັງໝົດ.
+ * missing = ສະກຸນທີ່ຍັງບໍ່ມີໃບ ຂອງເດືອນນີ້ / ເດືອນກ່ອນ (POST /payroll/create ສ້າງເພີ່ມ)
+ */
 export const getPayrolls = async (req: Request, res: Response) => {
   try {
     const year = String(req.body?.year ?? "");
     const where = /^\d{4}$/.test(year) ? { period: { [Op.like]: `${year}-%` } } : {};
-    const rows = await Payroll.findAll({ where, order: [["period", "DESC"]], include: [{ ...accountInclude, as: "account" }] });
+    // ເດືອນໃໝ່ສຸດກ່ອນ; ເດືອນດຽວກັນ (ແຍກສະກຸນ) ໃບກີບກ່ອນ
+    const rows = await Payroll.findAll({ where, order: [["period", "DESC"], ["currency_id", "ASC"]], include: [{ ...accountInclude, as: "account" }] });
     const payerIds = [...new Set(rows.map((r) => Number(r.paidbyid)).filter(Boolean))];
     const [current, settings, payers] = await Promise.all([
       currentPayrollPeriod(),
@@ -479,7 +546,8 @@ export const getPayrolls = async (req: Request, res: Response) => {
     const nameOf = new Map(payers.map((u: any) => [Number(u.user_uuid), u.user_name]));
     // cutoff_day: ໜ້າເວັບຄິດຮອບຂອງເດືອນທີ່ຍັງບໍ່ສ້າງໃບ (ໃບທີ່ມີແລ້ວມີ start_date / end_date ຂອງມັນ)
     const data = await Promise.all(rows.map(async (r) => ({ ...(await presentFx(r)), paid_by: nameOf.get(Number(r.paidbyid)) ?? null })));
-    res.status(200).json({ data, current_period: current, cutoff_day: settings.cutoff_day });
+    const missing = (await Promise.all([current, prevPeriod(current)].map((period) => missingCurrenciesOf(period, rows)))).flat();
+    res.status(200).json({ data, current_period: current, cutoff_day: settings.cutoff_day, missing });
   } catch (error) {
     sendError(res, error, "Error getting payrolls");
   }
@@ -535,21 +603,22 @@ export const getMyPayrollPreview = async (req: Request, res: Response) => {
       res.status(self.code).json({ message: self.message });
       return;
     }
-    const month = String(req.query.month ?? "");
-    const period = PERIOD.test(month) ? month : current;
+    const wanted = String(req.query.month ?? "");
+    const period = PERIOD.test(wanted) ? wanted : current;
     if (period > current) {
       res.status(400).json({ message: "ເດືອນທີ່ຍັງບໍ່ຮອດ ກວດເງິນເດືອນບໍ່ໄດ້" });
       return;
     }
     const { employee } = self;
     const employeeId = employee._uuid;
-    // ຮອບ + ຕັ້ງຄ່າກ່ອນ, ແລ້ວອ່ານເວລາເຮັດວຽກ, ການເຂົ້າວຽກ, OT ແລະ ແຖວເດີມຂອງຮອບພ້ອມກັນ
-    const [payroll, cycle, settings] = await Promise.all([
-      Payroll.findOne({ where: { period }, attributes: ["_uuid", "status", "pay_date", "currency_id", "fx_rate", "fx_rate_manual"] }),
-      cycleOf(period),
-      loadPayrollSettings(),
-    ]);
-    const ctx = await contextIn(cycle, settings, [employeeId], undefined, payroll);
+    // ຮອບ + ຕັ້ງຄ່າ → ເງື່ອນໄຂຂອງເດືອນ → ສະກຸນເງິນເດືອນຂອງຂ້ອຍ → ໃບຂອງສະກຸນນັ້ນ, ແລ້ວອ່ານການເຂົ້າວຽກ, OT ແລະ ແຖວເດີມພ້ອມກັນ
+    const [cycle, settings] = await Promise.all([cycleOf(period), loadPayrollSettings()]);
+    const month = await monthContextIn(cycle, settings, [employeeId]);
+    const key = payKeyOf(employee, month);
+    const payroll = await Payroll.findOne({
+      where: { period, currency_id: key || null }, attributes: ["_uuid", "period", "status", "pay_date", "currency_id", "fx_rate", "fx_rate_manual"],
+    });
+    const ctx = await inCurrency(month, key, payroll);
     const [existing, src] = await Promise.all([
       payroll ? PayrollLine.findOne({ where: { payroll_id: payroll._uuid, employee_id: employeeId } }) : null,
       sourcesOf(ctx, [employeeId], period, payroll?._uuid ?? null),
@@ -558,7 +627,7 @@ export const getMyPayrollPreview = async (req: Request, res: Response) => {
     const { stats } = monthStatsOf(employee as any, rows, ctx.dates, ctx.sched, ctx.today, settings.late_grace_minutes);
     const paid = !!payroll && Number(payroll.status) === PAID && !!existing;
     const line = paid ? existing : buildLine(employee, ctx, src, existing ?? undefined);
-    // ຈ່າຍແລ້ວ = ສະກຸນຂອງໃບ; ອື່ນ = ສະກຸນທີ່ກຳລັງຄິດ (ຕັ້ງຄ່າ)
+    // ຈ່າຍແລ້ວ = ສະກຸນຂອງໃບ; ອື່ນ = ສະກຸນເງິນເດືອນຂອງຂ້ອຍ (ອັດຕາຂອງໃບຮ່າງ / ວັນສິ້ນຮອບ)
     const fx = paid ? await payrollFxOf(payroll!) : ctx.fx;
     res.status(200).json({
       period,
@@ -606,14 +675,17 @@ export const getPayrollCycle = async (_req: Request, res: Response) => {
   try {
     const [period, settings] = await Promise.all([currentPayrollPeriod(), loadPayrollSettings()]);
     const [{ start, end }, fx] = await Promise.all([cycleOf(period), currencyFx(settings.currency_id)]);
-    // currency = ສະກຸນເງິນເດືອນຂອງບໍລິສັດ (ໜ້າ HR ສະແດງເງິນເດືອນ / ເງິນອຸດໜູນ / OT / ເງິນເບີກ ເປັນສະກຸນນີ້)
+    // currency = ສະກຸນເງິນເດືອນຂອງບໍລິສັດ (ສະກຸນຂອງຄົນທີ່ບໍ່ໄດ້ຕັ້ງສະກຸນ, ເງິນອຸດໜູນຕາມຕຳແໜ່ງ / ກະ) — ຄົນທີ່ຕັ້ງສະກຸນເອງ ໜ້າ HR ໃຊ້ currency_id ຂອງຄົນ
     res.status(200).json({ current_period: period, cutoff_day: settings.cutoff_day, start, end, currency: fxJson(fx), late_method: settings.late_method });
   } catch (error) {
     sendError(res, error, "Error getting payroll cycle");
   }
 };
 
-/** POST /payroll/create { period: "YYYY-MM" } — ສ້າງໃບຮ່າງ + ລາຍຄົນຂອງທຸກຄົນທີ່ຕ້ອງຈ່າຍ (1 ໃບ ຕໍ່ ເດືອນ) */
+/**
+ * POST /payroll/create { period: "YYYY-MM" } — ສ້າງໃບຮ່າງ + ລາຍຄົນຂອງທຸກຄົນທີ່ຕ້ອງຈ່າຍ: 1 ໃບ ຕໍ່ ສະກຸນເງິນເດືອນ
+ * (ສະກຸນທີ່ມີໃບຂອງເດືອນແລ້ວ ຂ້າມ — ເອີ້ນຊ້ຳ = ສ້າງສະເພາະສະກຸນທີ່ຍັງບໍ່ມີ ເຊັ່ນ ຄົນຕ່າງປະເທດເຂົ້າວຽກໃໝ່). data = ໃບທຳອິດທີ່ສ້າງ
+ */
 export const createPayroll = async (req: Request, res: Response) => {
   const t = await Payroll.sequelize!.transaction();
   const fail = async (message: string) => {
@@ -624,30 +696,27 @@ export const createPayroll = async (req: Request, res: Response) => {
     const period = String(req.body?.period ?? "");
     if (!PERIOD.test(period)) return fail("ເດືອນບໍ່ຖືກຕ້ອງ");
     if (period > (await currentPayrollPeriod(t))) return fail("ສ້າງເງິນເດືອນຂອງເດືອນທີ່ຍັງບໍ່ຮອດບໍ່ໄດ້ (ຮອບຍັງບໍ່ເລີ່ມ)");
-    if (await Payroll.count({ where: { period }, transaction: t })) return fail(`ເດືອນ ${periodText(period)} ມີໃບເງິນເດືອນແລ້ວ`);
 
-    const ctx = await contextOf(period, t);
-    const employees = await eligibleEmployees(ctx, t);
-    if (!employees.length) return fail(`ບໍ່ມີພະນັກງານທີ່ຕ້ອງຈ່າຍເງິນເດືອນໃນຮອບ ${cycleText(ctx.start, ctx.end)}`);
-    const ids = employees.map((e) => e._uuid);
-    const src = await sourcesOf(ctx, ids, period, null, t);
+    const month = await monthContextOf(period, t);
+    const employees = await eligibleEmployees(month, t);
+    if (!employees.length) return fail(`ບໍ່ມີພະນັກງານທີ່ຕ້ອງຈ່າຍເງິນເດືອນໃນຮອບ ${cycleText(month.start, month.end)}`);
+    // ສະກຸນທີ່ມີໃບຂອງເດືອນແລ້ວ (ຮ່າງ / ສົ່ງ / ຈ່າຍ) ບໍ່ສ້າງຊ້ຳ
+    const existing = await Payroll.findAll({ where: { period }, attributes: ["currency_id"], raw: true, transaction: t });
+    const have = new Set(existing.map(keyOfPayroll));
+    const todo = byPayKey(employees, month).filter(([key]) => !have.has(key));
+    if (!todo.length) return fail(`ເດືອນ ${periodText(period)} ມີໃບເງິນເດືອນແລ້ວ${existing.length > 1 ? " (ຄົບທຸກສະກຸນ)" : ""}`);
 
-    const payroll = await Payroll.create({
-      period,
-      start_date: ctx.start,
-      end_date: ctx.end,
-      workdays: workdaysOf(ctx),
-      status: DRAFT,
-      ...fxFieldsOf(ctx.fx),
-      createdbyid: Number(actorOf(req)) || null,
-    }, { transaction: t });
-    await PayrollLine.bulkCreate(
-      employees.map((e) => ({ payroll_id: payroll._uuid, ...buildLine(e, ctx, src) })),
-      { transaction: t }
-    );
-    await refreshTotals(payroll, t);
+    const created: number[] = [];
+    for (const [key, people] of todo) {
+      const payroll = (await draftFor(period, month, key, Number(actorOf(req)) || null, t))!;
+      const ctx = await inCurrency(month, key, payroll, t);
+      const src = await sourcesOf(ctx, people.map((e) => e._uuid), period, null, t);
+      await PayrollLine.bulkCreate(people.map((e) => ({ payroll_id: payroll._uuid, ...buildLine(e, ctx, src) })), { transaction: t });
+      await refreshTotals(payroll, t);
+      created.push(payroll._uuid);
+    }
     await t.commit();
-    await reply(res, payroll._uuid, "Successfully created payroll");
+    await reply(res, created[0], `Successfully created payroll (${created.length})`);
   } catch (error) {
     await t.rollback();
     sendError(res, error, "Error creating payroll");
@@ -655,8 +724,40 @@ export const createPayroll = async (req: Request, res: Response) => {
 };
 
 /**
+ * ໃບຮ່າງຂອງເດືອນ period ສະກຸນ key — ມີແລ້ວ = ໃບນັ້ນ (ລັອກແຖວ), ບໍ່ມີ = ສ້າງໃໝ່ (ຍັງບໍ່ມີລາຍຄົນ).
+ * ໃບຂອງສະກຸນນັ້ນສົ່ງ / ຈ່າຍແລ້ວ = null (ເພີ່ມຄົນບໍ່ໄດ້)
+ */
+const draftFor = async (period: string, month: MonthContext, key: number, actor: number | null, t: Transaction) => {
+  const found = await Payroll.findOne({ where: { period, currency_id: key || null }, transaction: t, lock: t.LOCK.UPDATE });
+  if (found) return Number(found.status) === DRAFT ? found : null;
+  const fx = (await inCurrency(month, key, null, t)).fx;
+  return Payroll.create({
+    period, start_date: month.start, end_date: month.end, workdays: workdaysOf(month), status: DRAFT, ...fxFieldsOf(fx), createdbyid: actor,
+  }, { transaction: t });
+};
+
+/**
+ * ຄົນທີ່ສະກຸນເງິນເດືອນປ່ຽນ (ການເຄື່ອນໄຫວ / ແກ້ຂໍ້ມູນ / ສະກຸນຂອງບໍລິສັດ) ຖືກເອົາອອກຈາກໃບຮ່າງເກົ່າແລ້ວ → ເພີ່ມເຂົ້າໃບຮ່າງຂອງສະກຸນໃໝ່
+ * ໃນເດືອນດຽວກັນ (ຍັງບໍ່ມີ = ສ້າງ). ໃບຂອງສະກຸນນັ້ນສົ່ງ / ຈ່າຍແລ້ວ = ຂ້າມ — HR ເພີ່ມໄດ້ຫຼັງດຶງຄືນ (ຄິດໄລ່ໃໝ່)
+ */
+const placeInCurrency = async (period: string, month: MonthContext, people: any[], t: Transaction) => {
+  for (const [key, list] of byPayKey(people, month)) {
+    const payroll = await draftFor(period, month, key, null, t);
+    if (!payroll) continue;
+    const have = new Set((await PayrollLine.findAll({ where: { payroll_id: payroll._uuid }, attributes: ["employee_id"], raw: true, transaction: t }))
+      .map((l: any) => Number(l.employee_id)));
+    const add = list.filter((e) => !have.has(Number(e._uuid)));
+    if (!add.length) continue;
+    const ctx = await inCurrency(month, key, payroll, t);
+    const src = await sourcesOf(ctx, add.map((e) => Number(e._uuid)), period, payroll._uuid, t);
+    await PayrollLine.bulkCreate(add.map((e) => ({ payroll_id: payroll._uuid, ...buildLine(e, ctx, src) })), { transaction: t });
+    await refreshTotals(payroll, t);
+  }
+};
+
+/**
  * PUT /payroll/recalc/:id — ຄິດໄລ່ໃໝ່ (ໃບຮ່າງ): ດຶງເງິນເດືອນພື້ນຖານ/ບັນຊີທະນາຄານ/ການເຂົ້າວຽກ/OT ແລະ ຕັ້ງຄ່າລ່າສຸດ,
- * ເພີ່ມຄົນທີ່ຍັງບໍ່ມີ. ເງິນເພີ່ມ/ຫັກທີ່ປ້ອນເອງ ແລະ ຄ່າທີ່ກຳນົດເອງ ຢູ່ຄືເກົ່າ
+ * ເພີ່ມຄົນຂອງສະກຸນນີ້ທີ່ຍັງບໍ່ມີ; ຄົນທີ່ສະກຸນປ່ຽນ ຍ້າຍໄປໃບຂອງສະກຸນໃໝ່. ເງິນເພີ່ມ/ຫັກທີ່ປ້ອນເອງ ແລະ ຄ່າທີ່ກຳນົດເອງ ຢູ່ຄືເກົ່າ
  */
 export const recalcPayroll = async (req: Request<{ id: string }>, res: Response) => {
   const t = await Payroll.sequelize!.transaction();
@@ -667,21 +768,31 @@ export const recalcPayroll = async (req: Request<{ id: string }>, res: Response)
       res.status(payroll.code).json({ message: payroll.message });
       return;
     }
-    const ctx = await contextOf(payroll.period, t, null, payroll);
+    const month = await monthContextOf(payroll.period, t);
+    const key = keyOfPayroll(payroll);
+    const ctx = await inCurrency(month, key, payroll, t);
     const lines = await PayrollLine.findAll({ where: { payroll_id: payroll._uuid }, transaction: t });
-    const eligible = await eligibleEmployees(ctx, t);
+    const everyone = await eligibleEmployees(month, t);
+    const eligible = everyone.filter((e) => payKeyOf(e, month) === key);
     const lineEmployeeIds = lines.map((l) => Number(l.employee_id));
     const extra = await Employee.findAll({
-      where: { _uuid: { [Op.in]: lineEmployeeIds.filter((id) => !eligible.some((e) => e._uuid === id)) } },
+      where: { _uuid: { [Op.in]: lineEmployeeIds.filter((id) => !everyone.some((e) => e._uuid === id)) } },
       include: employeeInclude,
       transaction: t,
     });
-    const employees = new Map([...eligible, ...extra].map((e) => [e._uuid, e]));
+    const employees = new Map([...everyone, ...extra].map((e) => [e._uuid, e]));
     const src = await sourcesOf(ctx, [...employees.keys()], payroll.period, payroll._uuid, t);
 
+    const moved: Employee[] = [];
     for (const line of lines) {
       const emp = employees.get(Number(line.employee_id));
       if (!emp) continue; // ພະນັກງານຖືກລຶບ — ແຖວຢູ່ຄືເກົ່າ
+      if (payKeyOf(emp, month) !== key) {
+        // ສະກຸນເງິນເດືອນປ່ຽນ → ໄປໃບຂອງສະກຸນໃໝ່ (ຍອດທີ່ປ້ອນເອງເປັນສະກຸນເກົ່າ — ບໍ່ເອົາໄປ)
+        moved.push(emp);
+        await line.destroy({ transaction: t });
+        continue;
+      }
       await line.update({ ...buildLine(emp, ctx, src, line), updatedAt: new Date() }, { transaction: t });
     }
     const missing = eligible.filter((e) => !lineEmployeeIds.includes(e._uuid));
@@ -691,10 +802,11 @@ export const recalcPayroll = async (req: Request<{ id: string }>, res: Response)
         { transaction: t }
       );
     }
-    await payroll.update({ workdays: workdaysOf(ctx), start_date: ctx.start, end_date: ctx.end, ...fxFieldsOf(ctx.fx) }, { transaction: t });
+    await payroll.update({ workdays: workdaysOf(month), start_date: ctx.start, end_date: ctx.end, ...fxFieldsOf(ctx.fx) }, { transaction: t });
     await refreshTotals(payroll, t);
+    if (moved.length) await placeInCurrency(payroll.period, month, moved, t);
     await t.commit();
-    await reply(res, payroll._uuid, `Successfully recalculated payroll (+${missing.length})`);
+    await reply(res, payroll._uuid, `Successfully recalculated payroll (+${missing.length}${moved.length ? `, -${moved.length}` : ""})`);
   } catch (error) {
     await t.rollback();
     sendError(res, error, "Error recalculating payroll");
@@ -733,11 +845,9 @@ const manualOf = (line: any, body: any, decimals = 0): Record<string, any> | { e
 /** OT ຂອງຄົນໃນແຖວ ຕາມບັນທຶກ OT ປັດຈຸບັນຂອງເດືອນ → ຖັນ ot_* ຂອງແຖວ */
 const otFieldsOf = (ot: OvertimeTotals = NO_OVERTIME) => ({ ot_hours: ot.hours, ot_weighted_hours: ot.weighted, ot_fixed_amount: ot.fixed });
 
-/** ສະກຸນ + ອັດຕາ ຂອງໃບຮ່າງ (ຕັ້ງຄ່າ + ວັນສິ້ນຮອບ / ອັດຕາທີ່ HR ແກ້) */
-const draftFxFor = async (payroll: Payroll, t?: Transaction) => {
-  const [settings, cycle] = await Promise.all([loadPayrollSettings(t), cycleOf(payroll.period, t)]);
-  return draftFxOf(settings.currency_id, payroll, cycle.end, t);
-};
+/** ສະກຸນ + ອັດຕາ ຂອງໃບຮ່າງ (ສະກຸນຂອງໃບ + ວັນສິ້ນຮອບ / ອັດຕາທີ່ HR ແກ້) */
+const draftFxFor = async (payroll: Payroll, t?: Transaction) =>
+  draftFxOf(keyOfPayroll(payroll) || null, payroll, (await cycleOf(payroll.period, t)).end, t);
 
 /** ຄິດແຖວໃໝ່ດ້ວຍຕັ້ງຄ່າ, ເວລາເຮັດວຽກ, ບັນທຶກ OT, ເງິນເບີກ ແລະ ມື້ລາປັດຈຸບັນ (ບັນທຶກຫຼັງສ້າງໃບ ກໍ່ຂຶ້ນທັນທີ) */
 const recompute = async (line: any, manual: Record<string, any>, payroll: Payroll, t?: Transaction) => {
@@ -748,10 +858,10 @@ const recompute = async (line: any, manual: Record<string, any>, payroll: Payrol
     Employee.findByPk(employeeId, { attributes: ["work_status"], transaction: t }),
     cycleOf(payroll.period, t),
   ]);
-  const fx = await draftFxOf(settings.currency_id, payroll, month.end, t);
+  const fx = await draftFxOf(keyOfPayroll(payroll) || null, payroll, month.end, t);
   const [overtime, advances, lateLeft] = await Promise.all([
     overtimeByEmployee([employeeId], month.start, month.end, settings, t, fx.decimals),
-    advancesByEmployee([employeeId], payroll.period, t, fx.decimals),
+    advancesByEmployee([employeeId], payroll.period, t, fx),
     lateLeftFor([employeeId], payroll.period, settings, payroll._uuid),
   ]);
   const ot = otFieldsOf(overtime.get(employeeId));
@@ -764,44 +874,66 @@ const recompute = async (line: any, manual: Record<string, any>, payroll: Payrol
 };
 
 /**
- * ໃຫ້ໃບເງິນເດືອນຮ່າງຂອງເດືອນ ຕາມຂໍ້ມູນຕົ້ນທາງທັນທີ (ບໍ່ຕ້ອງກົດຄິດໄລ່ໃໝ່) — ເອີ້ນຫຼັງ ການເຂົ້າວຽກ / ລາພັກ / ວັນພັກ / OT /
+ * ໃຫ້ໃບເງິນເດືອນຮ່າງຂອງເດືອນ (ທຸກສະກຸນ) ຕາມຂໍ້ມູນຕົ້ນທາງທັນທີ (ບໍ່ຕ້ອງກົດຄິດໄລ່ໃໝ່) — ເອີ້ນຫຼັງ ການເຂົ້າວຽກ / ລາພັກ / ວັນພັກ / OT /
  * ເງິນເບີກ / ຂໍ້ມູນພະນັກງານ / ຕັ້ງຄ່າ ປ່ຽນ. employeeIds = null ທຸກແຖວຂອງໃບ. ສະເພາະແຖວທີ່ມີຢູ່ (ຄົນທີ່ HR ເອົາອອກບໍ່ກັບມາເອງ);
- * ຄ່າທີ່ປ້ອນເອງຢູ່ຄືເກົ່າ. ບໍ່ມີໃບຮ່າງ / ໃບຈ່າຍແລ້ວ = ບໍ່ເຮັດຫຍັງ. ບໍ່ throw — ວຽກຫຼັກບັນທຶກແລ້ວ, HR ຍັງກົດຄິດໄລ່ໃໝ່ໄດ້
+ * ຄ່າທີ່ປ້ອນເອງຢູ່ຄືເກົ່າ. ຄົນທີ່ສະກຸນເງິນເດືອນປ່ຽນ ຍ້າຍໄປໃບຮ່າງຂອງສະກຸນໃໝ່ (ໃບຮ່າງທີ່ບໍ່ເຫຼືອໃຜຍ້ອນການຍ້າຍ = ລຶບ).
+ * ບໍ່ມີໃບຮ່າງ / ໃບຈ່າຍແລ້ວ = ບໍ່ເຮັດຫຍັງ. ບໍ່ throw — ວຽກຫຼັກບັນທຶກແລ້ວ, HR ຍັງກົດຄິດໄລ່ໃໝ່ໄດ້
  */
 export const syncDraftPayroll = async (period: string, employeeIds: number[] | null = null) => {
   if (employeeIds && !employeeIds.length) return;
   const t = await Payroll.sequelize!.transaction();
   try {
-    const payroll = await Payroll.findOne({ where: { period, status: DRAFT }, transaction: t, lock: t.LOCK.UPDATE });
-    const lines = payroll
-      ? await PayrollLine.findAll({
+    const drafts = await Payroll.findAll({ where: { period, status: DRAFT }, order: [["_uuid", "ASC"]], transaction: t, lock: t.LOCK.UPDATE });
+    const linesOf = new Map<number, PayrollLine[]>();
+    for (const payroll of drafts) {
+      linesOf.set(payroll._uuid, await PayrollLine.findAll({
         where: { payroll_id: payroll._uuid, ...(employeeIds ? { employee_id: { [Op.in]: employeeIds } } : {}) },
         transaction: t,
-      })
-      : [];
-    if (!payroll || !lines.length) {
+      }));
+    }
+    const ids = [...new Set([...linesOf.values()].flat().map((l) => Number(l.employee_id)))];
+    if (!ids.length) {
       await t.rollback();
       return;
     }
-    const ids = lines.map((l) => Number(l.employee_id));
-    const ctx = await contextOf(period, t, ids, payroll);
-    const [employees, src] = await Promise.all([
+    const [month, employees] = await Promise.all([
+      monthContextOf(period, t, ids),
       Employee.findAll({ where: { _uuid: { [Op.in]: ids } }, include: employeeInclude, transaction: t }),
-      sourcesOf(ctx, ids, period, payroll._uuid, t),
     ]);
     const byId = new Map(employees.map((e) => [e._uuid, e]));
-    for (const line of lines) {
-      const id = Number(line.employee_id);
-      const emp = byId.get(id);
-      if (!emp) continue; // ພະນັກງານຖືກລຶບ — ແຖວຢູ່ຄືເກົ່າ
-      await line.update({ ...buildLine(emp, ctx, src, line), updatedAt: new Date() }, { transaction: t });
+    const moved: Employee[] = [];
+    const emptied: Payroll[] = [];
+    for (const payroll of drafts) {
+      const lines = linesOf.get(payroll._uuid)!;
+      if (!lines.length) continue;
+      const key = keyOfPayroll(payroll);
+      const ctx = await inCurrency(month, key, payroll, t);
+      const src = await sourcesOf(ctx, lines.map((l) => Number(l.employee_id)), period, payroll._uuid, t);
+      let removed = 0;
+      for (const line of lines) {
+        const emp = byId.get(Number(line.employee_id));
+        if (!emp) continue; // ພະນັກງານຖືກລຶບ — ແຖວຢູ່ຄືເກົ່າ
+        if (payKeyOf(emp, month) !== key) {
+          moved.push(emp);
+          removed++;
+          await line.destroy({ transaction: t });
+          continue;
+        }
+        await line.update({ ...buildLine(emp, ctx, src, line), updatedAt: new Date() }, { transaction: t });
+      }
+      // ອັດຕາຂອງວັນສິ້ນຮອບ (ອັດຕາທີ່ HR ແກ້ເອງ ຢູ່ຄືເກົ່າ)
+      await payroll.update({
+        workdays: workdaysOf(month), start_date: ctx.start, end_date: ctx.end, ...fxFieldsOf(ctx.fx), fx_rate_manual: Number(payroll.fx_rate_manual) === 1 ? 1 : 0,
+      }, { transaction: t });
+      await refreshTotals(payroll, t);
+      if (removed) emptied.push(payroll);
     }
-    // ສະກຸນ / ອັດຕາ ຕາມຕັ້ງຄ່າ (ປ່ຽນສະກຸນ = ໃບຮ່າງປ່ຽນນຳ; ອັດຕາທີ່ HR ແກ້ເອງ ຂອງສະກຸນດຽວກັນ ຢູ່ຄືເກົ່າ)
-    const keepManual = Number(payroll.fx_rate_manual) === 1 && Number(payroll.currency_id) === Number(ctx.fx.currency_id);
-    await payroll.update({
-      workdays: workdaysOf(ctx), start_date: ctx.start, end_date: ctx.end, ...fxFieldsOf(ctx.fx), fx_rate_manual: keepManual ? 1 : 0,
-    }, { transaction: t });
-    await refreshTotals(payroll, t);
+    if (moved.length) {
+      await placeInCurrency(period, month, moved, t);
+      for (const payroll of emptied) {
+        if (!(await PayrollLine.count({ where: { payroll_id: payroll._uuid }, transaction: t }))) await payroll.destroy({ transaction: t });
+      }
+    }
     await t.commit();
   } catch (error) {
     await t.rollback();
@@ -822,7 +954,7 @@ export const syncDraftPayrollForDates = async (dates: string[], employeeIds: num
 export const syncDraftPayrolls = async (employeeIds: number[] | null = null) => {
   try {
     const drafts = await Payroll.findAll({ where: { status: DRAFT }, attributes: ["period"], raw: true });
-    for (const row of drafts) await syncDraftPayroll(String(row.period), employeeIds);
+    for (const period of new Set(drafts.map((row) => String(row.period)))) await syncDraftPayroll(period, employeeIds);
   } catch (error) {
     console.error("❌ syncDraftPayrolls:", error);
   }
@@ -1011,8 +1143,8 @@ const payByHr = async (req: Request<{ id: string }>, res: Response) => {
 
     const actor = Number(actorOf(req)) || null;
     await payroll.update({
-      start_date: cycle.start, end_date: cycle.end, status: PAID, number: `SAL-${payroll.period}`, pay_date: payDate.date, account_id: null,
-      description: String(req.body?.description ?? "").trim().slice(0, 255) || `ຈ່າຍເງິນເດືອນ ${periodText(payroll.period)}`,
+      start_date: cycle.start, end_date: cycle.end, status: PAID, number: payNumberOf(payroll, fx), pay_date: payDate.date, account_id: null,
+      description: String(req.body?.description ?? "").trim().slice(0, 255) || `ຈ່າຍ${payrollTitle(payroll, fx)}`,
       return_note: null, returnedbyid: null, returnedAt: null, paidbyid: actor, paidAt: new Date(), updatedAt: new Date(),
     }, { transaction: t });
     const settledAdvances = await applyPayrollRepayments(payroll, lines, payDate.date, actor, t);
@@ -1075,8 +1207,8 @@ export const payPayroll = async (req: Request<{ id: string }>, res: Response) =>
     if (recordAs && "error" in recordAs) return fail(400, recordAs.error);
 
     const actor = Number(actorOf(req)) || null;
-    const number = `SAL-${payroll.period}`;
-    const description = String(body.description ?? "").trim().slice(0, 255) || `ຈ່າຍເງິນເດືອນ ${periodText(payroll.period)}`;
+    const number = payNumberOf(payroll, fx);
+    const description = String(body.description ?? "").trim().slice(0, 255) || `ຈ່າຍ${payrollTitle(payroll, fx)}`;
     await moveBalance(account, {
       direction: MOVE_OUT, amount: total, source: "PAYROLL", sourceId: payroll._uuid,
       docNumber: number, date: payDate.date, description, actorId: actor,
@@ -1107,7 +1239,7 @@ export const payPayroll = async (req: Request<{ id: string }>, res: Response) =>
     await notifyAdvancesSettled(settledAdvances, actor);
     // ແຈ້ງ HR ທີ່ສົ່ງໃບນີ້ມາ
     await notifyUser(payroll.submittedbyid, {
-      title: `ບັນຊີຈ່າຍເງິນເດືອນ ${periodText(payroll.period)} ແລ້ວ ✅`,
+      title: `ບັນຊີຈ່າຍ${payrollTitle(payroll, fx)} ແລ້ວ ✅`,
       body: `${lines.length} ຄົນ · ສຸດທິ ${moneyText(total, fx)} · ${account.acountName ?? ""}`.trim(),
       ref: `hr-payroll:${payroll.period}`, actorId: actor,
     });
@@ -1194,7 +1326,7 @@ export const submitPayroll = async (req: Request<{ id: string }>, res: Response)
     }, { transaction: t });
     await t.commit();
     await notifyAccounting({
-      title: `ເງິນເດືອນ ${periodText(payroll.period)} ລໍຖ້າບັນຊີຈ່າຍ 💼`,
+      title: `${payrollTitle(payroll, fx)} ລໍຖ້າບັນຊີຈ່າຍ 💼`,
       body: `${lines.length} ຄົນ · ສຸດທິ ${moneyText(payroll.total_net, fx)} — HR ສົ່ງມາແລ້ວ, ກວດແລ້ວຢືນຢັນຈ່າຍ`,
       ref: `acct:payroll:${payroll._uuid}`, actorId: actor,
     });
@@ -1225,7 +1357,7 @@ const backToDraft = async (req: Request<{ id: string }>, res: Response, by: "hr"
     await syncDraftPayroll(payroll.period);
     if (by === "accounting") {
       await notifyUser(payroll.submittedbyid, {
-        title: `ບັນຊີສົ່ງເງິນເດືອນ ${periodText(payroll.period)} ຄືນ ↩️`,
+        title: `ບັນຊີສົ່ງ${payrollTitle(payroll, await payrollFxOf(payroll))} ຄືນ ↩️`,
         body: `ເຫດຜົນ: ${note}`, ref: `hr-payroll:${payroll.period}`, actorId: actor,
       });
     }
@@ -1287,22 +1419,23 @@ export const getPayrollTaxReport = async (req: Request, res: Response) => {
       : []).map((e) => [Number(e._uuid), e]));
     // ແຈ້ງອາກອນ / ປກສ ເປັນກີບສະເໝີ: ໃບສະກຸນອື່ນ = ຍອດກີບທີ່ຄິດໄວ້ (*_lak), ໃບກີບ = ຍອດຂອງແຖວ
     const kipOf = (p: any, l: any, field: string) => (Number(p.currency_id) ? n(l[`${field}_lak`]) : n(l[field]));
-    const fxs = await Promise.all(rows.map((p) => payrollFxOf(p)));
-    res.status(200).json({
-      year,
-      data: rows.map((p, i) => ({
-        period: p.period,
-        number: p.number,
-        pay_date: p.pay_date,
-        currency: fxJson(fxs[i]),
-        lines: (p.lines ?? []).map((l: any) => ({
-          employee_id: Number(l.employee_id), emp_code: l.emp_code, employee_name: l.employee_name, department_name: l.department_name,
-          sso_no: people.get(Number(l.employee_id))?.sso_no ?? null, id_card_no: people.get(Number(l.employee_id))?.id_card_no ?? null,
-          gross: kipOf(p, l, "gross"), sso_base: kipOf(p, l, "sso_base"), sso_employee: kipOf(p, l, "sso_employee"), sso_employer: kipOf(p, l, "sso_employer"),
-          taxable: kipOf(p, l, "taxable"), tax: kipOf(p, l, "tax"),
-        })).sort((a: any, b: any) => String(a.emp_code).localeCompare(String(b.emp_code))),
-      })),
-    });
+    // 1 ເດືອນ = 1 ແຖວ: ໃບແຍກຕາມສະກຸນ (ກີບ / ບາດ / ໂດລາ) ລວມກັນ — ທຸກຍອດເປັນກີບແລ້ວ, ເລກທີ / ວັນຈ່າຍ ຂອງທຸກໃບ
+    type MonthRow = { period: string; number: string | null; pay_date: string | null; currency: ReturnType<typeof fxJson>; lines: any[] };
+    const months = new Map<string, MonthRow>();
+    for (const p of rows) {
+      const month: MonthRow = months.get(p.period) ?? { period: p.period, number: null, pay_date: null, currency: fxJson(BASE_FX), lines: [] };
+      month.number = [month.number, p.number].filter(Boolean).join(", ") || null;
+      month.pay_date = [month.pay_date, p.pay_date ? String(p.pay_date) : null].filter((d): d is string => !!d).sort().pop() ?? null;
+      month.lines.push(...(p.lines ?? []).map((l: any) => ({
+        employee_id: Number(l.employee_id), emp_code: l.emp_code, employee_name: l.employee_name, department_name: l.department_name,
+        sso_no: people.get(Number(l.employee_id))?.sso_no ?? null, id_card_no: people.get(Number(l.employee_id))?.id_card_no ?? null,
+        gross: kipOf(p, l, "gross"), sso_base: kipOf(p, l, "sso_base"), sso_employee: kipOf(p, l, "sso_employee"), sso_employer: kipOf(p, l, "sso_employer"),
+        taxable: kipOf(p, l, "taxable"), tax: kipOf(p, l, "tax"),
+      })));
+      months.set(p.period, month);
+    }
+    for (const month of months.values()) month.lines.sort((a: any, b: any) => String(a.emp_code).localeCompare(String(b.emp_code)));
+    res.status(200).json({ year, data: [...months.values()] });
   } catch (error) {
     sendError(res, error, "Error getting payroll tax report");
   }

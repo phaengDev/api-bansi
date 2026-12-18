@@ -49,7 +49,8 @@ const workCalendar_1 = require("./workCalendar");
  *
  * ໃບເງິນເດືອນເກັບ start_date / end_date ຂອງມັນ: ໃບທີ່ສົ່ງ / ຈ່າຍແລ້ວ ໃຊ້ວັນທີທີ່ເກັບ (ປ່ຽນວັນຕັດຮອບພາຍຫຼັງບໍ່ກະທົບ),
  * ໃບຮ່າງ / ຍັງບໍ່ສ້າງ ໃຊ້ສູດປັດຈຸບັນ ແຕ່ເລີ່ມຖັດຈາກວັນສິ້ນຮອບຂອງໃບເດືອນກ່ອນທີ່ສົ່ງ/ຈ່າຍແລ້ວ — ບໍ່ຊ້ອນ ບໍ່ຂາດມື້.
- * ໃບເກົ່າທີ່ບໍ່ມີວັນທີ = ເດືອນປະຕິທິນ
+ * ໃບເກົ່າທີ່ບໍ່ມີວັນທີ = ເດືອນປະຕິທິນ.
+ * ໃບເງິນເດືອນແຍກຕາມສະກຸນ (ຫຼາຍໃບຕໍ່ເດືອນ) ໃຊ້ຮອບດຽວກັນ; ຮອບລັອກເມື່ອໃບໃດໜຶ່ງຂອງເດືອນສົ່ງ / ຈ່າຍແລ້ວ (ລັອກທັງຮອບ — ບໍ່ແຍກສະກຸນ)
  */
 const DAY = "YYYY-MM-DD";
 const monthStart = (period) => `${period}-01`;
@@ -86,15 +87,15 @@ const lockedRanges = async (t) => (await payroll_1.default.findAll({ where: { st
     .map(rangeOf);
 /** ຮອບຂອງໃບເງິນເດືອນ period — ເບິ່ງຄຳອະທິບາຍເທິງສຸດ */
 const cycleOf = async (period, t, cutoff) => {
-    // ໃບຂອງເດືອນ, ວັນຕັດຮອບ ແລະ ໃບເດືອນກ່ອນທີ່ລັອກ ອ່ານພ້ອມກັນ (ໃບນີ້ສົ່ງ/ຈ່າຍແລ້ວ = ບໍ່ໃຊ້ສອງອັນຫຼັງ)
+    // ໃບທີ່ລັອກຂອງເດືອນ (ສະກຸນໃດກໍ່ໄດ້), ວັນຕັດຮອບ ແລະ ໃບເດືອນກ່ອນທີ່ລັອກ ອ່ານພ້ອມກັນ (ມີໃບລັອກ = ບໍ່ໃຊ້ສອງອັນຫຼັງ)
     const [row, cut, prev] = await Promise.all([
-        payroll_1.default.findOne({ where: { period }, attributes: ["period", "status", "start_date", "end_date"], raw: true, transaction: t }),
+        payroll_1.default.findOne({ where: { period, status: payroll_1.PAYROLL_LOCKED }, attributes: ["period", "status", "start_date", "end_date"], raw: true, transaction: t }),
         cutoff ?? (0, exports.loadCutoff)(t),
         payroll_1.default.findOne({
             where: { period: (0, exports.prevPeriod)(period), status: payroll_1.PAYROLL_LOCKED }, attributes: ["period", "start_date", "end_date"], raw: true, transaction: t,
         }),
     ]);
-    if (row && Number(row.status) !== payroll_1.PAYROLL_DRAFT) {
+    if (row) {
         const { start, end } = rangeOf(row);
         return { start, end, dates: (0, exports.datesBetween)(start, end) };
     }

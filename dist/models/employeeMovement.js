@@ -43,6 +43,9 @@ EmployeeMovement.init({
     to_employee_type_id: ref(),
     from_contract_end: sequelize_1.DataTypes.DATEONLY,
     to_contract_end: sequelize_1.DataTypes.DATEONLY,
+    /** ສະກຸນເງິນເດືອນ (null = ຕາມບໍລິສັດ) — ມີຜົນມື້ທຳອິດຂອງຮອບເງິນເດືອນ, ປ່ຽນພ້ອມເງິນເດືອນ */
+    from_currency_id: ref(),
+    to_currency_id: ref(),
     /** ເລກທີຂໍ້ຕົກລົງ / ໃບແຕ່ງຕັ້ງ */
     decision_no: sequelize_1.DataTypes.STRING(60),
     reason: sequelize_1.DataTypes.STRING(500),

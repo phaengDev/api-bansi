@@ -59,10 +59,17 @@ const postedSources = async (month: string) => {
   return new Set(rows.map((r) => r.source_type));
 };
 
-/** ໃບເງິນເດືອນຂອງເດືອນ + ບໍລິສັດເຄີຍມີໃບເງິນເດືອນກ່ອນເດືອນນີ້ບໍ */
+/**
+ * ໃບເງິນເດືອນຂອງເດືອນ (ແຍກຕາມສະກຸນ — ສະຖານະທີ່ຍັງຄ້າງສຸດ: ຮ່າງ > ສົ່ງແລ້ວ > ຈ່າຍແລ້ວ) + ບໍລິສັດເຄີຍມີໃບເງິນເດືອນກ່ອນເດືອນນີ້ບໍ
+ */
 const payrollOfMonth = async (month: string) => {
-  const rows = await Payroll.findAll({ where: { period: { [Op.lte]: month } }, attributes: ["period", "status"], order: [["period", "DESC"]], limit: 2, raw: true });
-  return { payroll: rows.find((r) => String(r.period) === month) ?? null, used: rows.length > 0 };
+  const [rows, used] = await Promise.all([
+    Payroll.findAll({ where: { period: month }, attributes: ["period", "status"], raw: true }),
+    Payroll.count({ where: { period: { [Op.lte]: month } } }),
+  ]);
+  const rank = (status: unknown) => (Number(status) === PAYROLL_PAID ? 0 : Number(status) === PAYROLL_SUBMITTED ? 1 : 2);
+  const payroll = rows.reduce<any>((worst, r) => (!worst || rank(r.status) > rank(worst.status) ? r : worst), null);
+  return { payroll, used: used > 0 };
 };
 
 /** ລາຍການກວດກ່ອນປິດເດືອນ — ສະເພາະຟັງຊັນທີ່ບໍລິສັດເປີດໃຊ້ */

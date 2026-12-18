@@ -26,7 +26,6 @@ const advanceController_1 = require("./advanceController");
 const approvers_1 = require("./approvers");
 const workCalendar_1 = require("./workCalendar");
 const session_1 = require("../../queries/session");
-const payrollRules_1 = require("./payrollRules");
 const payCurrency_1 = require("./payCurrency");
 /**
  * ອະນຸມັດຄຳຂໍຜ່ານ app — ສະເພາະພະນັກງານທີ່ຜູກກັບບັນຊີຜູ້ໃຊ້ ແລະ HR ຕິກສິດແຕ່ລະປະເພດໃນຟອມຜູ້ໃຊ້ (ເວັບ).
@@ -123,18 +122,18 @@ const itemsOf = async (kind, rows, me) => {
     const waiting = rows.filter((row) => isPending(kind, row));
     const leaveLike = kind === "leave" || kind === "team";
     const asked = waiting.filter((r) => leaveLike && r.leave_type_id);
-    const [reviewers, balances, scanOf, owedOf, names, pay] = await Promise.all([
+    const [reviewers, balances, scanOf, owedOf, names] = await Promise.all([
         reviewerNames(rows.map((r) => Number(r.reviewedbyid) || 0)),
         asked.length ? (0, leaveController_1.leaveBalances)(asked.map((r) => ({ employeeId: r.employee_id, year: String(r.start_date).slice(0, 4) }))) : null,
         kind === "correction" ? scansOf(waiting) : null,
         kind === "advance" ? (0, advanceController_1.advanceBalances)(waiting.map((r) => r.employee_id)) : null,
         kind === "movement" ? (0, movementController_1.movementNames)(rows) : null,
-        kind === "advance" ? (0, payrollRules_1.companyPayFx)() : null,
     ]);
-    /** ເງິນເບີກ / ເງິນເດືອນ ເປັນສະກຸນເງິນເດືອນຂອງບໍລິສັດ */
-    const money = (value) => (0, payCurrency_1.moneyText)(value, pay ?? payCurrency_1.BASE_FX);
     return Promise.all(rows.map(async (row) => {
         const r = row.get({ plain: true });
+        /** ເງິນເບີກ / ເງິນເດືອນ ເປັນສະກຸນຂອງເງິນເບີກ (= ສະກຸນເງິນເດືອນຂອງຄົນນັ້ນ, null = ກີບ) */
+        const pay = kind === "advance" ? await (0, payCurrency_1.currencyFx)(r.currency_id) : payCurrency_1.BASE_FX;
+        const money = (value) => (0, payCurrency_1.moneyText)(value, pay);
         const e = r.employee ?? {};
         const pending = isPending(kind, r);
         const lines = [];

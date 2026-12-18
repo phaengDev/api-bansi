@@ -24,7 +24,8 @@ const COMPANY_UNIQUES: [string, string, string[]][] = [
   ["tbl_branch", "uq_branch_company_code", ["company_id", "branch_code"]],
   ["tbl_shift", "uq_shift_company_code", ["company_id", "code"]],
   ["tbl_holiday", "uq_holiday_company_date", ["company_id", "holiday_date"]],
-  ["tbl_payroll", "uq_payroll_company_period", ["company_id", "period"]],
+  // ໃບເງິນເດືອນ 1 ໃບ ຕໍ່ ເດືອນ ຕໍ່ ສະກຸນ (currency_key — ensurePayrollPerCurrency)
+  ["tbl_payroll", "uq_payroll_company_period_currency", ["company_id", "period", "currency_key"]],
   ["tbl_gl_mapping", "uq_gl_mapping_company_source", ["company_id", "source_type", "source_key"]],
   ["tbl_chart_account", "uq_chart_account_company_code", ["company_id", "account_code"]],
   ["tbl_journal_entry", "uq_journal_entry_company_number", ["company_id", "entry_number"]],
@@ -80,6 +81,24 @@ const ensureCompanyRows = async () => {
   }
 };
 
+/**
+ * ໃບເງິນເດືອນແຍກຕາມສະກຸນ: ຖັນ currency_key = IFNULL(currency_id, 0) (ຄິດເອງໃນ DB — NULL ຊ້ຳກັນໃນ unique ໄດ້ ຈຶ່ງໃຊ້ currency_id ໂດຍກົງບໍ່ໄດ້)
+ * ແລະ ລຶບ unique ເກົ່າ (ບໍລິສັດ, ເດືອນ) — ensureCompanyIndexes ສ້າງ (ບໍລິສັດ, ເດືອນ, currency_key) ແທນ
+ */
+const ensurePayrollPerCurrency = async () => {
+  if (!(await tablesInDb()).has("tbl_payroll")) return;
+  const [columns]: any = await sequelize.query("SHOW COLUMNS FROM `tbl_payroll` LIKE 'currency_key'");
+  if (!columns.length) {
+    await sequelize.query("ALTER TABLE `tbl_payroll` ADD COLUMN `currency_key` INT AS (IFNULL(`currency_id`, 0)) STORED");
+    console.log("🏢 tbl_payroll: add currency_key (ແຍກໃບຕາມສະກຸນ)");
+  }
+  const [old]: any = await sequelize.query("SHOW INDEX FROM `tbl_payroll` WHERE Key_name = 'uq_payroll_company_period'");
+  if (old.length) {
+    await sequelize.query("ALTER TABLE `tbl_payroll` DROP INDEX `uq_payroll_company_period`");
+    console.log("🏢 tbl_payroll: ລຶບ unique ເກົ່າ uq_payroll_company_period (1 ໃບ ຕໍ່ ເດືອນ)");
+  }
+};
+
 const ensureCompanyIndexes = async () => {
   const composite = new Set(COMPANY_INDEXES.map(([table]) => table));
   // ຕາຕະລາງ ແລະ index ທັງ DB ອ່ານເທື່ອດຽວ (ແທນ 2 query ຕໍ່ຕາຕະລາງ)
@@ -116,6 +135,7 @@ const ensureCompanyIndexes = async () => {
 
 export const ensureTenantSchema = async () => {
   await ensureCompanyRows();
+  await ensurePayrollPerCurrency();
   await ensureCompanyIndexes();
 };
 

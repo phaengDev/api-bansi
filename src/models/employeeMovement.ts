@@ -34,6 +34,8 @@ class EmployeeMovement extends Model {
   public to_employee_type_id!: number | null;
   public from_contract_end!: string | null;
   public to_contract_end!: string | null;
+  public from_currency_id!: number | null;
+  public to_currency_id!: number | null;
   public decision_no!: string | null;
   public reason!: string | null;
   public file_name!: string | null;
@@ -71,6 +73,9 @@ EmployeeMovement.init(
     to_employee_type_id: ref(),
     from_contract_end: DataTypes.DATEONLY,
     to_contract_end: DataTypes.DATEONLY,
+    /** ສະກຸນເງິນເດືອນ (null = ຕາມບໍລິສັດ) — ມີຜົນມື້ທຳອິດຂອງຮອບເງິນເດືອນ, ປ່ຽນພ້ອມເງິນເດືອນ */
+    from_currency_id: ref(),
+    to_currency_id: ref(),
     /** ເລກທີຂໍ້ຕົກລົງ / ໃບແຕ່ງຕັ້ງ */
     decision_no: DataTypes.STRING(60),
     reason: DataTypes.STRING(500),

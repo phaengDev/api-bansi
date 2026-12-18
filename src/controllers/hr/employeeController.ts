@@ -1,3 +1,4 @@
+import moment from "moment";
 import { Request, Response } from "express";
 import { seatLimitMessage } from "../../middleware/planAccess";
 import path from "path";
@@ -38,7 +39,12 @@ import { selfEmployee, selfEmployeeId } from "./attendanceController";
 import { ATT_MODES, ATT_NORMAL } from "./workCalendar";
 import { advanceBalanceOf, closeAdvancesOfResigned } from "./advanceController";
 import { syncDraftPayrolls } from "./payrollController";
-import { companyPayFx } from "./payrollRules";
+import { employeePayFx, payFxOfCompany, payrollSetting } from "./payrollRules";
+import { currencyKeys, fxJson, type PayFxOf } from "./payCurrency";
+import { currencyMap } from "../../queries/currencies";
+import { currencyChangeProblem } from "./movementController";
+import { endOtherCurrencyRows } from "./payTerms";
+import { lastLockedCycle } from "./payCycle";
 import { moneyText } from "./payCurrency";
 import { runAsSystem } from "../../utils/tenant";
 import { nextNumber } from "../../queries/numbers";
@@ -86,11 +92,13 @@ const includeAll = [
   { model: EmployeeDocument, as: "documents", attributes: ["_uuid", "original_name", "mime_type", "file_size", "doc_type", "createdAt"] },
 ];
 
-const present = (row: any, users: Map<number, any>) => {
+const present = (row: any, users: Map<number, any>, fxOf?: PayFxOf) => {
   const r = row.get({ plain: true });
   return {
     ...r,
     basic_salary: Number(r.basic_salary) || 0,
+    // ສະກຸນເງິນເດືອນຂອງຄົນນີ້ (currency_id ວ່າງ = ຂອງບໍລິສັດ) — ເງິນເດືອນ / ເງິນອຸດໜູນ / ສະຫວັດດີການ / ເງິນເບີກ ເປັນສະກຸນນີ້
+    ...(fxOf ? { pay_currency: fxJson(fxOf(r.currency_id)) } : {}),
     profile_url: profileUrl(r.profile),
     reportsTo: r.reportsTo ? { ...r.reportsTo, profile_url: profileUrl(r.reportsTo.profile) } : null,
     home_distance_km: r.home_distance_km === null || r.home_distance_km === undefined ? null : Number(r.home_distance_km),
@@ -125,14 +133,15 @@ const linkedUsers = async (employeeIds?: number[]) => {
 };
 
 export const findFull = async (id: number) => {
-  const [row, users] = await Promise.all([
+  const [row, users, fxOf] = await Promise.all([
     Employee.findByPk(id, {
       include: includeAll,
       order: [[{ model: EmployeeDocument, as: "documents" }, "_uuid", "ASC"]],
     }),
     linkedUsers([id]),
+    payFxOfCompany(),
   ]);
-  return row && present(row, users);
+  return row && present(row, users, fxOf);
 };
 
 /** ລະຫັດຕໍ່ໄປ EMP-0001, EMP-0002… (ເລກທ້າຍທີ່ໃຫຍ່ສຸດ + 1) */
@@ -141,14 +150,15 @@ const nextCode = () => nextNumber(Employee, "emp_code", CODE_PREFIX, 4);
 /** GET /employee/fetch — ທຸກຄົນ (ລະຫັດນ້ອຍກ່ອນ) + ພະແນກ, ຕຳແໜ່ງ, ທີ່ຢູ່, ລາຍການເອກະສານ, ບັນຊີຜູ້ໃຊ້ */
 export const getEmployees = async (_req: Request, res: Response) => {
   try {
-    const [rows, users] = await Promise.all([
+    const [rows, users, fxOf] = await Promise.all([
       Employee.findAll({
         include: includeAll,
         order: [["emp_code", "ASC"], [{ model: EmployeeDocument, as: "documents" }, "_uuid", "ASC"]],
       }),
       linkedUsers(),
+      payFxOfCompany(),
     ]);
-    const data = rows.map((r) => present(r, users));
+    const data = rows.map((r) => present(r, users, fxOf));
     res.status(200).json({ data, total: data.length, next_code: await nextCode() });
   } catch (error) {
     sendError(res, error, "Error getting employees");
@@ -204,18 +214,20 @@ export const updateMyProfilePhoto = async (req: Request, res: Response) => {
 /** GET /employee/option — ຄົນທີ່ເຮັດວຽກຢູ່ (ຟອມຜູ້ໃຊ້) + user_id ຂອງບັນຊີທີ່ຜູກແລ້ວ */
 export const getEmployeeOption = async (_req: Request, res: Response) => {
   try {
-    const [rows, users] = await Promise.all([
+    const [rows, users, fxOf] = await Promise.all([
       Employee.findAll({
         where: { work_status: WORKING },
-        attributes: ["_uuid", "emp_code", "first_name", "last_name", "phone", "profile"],
+        attributes: ["_uuid", "emp_code", "first_name", "last_name", "phone", "profile", "currency_id"],
         include: [{ model: Department, as: "department", attributes: ["_uuid", "depart_name"] }],
         order: [["emp_code", "ASC"]],
       }),
       linkedUsers(),
+      payFxOfCompany(),
     ]);
+    // pay_currency = ສະກຸນເງິນເດືອນຂອງຄົນ (ຟອມເງິນເບີກ / OT ສະແດງເງິນຕາມຄົນທີ່ເລືອກ) — route ລຶບອອກໃຫ້ຄົນບໍ່ມີສິດເງິນເດືອນ
     const data = rows.map((row) => {
-      const r: any = row.get({ plain: true });
-      return { ...r, profile_url: profileUrl(r.profile), user_id: users.get(r._uuid)?.user_uuid ?? null };
+      const { currency_id, ...r }: any = row.get({ plain: true });
+      return { ...r, profile_url: profileUrl(r.profile), user_id: users.get(r._uuid)?.user_uuid ?? null, pay_currency: fxJson(fxOf(currency_id)) };
     });
     res.status(200).json({ data });
   } catch (error) {
@@ -342,7 +354,7 @@ const parseInput = async (body: any, existing?: Employee, directEdit = false): P
         ? Math.round((Number(next) || 0) * 100) !== Math.round((Number(now) || 0) * 100)
         : (Number(next) || null) !== (Number(now) || null);
     });
-    if (changed.length) return { error: "ພະແນກ / ຕຳແໜ່ງ / ສາຂາ / ເງິນເດືອນ ປ່ຽນໄດ້ຜ່ານ ການເຄື່ອນໄຫວພະນັກງານ (ມີຜູ້ອະນຸມັດ)" };
+    if (changed.length) return { error: "ພະແນກ / ຕຳແໜ່ງ / ສາຂາ / ເງິນເດືອນ / ສະກຸນເງິນເດືອນ ປ່ຽນໄດ້ຜ່ານ ການເຄື່ອນໄຫວພະນັກງານ (ມີຜູ້ອະນຸມັດ)" };
   }
 
   const departmentId = Number(merged("department_id"));
@@ -440,6 +452,19 @@ const parseInput = async (body: any, existing?: Employee, directEdit = false): P
     const salary = Math.round((Number(body.basic_salary) || 0) * 100) / 100;
     if (salary < 0) return { error: "ເງິນເດືອນຕ້ອງບໍ່ຕິດລົບ" };
     input.basic_salary = salary;
+  }
+  // ສະກຸນເງິນເດືອນ (ວ່າງ = ຕາມບໍລິສັດ) — ຫຼັງເຂົ້າວຽກ ປ່ຽນຜ່ານການເຄື່ອນໄຫວ (ກວດເທິງ); ຍັງມີເງິນເບີກຄ້າງ = ປ່ຽນບໍ່ໄດ້
+  if (has("currency_id")) {
+    const id = Number(body.currency_id) || null;
+    if (id && !(await currencyMap()).has(id)) return { error: "ບໍ່ພົບສະກຸນເງິນທີ່ເລືອກ" };
+    if (existing) {
+      const keys = await currencyKeys((await payrollSetting())?.currency_id);
+      if (keys.keyOf(id) !== keys.keyOf(existing.currency_id)) {
+        const problem = await currencyChangeProblem(existing._uuid, null);
+        if (problem) return { error: problem };
+      }
+    }
+    input.currency_id = id;
   }
 
   // ທີ່ຢູ່ເກັບແຕ່ເມືອງ (ແຂວງມາກັບເມືອງ)
@@ -562,7 +587,14 @@ export const updateEmployee = async (req: Request<{ id: string }>, res: Response
     const uploaded = uploadedProfile(req);
     const oldProfile = uploaded || Number(req.body?.remove_profile) === 1 ? row.profile : null;
     if (uploaded || Number(req.body?.remove_profile) === 1) input.profile = uploaded ?? null;
+    const oldCurrency = row.currency_id ?? null;
     await row.update({ ...input, updatedAt: new Date() });
+    // ແກ້ສະກຸນໂດຍກົງ (ຜູ້ມີສິດອະນຸມັດ): ມີຜົນທຸກຮອບທີ່ຍັງບໍ່ລັອກ — ເງິນອຸດໜູນ / ສະຫວັດດີການລາຍຄົນສະກຸນເກົ່າ ສິ້ນສຸດກ່ອນຮອບນັ້ນ
+    if ("currency_id" in input && (Number(input.currency_id) || null) !== (Number(oldCurrency) || null)) {
+      const locked = await lastLockedCycle();
+      const from = locked ? moment(locked.end).add(1, "day").format("YYYY-MM-DD") : String(row.start_date ?? "1900-01-01");
+      await endOtherCurrencyRows(row._uuid, input.currency_id, from);
+    }
     if (oldProfile) deleteFile(PROFILE_FOLDER, oldProfile);
     await closeAccountIfResigned(row._uuid, row.work_status);
     // ເງິນເດືອນພື້ນຖານ / ບັນຊີທະນາຄານ / ວັນເຂົ້າ-ອອກ ປ່ຽນ = ໃບເງິນເດືອນຮ່າງຂອງຄົນນີ້ຕາມທັນທີ
@@ -571,7 +603,7 @@ export const updateEmployee = async (req: Request<{ id: string }>, res: Response
     res.status(200).json({
       message: "Successfully updated employee",
       data: await findFull(row._uuid),
-      ...(advanceBalance > 0 ? { warning: `ຍັງມີເງິນເບີກຄ້າງ ${moneyText(advanceBalance, await companyPayFx())} — ຈະຫັກໃນເງິນເດືອນງວດສຸດທ້າຍ, ສ່ວນທີ່ຫັກບໍ່ໝົດ ຮັບຄືນເປັນເງິນສົດ` } : {}),
+      ...(advanceBalance > 0 ? { warning: `ຍັງມີເງິນເບີກຄ້າງ ${moneyText(advanceBalance, await employeePayFx(row))} — ຈະຫັກໃນເງິນເດືອນງວດສຸດທ້າຍ, ສ່ວນທີ່ຫັກບໍ່ໝົດ ຮັບຄືນເປັນເງິນສົດ` } : {}),
     });
   } catch (error) {
     discardProfile(req);

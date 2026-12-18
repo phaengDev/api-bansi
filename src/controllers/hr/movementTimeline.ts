@@ -3,12 +3,12 @@ import EmployeeMovement, { MOVEMENT_APPLIED, MOVEMENT_APPROVED } from "../../mod
 
 /**
  * ປະຫວັດການເຄື່ອນໄຫວທີ່ອະນຸມັດແລ້ວ → ຄ່າຂອງພະນັກງານໃນວັນໃດໜຶ່ງ (ເງິນເດືອນ, ຕຳແໜ່ງ, ສາຂາ …).
- * ໃຊ້ຮ່ວມກັນ: ເງິນເດືອນ (ແບ່ງຕາມມື້), ເງິນອຸດໜູນຕາມຕຳແໜ່ງ, ເວລາເຮັດວຽກຂອງສາຂາ (workSchedule).
+ * ໃຊ້ຮ່ວມກັນ: ເງິນເດືອນ (ແບ່ງຕາມມື້), ເງິນອຸດໜູນຕາມຕຳແໜ່ງ, ເວລາເຮັດວຽກຂອງສາຂາ (workSchedule), ສະກຸນເງິນເດືອນ (ໃບເງິນເດືອນຂອງສະກຸນໃດ).
  * ກົດ: ຄ່າຂອງວັນ d = to_* ຂອງການເຄື່ອນໄຫວລ່າສຸດທີ່ມີຜົນ ≤ d; ກ່ອນການເຄື່ອນໄຫວທຳອິດ = from_* ຂອງມັນ;
  * ບໍ່ມີການເຄື່ອນໄຫວເລີຍ = ຄ່າປັດຈຸບັນໃນຂໍ້ມູນພະນັກງານ
  */
 
-export const MOVEMENT_FIELDS = ["department", "position", "branch", "salary", "employee_type", "contract_end"] as const;
+export const MOVEMENT_FIELDS = ["department", "position", "branch", "salary", "employee_type", "contract_end", "currency"] as const;
 export type MovementField = (typeof MOVEMENT_FIELDS)[number];
 
 /** ຖັນຂອງແຕ່ລະຊ່ອງ: [ຄ່າເດີມ, ຄ່າໃໝ່, ຖັນໃນ tbl_employee] */
@@ -19,6 +19,8 @@ export const MOVEMENT_COLUMNS: Record<MovementField, [from: string, to: string, 
   salary: ["from_salary", "to_salary", "basic_salary"],
   employee_type: ["from_employee_type_id", "to_employee_type_id", "employee_type_id"],
   contract_end: ["from_contract_end", "to_contract_end", "contract_end"],
+  /** ສະກຸນເງິນເດືອນ (null = ຕາມບໍລິສັດ) */
+  currency: ["from_currency_id", "to_currency_id", "currency_id"],
 };
 
 /** ສະຖານະທີ່ນັບເປັນປະຫວັດແທ້ (ອະນຸມັດແລ້ວ — ລໍວັນມີຜົນ ຫຼື ມີຜົນແລ້ວ) */

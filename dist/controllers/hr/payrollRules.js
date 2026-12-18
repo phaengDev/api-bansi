@@ -3,7 +3,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.advancesByEmployee = exports.NO_ADVANCE = exports.ADVANCE_ACTIVE = exports.overtimeByEmployee = exports.NO_OVERTIME = exports.computeLine = exports.lateLeaveDaysOf = exports.LINE_MODES = exports.MODE_ALWAYS = exports.MODE_NONE = exports.MODE_POLICY = exports.MODE_MANUAL = exports.progressiveTax = exports.companyPayFx = exports.loadPayrollSettings = exports.payrollSetting = exports.findPayrollSetting = exports.presentSettings = exports.parseBrackets = exports.otTotals = exports.otFixedOf = exports.OT_PAY_TYPES = exports.OT_PAY_LUMP = exports.OT_PAY_HOURLY = exports.OT_PAY_RATE = exports.otRateOf = exports.OT_KINDS = exports.DEFAULT_SETTINGS = exports.DEFAULT_TAX_BRACKETS = exports.LATE_METHODS = exports.LATE_LEAVE = exports.LATE_MONEY = void 0;
+exports.advancesByEmployee = exports.NO_ADVANCE = exports.ADVANCE_ACTIVE = exports.overtimeByEmployee = exports.NO_OVERTIME = exports.computeLine = exports.lateLeaveDaysOf = exports.LINE_MODES = exports.MODE_ALWAYS = exports.MODE_NONE = exports.MODE_POLICY = exports.MODE_MANUAL = exports.progressiveTax = exports.employeePayFx = exports.payFxOfCompany = exports.loadPayrollSettings = exports.payrollSetting = exports.findPayrollSetting = exports.presentSettings = exports.parseBrackets = exports.otTotals = exports.otFixedOf = exports.OT_PAY_TYPES = exports.OT_PAY_LUMP = exports.OT_PAY_HOURLY = exports.OT_PAY_RATE = exports.otRateOf = exports.OT_KINDS = exports.DEFAULT_SETTINGS = exports.DEFAULT_TAX_BRACKETS = exports.LATE_METHODS = exports.LATE_LEAVE = exports.LATE_MONEY = void 0;
 const sequelize_1 = require("sequelize");
 const payrollSetting_1 = __importDefault(require("../../models/payrollSetting"));
 const overtime_1 = __importDefault(require("../../models/overtime"));
@@ -183,9 +183,12 @@ const loadPayrollSettings = async (t) => {
     return simple ? { ...settings, tax_enabled: false } : settings;
 };
 exports.loadPayrollSettings = loadPayrollSettings;
-/** ສະກຸນເງິນເດືອນຂອງບໍລິສັດ (ຕັ້ງຄ່າ) — ເງິນເດືອນພື້ນຖານ, ເງິນເບີກ ແລະ ຍອດເງິນເດືອນໃນຂໍ້ຄວາມ ເປັນສະກຸນນີ້ */
-const companyPayFx = async (t) => (0, payCurrency_1.currencyFx)((await (0, exports.payrollSetting)(t))?.currency_id);
-exports.companyPayFx = companyPayFx;
+/** ຕົວແປງ currency_id ຂອງພະນັກງານ / ແຖວ → ສະກຸນ (ບໍ່ໄດ້ຕັ້ງ = ສະກຸນຂອງບໍລິສັດ) — ໃຊ້ຫຼາຍແຖວ */
+const payFxOfCompany = async (t) => (0, payCurrency_1.payFxResolver)((await (0, exports.payrollSetting)(t))?.currency_id);
+exports.payFxOfCompany = payFxOfCompany;
+/** ສະກຸນເງິນເດືອນປັດຈຸບັນຂອງພະນັກງານ (tbl_employee.currency_id; ບໍ່ໄດ້ຕັ້ງ = ຂອງບໍລິສັດ) */
+const employeePayFx = async (emp, t) => (await (0, exports.payFxOfCompany)(t))(emp?.currency_id);
+exports.employeePayFx = employeePayFx;
 /** ອາກອນແບບຂັ້ນໄດ — ແຕ່ລະອັດຕາຄິດສະເພາະສ່ວນທີ່ຢູ່ໃນຂັ້ນຂອງມັນ */
 const progressiveTax = (taxable, brackets) => {
     let tax = 0;
@@ -369,13 +372,17 @@ exports.overtimeByEmployee = overtimeByEmployee;
 /** status ຂອງ tbl_salary_advance — ຈ່າຍເງິນແລ້ວ ກຳລັງຫັກຄືນ */
 exports.ADVANCE_ACTIVE = 3;
 exports.NO_ADVANCE = { due: 0, balance: 0 };
-/** ງວດທີ່ຕ້ອງຫັກໃນເດືອນ + ຍອດຄ້າງ ຂອງແຕ່ລະຄົນ → Map(employee_id, ...) — ໃຊ້ຄິດເງິນເດືອນ */
-const advancesByEmployee = async (employeeIds, period, t, decimals = 0) => {
+/**
+ * ງວດທີ່ຕ້ອງຫັກໃນເດືອນ + ຍອດຄ້າງ ຂອງແຕ່ລະຄົນ → Map(employee_id, ...) — ໃຊ້ຄິດເງິນເດືອນ;
+ * fx = ສະກຸນຂອງໃບເງິນເດືອນ (ສະເພາະເງິນເບີກສະກຸນດຽວກັນ — ປ່ຽນສະກຸນເງິນເດືອນບໍ່ໄດ້ ຂະນະຍັງມີເງິນເບີກຄ້າງ)
+ */
+const advancesByEmployee = async (employeeIds, period, t, fx) => {
     const result = new Map();
+    const { decimals } = fx;
     if (!employeeIds.length)
         return result;
     const rows = await salaryAdvance_1.default.findAll({
-        where: { employee_id: { [sequelize_1.Op.in]: employeeIds }, status: exports.ADVANCE_ACTIVE },
+        where: { employee_id: { [sequelize_1.Op.in]: employeeIds }, status: exports.ADVANCE_ACTIVE, currency_id: fx.currency_id },
         attributes: ["employee_id", "amount", "repaid", "monthly_deduction", "start_period"],
         raw: true,
         transaction: t,

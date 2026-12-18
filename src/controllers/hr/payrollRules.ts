@@ -5,7 +5,7 @@ import SalaryAdvance from "../../models/salaryAdvance";
 import { isSimpleMode } from "../bansi/accountSettingController";
 import { payrollSettingRow, type PayrollSettingRow } from "../../queries/settings";
 import { ATT_NO_DEDUCT, ATT_NO_SCAN } from "./workCalendar";
-import { BASE_FX, currencyFx, isBaseFx, roundMoney, type PayFx } from "./payCurrency";
+import { BASE_FX, currencyFx, isBaseFx, payFxResolver, roundMoney, type PayFx } from "./payCurrency";
 
 /**
  * ຕັ້ງຄ່າ ແລະ ສູດຄິດເງິນເດືອນ — ຄ່າເລີ່ມຕົ້ນຕາມກົດໝາຍລາວ (ກວດຄືນເມື່ອກົດໝາຍປ່ຽນ, ແກ້ໄດ້ຢູ່ໜ້າຕັ້ງຄ່າເງິນເດືອນ):
@@ -223,8 +223,12 @@ export const loadPayrollSettings = async (t?: Transaction) => {
   return simple ? { ...settings, tax_enabled: false } : settings;
 };
 
-/** ສະກຸນເງິນເດືອນຂອງບໍລິສັດ (ຕັ້ງຄ່າ) — ເງິນເດືອນພື້ນຖານ, ເງິນເບີກ ແລະ ຍອດເງິນເດືອນໃນຂໍ້ຄວາມ ເປັນສະກຸນນີ້ */
-export const companyPayFx = async (t?: Transaction) => currencyFx((await payrollSetting(t))?.currency_id);
+/** ຕົວແປງ currency_id ຂອງພະນັກງານ / ແຖວ → ສະກຸນ (ບໍ່ໄດ້ຕັ້ງ = ສະກຸນຂອງບໍລິສັດ) — ໃຊ້ຫຼາຍແຖວ */
+export const payFxOfCompany = async (t?: Transaction) => payFxResolver((await payrollSetting(t))?.currency_id);
+
+/** ສະກຸນເງິນເດືອນປັດຈຸບັນຂອງພະນັກງານ (tbl_employee.currency_id; ບໍ່ໄດ້ຕັ້ງ = ຂອງບໍລິສັດ) */
+export const employeePayFx = async (emp: { currency_id?: unknown } | null | undefined, t?: Transaction) =>
+  (await payFxOfCompany(t))(emp?.currency_id);
 
 /** ອາກອນແບບຂັ້ນໄດ — ແຕ່ລະອັດຕາຄິດສະເພາະສ່ວນທີ່ຢູ່ໃນຂັ້ນຂອງມັນ */
 export const progressiveTax = (taxable: number, brackets: TaxBracket[]) => {
@@ -471,12 +475,16 @@ export const ADVANCE_ACTIVE = 3;
 export type AdvanceTotals = { due: number; balance: number };
 export const NO_ADVANCE: AdvanceTotals = { due: 0, balance: 0 };
 
-/** ງວດທີ່ຕ້ອງຫັກໃນເດືອນ + ຍອດຄ້າງ ຂອງແຕ່ລະຄົນ → Map(employee_id, ...) — ໃຊ້ຄິດເງິນເດືອນ */
-export const advancesByEmployee = async (employeeIds: number[], period: string, t?: Transaction, decimals = 0) => {
+/**
+ * ງວດທີ່ຕ້ອງຫັກໃນເດືອນ + ຍອດຄ້າງ ຂອງແຕ່ລະຄົນ → Map(employee_id, ...) — ໃຊ້ຄິດເງິນເດືອນ;
+ * fx = ສະກຸນຂອງໃບເງິນເດືອນ (ສະເພາະເງິນເບີກສະກຸນດຽວກັນ — ປ່ຽນສະກຸນເງິນເດືອນບໍ່ໄດ້ ຂະນະຍັງມີເງິນເບີກຄ້າງ)
+ */
+export const advancesByEmployee = async (employeeIds: number[], period: string, t: Transaction | undefined, fx: Pick<PayFx, "currency_id" | "decimals">) => {
   const result = new Map<number, AdvanceTotals>();
+  const { decimals } = fx;
   if (!employeeIds.length) return result;
   const rows = await SalaryAdvance.findAll({
-    where: { employee_id: { [Op.in]: employeeIds }, status: ADVANCE_ACTIVE },
+    where: { employee_id: { [Op.in]: employeeIds }, status: ADVANCE_ACTIVE, currency_id: fx.currency_id },
     attributes: ["employee_id", "amount", "repaid", "monthly_deduction", "start_period"],
     raw: true,
     transaction: t,

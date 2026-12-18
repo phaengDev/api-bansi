@@ -69,12 +69,19 @@ export const paidAdvances = async (year: number) => {
   }));
 };
 
-/** ເງິນເບີກທີ່ຍັງຄ້າງຄືນທັງໝົດ (ທຸກປີ) — ກົງກັບບັນຊີ ເງິນລ່ວງໜ້າພະນັກງານ */
-export const outstandingAdvances = async () => {
-  const row: any = await SalaryAdvance.findOne({
-    where: { status: ADVANCE_ACTIVE }, attributes: [[fn("SUM", literal("amount - repaid")), "balance"]], raw: true,
-  });
-  return n(row?.balance);
+/**
+ * ເງິນເບີກທີ່ຍັງຄ້າງຄືນທັງໝົດ (ທຸກປີ) ແຍກຕາມສະກຸນ (ເງິນເດືອນລາຍຄົນ — ກີບ / ບາດ / ໂດລາ) — ກົງກັບບັນຊີ ເງິນລ່ວງໜ້າພະນັກງານ.
+ * scope = ເງື່ອນໄຂເພີ່ມ (ເຊັ່ນ ພະນັກງານ / ປີ ຂອງໜ້າເງິນເບີກ HR)
+ */
+export const outstandingAdvances = async (scope: Record<string | symbol, unknown> = {}) => {
+  const rows = (await SalaryAdvance.findAll({
+    where: { ...scope, status: ADVANCE_ACTIVE },
+    attributes: ["currency_id", [fn("SUM", literal("amount - repaid")), "balance"]],
+    group: ["currency_id"],
+    raw: true,
+  })) as any[];
+  const list = await Promise.all(rows.map(async (r) => ({ currency: fxJson(await currencyFx(r.currency_id)), amount: n(r.balance) })));
+  return list.filter((x) => x.amount > 0).sort((a, b) => Number(a.currency.currency_id ?? 0) - Number(b.currency.currency_id ?? 0));
 };
 
 /** ການສົ່ງຄືນເງິນເບີກ (ຫັກຈາກເງິນເດືອນ / ເງິນສົດ-ໂອນ, ລວມທີ່ລໍຖ້າບັນຊີຢືນຢັນ) — ຕາມວັນທີສົ່ງຄືນ, ໃໝ່ສຸດກ່ອນ */
