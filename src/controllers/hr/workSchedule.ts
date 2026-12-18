@@ -4,13 +4,15 @@ import Attendance from "../../models/attendance";
 import Branch from "../../models/branch";
 import Shift from "../../models/shift";
 import ShiftRoster from "../../models/shiftRoster";
+import ShiftExtra from "../../models/shiftExtra";
 import { accountSetting } from "../bansi/accountSettingController";
 import { loadTimeline, valueAt, type Timeline } from "./movementTimeline";
 import {
-  PRESENT, UNPAID_LEAVE, buildRules, dayStateOf, employedOn, findCompany, halfOf, holidaysBetween, noScanOf, parseDaysOff, workRulesOf,
+  PRESENT, UNPAID_LEAVE, buildRules, dayStateOf, employedOn, findCompany, halfOf, holidaysBetween, noScanOf, parseDaysOff, windowOf, workRulesOf,
   type DayState, type EmploymentRef, type WorkRules,
 } from "./workCalendar";
 import type { CompanyRow } from "../../queries/settings";
+import { partsOfRow } from "./dayParts";
 
 /**
  * ເວລາເຮັດວຽກຂອງແຕ່ລະຄົນແຕ່ລະມື້ — ບ່ອນດຽວທີ່ການເຂົ້າ-ອອກວຽກ, ລາພັກ, OT ແລະ ເງິນເດືອນ ໃຊ້ຮ່ວມກັນ.
@@ -19,6 +21,8 @@ import type { CompanyRow } from "../../queries/settings";
  * 2. ກະປະຈຳຂອງພະນັກງານ (employee.shift_id) — ວັນພັກຂອງກະ (ບໍ່ຕັ້ງ = ຕາມຂໍ້ 3)
  * 3. ເວລາຂອງສາຂາ (ຕັ້ງໄວ້) ຫຼື ຂອງບໍລິສັດ
  * ວັນພັກທົ່ວບໍລິສັດ (tbl_holiday) ບໍ່ແມ່ນມື້ເຮັດວຽກສະເໝີ. ປິດທັງສອງ = ທຸກຄົນໃຊ້ເວລາຂອງບໍລິສັດ ຄືເກົ່າ
+ * ກະເພີ່ມ (tbl_shift_extra — ເຮັດ 2 ກະໃນມື້ດຽວ, ບໍ່ແມ່ນ OT) ບວກໃສ່ມື້ເຮັດວຽກ; ກະແບ່ງ 2 ຊ່ວງ (tbl_shift.split) —
+ * ຊ່ວງທີ່ຕ້ອງສະແກນຂອງມື້ = blocksOf(plan)
  */
 
 export type HrFeatures = { useBranches: boolean; useShifts: boolean };
@@ -39,6 +43,8 @@ export type ShiftRef = {
   work_end: string;
   overnight: boolean;
   allowance: number;
+  /** ກະແບ່ງ 2 ຊ່ວງ — ສະແກນແຍກ 2 ຊ່ວງ (ຕ້ອງມີເວລາພັກ) */
+  split: boolean;
 };
 
 export const shiftRefOf = (row: Shift): ShiftRef => ({
@@ -50,6 +56,7 @@ export const shiftRefOf = (row: Shift): ShiftRef => ({
   work_end: row.work_end,
   overnight: row.work_end <= row.work_start,
   allowance: Math.round(Number(row.allowance) || 0),
+  split: Number(row.split) === 1 && !!row.break_start && !!row.break_end,
 });
 
 /** ເວລາຂອງສາຂາ — ຕັ້ງເວລາເອງ (ເຂົ້າ+ອອກ) = ໃຊ້ຂອງສາຂາທັງໝົດ (ພັກທ່ຽງຂອງສາຂາ); ວັນພັກ null = ຂອງບໍລິສັດ */
@@ -73,6 +80,8 @@ export type Schedule = HrFeatures & {
   shifts: Map<number, Shift>;
   /** employee_id → (ວັນທີ → shift_id | null ມື້ພັກ) */
   roster: Map<number, Map<string, number | null>>;
+  /** ກະເພີ່ມ: employee_id → (ວັນທີ → shift_id) */
+  extras: Map<number, Map<string, number>>;
   holidays: Map<string, string>;
   /** ການຍ້າຍສາຂາທີ່ອະນຸມັດແລ້ວ — ສາຂາຂອງແຕ່ລະມື້ (ຍ້າຍກາງເດືອນ = ກ່ອນວັນມີຜົນໃຊ້ສາຂາເກົ່າ) */
   branchMoves: Timeline;
@@ -88,27 +97,33 @@ export const loadSchedule = async (start: string, end: string, employeeIds: numb
   // ຕັ້ງຄ່າ (ຈຳໄວ້ ເມື່ອບໍ່ມີ transaction) ກ່ອນ — ແລ້ວວັນພັກ / ສາຂາ / ກະ / ຕາຕະລາງກະ ອ່ານພ້ອມກັນ
   const [company, features] = await Promise.all([findCompany(t), hrFeatures(t)]);
   const base = workRulesOf(company);
-  const [holidays, branches, shifts, roster, branchMoves] = await Promise.all([
+  const rosterWhere = { work_date: { [Op.between]: [start, end] }, ...(employeeIds ? { employee_id: { [Op.in]: employeeIds } } : {}) };
+  const withRoster = features.useShifts && (employeeIds === null || employeeIds.length > 0);
+  const [holidays, branches, shifts, roster, branchMoves, extras] = await Promise.all([
     holidaysBetween(start, end, t),
     features.useBranches
       ? Branch.findAll({ attributes: ["_uuid", "work_start", "work_end", "break_start", "break_end", "days_off"], transaction: t })
       : Promise.resolve([] as Branch[]),
     features.useShifts ? Shift.findAll({ transaction: t }) : Promise.resolve([] as Shift[]),
-    features.useShifts && (employeeIds === null || employeeIds.length)
-      ? ShiftRoster.findAll({
-        where: { work_date: { [Op.between]: [start, end] }, ...(employeeIds ? { employee_id: { [Op.in]: employeeIds } } : {}) },
-        attributes: ["employee_id", "work_date", "shift_id"],
-        raw: true,
-        transaction: t,
-      })
+    withRoster
+      ? ShiftRoster.findAll({ where: rosterWhere, attributes: ["employee_id", "work_date", "shift_id"], raw: true, transaction: t })
       : Promise.resolve([] as ShiftRoster[]),
     features.useBranches ? loadTimeline(employeeIds, "branch", t) : Promise.resolve(new Map() as Timeline),
+    withRoster
+      ? ShiftExtra.findAll({ where: rosterWhere, attributes: ["employee_id", "work_date", "shift_id"], raw: true, transaction: t })
+      : Promise.resolve([] as ShiftExtra[]),
   ]);
   const rosterMap = new Map<number, Map<string, number | null>>();
   for (const r of roster as any[]) {
     const id = Number(r.employee_id);
     if (!rosterMap.has(id)) rosterMap.set(id, new Map());
     rosterMap.get(id)!.set(String(r.work_date), r.shift_id === null ? null : Number(r.shift_id));
+  }
+  const extraMap = new Map<number, Map<string, number>>();
+  for (const r of extras as any[]) {
+    const id = Number(r.employee_id);
+    if (!extraMap.has(id)) extraMap.set(id, new Map());
+    extraMap.get(id)!.set(String(r.work_date), Number(r.shift_id));
   }
   return {
     ...features,
@@ -117,12 +132,16 @@ export const loadSchedule = async (start: string, end: string, employeeIds: numb
     branchRules: new Map(branches.map((b) => [b._uuid, branchRulesOf(b, base)])),
     shifts: new Map(shifts.map((s) => [s._uuid, s])),
     roster: rosterMap,
+    extras: extraMap,
     holidays,
     branchMoves,
   };
 };
 
-/** ເວລາຂອງມື້ນັ້ນ: workday = ຕ້ອງມາວຽກ, rules = ເວລາ, shift = ກະ (null = ເວລາປົກກະຕິ), rostered = ມາຈາກຕາຕະລາງກະ */
+/**
+ * ເວລາຂອງມື້ນັ້ນ: workday = ຕ້ອງມາວຽກ, rules = ເວລາ, shift = ກະ (null = ເວລາປົກກະຕິ), rostered = ມາຈາກຕາຕະລາງກະ,
+ * extra = ກະເພີ່ມຂອງມື້ (ສະເພາະມື້ເຮັດວຽກ) ແລະ ເວລາຂອງມັນ
+ */
 export type DayPlan = {
   date: string;
   workday: boolean;
@@ -131,6 +150,8 @@ export type DayPlan = {
   shift: ShiftRef | null;
   branch_id: number | null;
   rostered: boolean;
+  extra: ShiftRef | null;
+  extraRules: WorkRules | null;
 };
 
 /** ສາຂາຂອງຄົນໃນວັນທີ date (ການຍ້າຍທີ່ອະນຸມັດແລ້ວ) — ບໍ່ສົ່ງວັນທີ = ສາຂາປັດຈຸບັນ */
@@ -146,7 +167,8 @@ export const baseRulesOf = (sched: Schedule, emp: Pick<ScheduleEmployee, "_uuid"
   return (branchId && sched.branchRules.get(branchId)) || sched.base;
 };
 
-export const planOf = (sched: Schedule, emp: Pick<ScheduleEmployee, "_uuid" | "branch_id" | "shift_id">, date: string): DayPlan => {
+/** ແຜນຫຼັກຂອງມື້ (ບໍ່ນັບກະເພີ່ມ) */
+const mainPlanOf = (sched: Schedule, emp: Pick<ScheduleEmployee, "_uuid" | "branch_id" | "shift_id">, date: string): Omit<DayPlan, "extra" | "extraRules"> => {
   const holiday = sched.holidays.get(date) ?? null;
   const base = baseRulesOf(sched, emp, date);
   const branch_id = branchOn(sched, emp, date);
@@ -165,6 +187,58 @@ export const planOf = (sched: Schedule, emp: Pick<ScheduleEmployee, "_uuid" | "b
     }
   }
   return { date, workday: !holiday && !base.daysOff.includes(weekday), holiday, rules: base, shift: null, branch_id, rostered: false };
+};
+
+export const planOf = (sched: Schedule, emp: Pick<ScheduleEmployee, "_uuid" | "branch_id" | "shift_id">, date: string): DayPlan => {
+  const main = mainPlanOf(sched, emp, date);
+  // ກະເພີ່ມ: ສະເພາະມື້ເຮັດວຽກ (ມື້ພັກ / ວັນພັກ = ບໍ່ນັບ — ບັນທຶກເປັນ OT ຫຼື ໃສ່ກະໃນຕາຕະລາງແທນ)
+  const extraId = main.workday && sched.useShifts ? sched.extras.get(Number(emp._uuid))?.get(date) : undefined;
+  const extra = extraId ? sched.shifts.get(extraId) : undefined;
+  return { ...main, extra: extra ? shiftRefOf(extra) : null, extraRules: extra ? shiftRulesOf(extra, []) : null };
+};
+
+/**
+ * 1 ຊ່ວງທີ່ຕ້ອງສະແກນເຂົ້າ-ອອກ: s / e = ນາທີນັບແຕ່ 00:00 ຂອງມື້ເຮັດວຽກ (ຂ້າມທ່ຽງຄືນ = +1440), bs / be = ເວລາພັກພາຍໃນຊ່ວງ
+ * (ກະທີ່ບໍ່ແບ່ງຊ່ວງ — ບໍ່ສະແກນ), minutes = ນາທີເຮັດວຽກ (ບໍ່ນັບພັກ), extra = ກະເພີ່ມ (ຈ່າຍຕ່າງຫາກ)
+ */
+export type DayBlock = {
+  s: number;
+  e: number;
+  bs: number | null;
+  be: number | null;
+  minutes: number;
+  shift_id: number | null;
+  code: string | null;
+  extra: boolean;
+};
+
+const blocksOfRules = (rules: WorkRules, shift: ShiftRef | null, extra: boolean): DayBlock[] => {
+  const { s, e, bs, be } = windowOf(rules);
+  const ref = { shift_id: shift?._uuid ?? null, code: shift?.code ?? null, extra };
+  const hasBreak = bs !== null && be !== null && s < bs && bs < be && be < e;
+  if (shift?.split && hasBreak) {
+    return [
+      { s, e: bs!, bs: null, be: null, minutes: bs! - s, ...ref },
+      { s: be!, e, bs: null, be: null, minutes: e - be!, ...ref },
+    ];
+  }
+  return [{ s, e, bs: hasBreak ? bs : null, be: hasBreak ? be : null, minutes: rules.minutesPerDay, ...ref }];
+};
+
+/**
+ * ຊ່ວງຂອງມື້ (ລຽງຕາມເວລາ): ກະປົກກະຕິ = 1 ຊ່ວງ (ຄືເກົ່າ), ກະແບ່ງ 2 ຊ່ວງ = 2, ກະເພີ່ມ = ບວກຊ່ວງຂອງມັນ.
+ * ຫຼາຍກວ່າ 1 ຊ່ວງ = ສະແກນແຍກແຕ່ລະຊ່ວງ (dayParts.ts)
+ */
+export const blocksOf = (plan: Pick<DayPlan, "rules" | "shift" | "extra" | "extraRules">): DayBlock[] => {
+  const blocks = blocksOfRules(plan.rules, plan.shift, false);
+  if (plan.extra && plan.extraRules) blocks.push(...blocksOfRules(plan.extraRules, plan.extra, true));
+  return blocks.sort((a, b) => a.s - b.s);
+};
+
+/** ຊ່ວງທີ່ທັບກັນ (ກະເພີ່ມທັບກະຫຼັກ) — ຄືນຄູ່ທຳອິດທີ່ທັບ; null = ບໍ່ທັບ */
+export const overlapOf = (blocks: DayBlock[]) => {
+  for (let i = 1; i < blocks.length; i++) if (blocks[i - 1].e > blocks[i].s) return [blocks[i - 1], blocks[i]] as const;
+  return null;
 };
 
 /**
@@ -202,9 +276,13 @@ export type MonthStats = {
   offday_work_days: number;
   /** ມື້ເຮັດວຽກທີ່ຍັງບໍ່ຮອດ (ລວມມື້ນີ້ທີ່ຍັງບໍ່ສະແກນ) */
   pending_days: number;
-  /** ມື້ທີ່ມາວຽກໃນກະທີ່ມີເງິນອຸດໜູນ ແລະ ຍອດເງິນອຸດໜູນກະ (ກີບ) */
+  /** ມື້ທີ່ມາວຽກໃນກະທີ່ມີເງິນອຸດໜູນ ແລະ ຍອດເງິນອຸດໜູນກະ (ກີບ) — ກະຫຼັກ */
   shift_days: number;
   shift_allowance: number;
+  /** ກະເພີ່ມທີ່ມາເຮັດແທ້ (ສະແກນເຂົ້າ ແລະ ອອກ): ຈຳນວນ, ນາທີຕາມເວລາຂອງກະ, ເງິນອຸດໜູນຂອງກະເຫຼົ່ານັ້ນ (ກີບ) */
+  extra_shifts: number;
+  extra_minutes: number;
+  extra_allowance: number;
   /** ນາທີເຮັດວຽກຕໍ່ມື້ (ສະເລ່ຍຂອງມື້ເຮັດວຽກ) — ໃຊ້ຄິດຫັກມາຊ້າ */
   minutes_per_day: number;
 };
@@ -221,7 +299,7 @@ export const monthStatsOf = (
   const stats: MonthStats = {
     workdays: 0, employed_days: 0, present_days: 0, late_days: 0, late_minutes: 0, early_minutes: 0,
     leave_days: 0, unpaid_days: 0, absent_days: 0, exempt_days: 0, offday_work_days: 0, pending_days: 0,
-    shift_days: 0, shift_allowance: 0, minutes_per_day: sched.base.minutesPerDay,
+    shift_days: 0, shift_allowance: 0, extra_shifts: 0, extra_minutes: 0, extra_allowance: 0, minutes_per_day: sched.base.minutesPerDay,
   };
   let workMinutes = 0;
   const noScan = noScanOf(emp);
@@ -265,6 +343,26 @@ export const monthStatsOf = (
       if (plan.shift && plan.shift.allowance > 0) {
         stats.shift_days++;
         stats.shift_allowance += plan.shift.allowance;
+      }
+    }
+    // ມື້ທີ່ມີຫຼາຍຊ່ວງ (ກະແບ່ງ / ກະເພີ່ມ): ຂາດຊ່ວງຂອງກະຫຼັກ = ຂາດຕາມສ່ວນ (2 ຊ່ວງ = ເຄິ່ງມື້); ກະເພີ່ມທີ່ມາເຮັດ = ຈ່າຍຕ່າງຫາກ
+    if (workday && row && Number(row.status) === PRESENT && !halfOf(row)) {
+      const parts = partsOfRow(row);
+      if (parts) {
+        const main = parts.filter((p) => !p.extra);
+        const missed = date < today && !noScan ? main.filter((p) => !p.in).length : 0;
+        if (main.length && missed) {
+          const share = Math.round((missed / main.length) * 2) / 2;
+          stats.present_days -= share;
+          stats.absent_days += share;
+        }
+        for (const p of parts) {
+          if (!p.extra || !p.in || !p.out) continue;
+          stats.extra_shifts++;
+          stats.extra_minutes += p.minutes;
+          const shift = p.shift_id ? sched.shifts.get(p.shift_id) : undefined;
+          stats.extra_allowance += shift ? Math.round(Number(shift.allowance) || 0) : 0;
+        }
       }
     }
     return state;

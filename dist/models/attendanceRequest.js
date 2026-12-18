@@ -11,6 +11,7 @@ const employee_1 = __importDefault(require("./employee"));
 /**
  * ຄຳຮ້ອງແຈ້ງລືມສະແກນ / ຂໍແກ້ເວລາເຂົ້າ-ອອກວຽກ — ພະນັກງານສົ່ງຜ່ານ app ມືຖື, HR ອະນຸມັດ/ປະຕິເສດ ຢູ່ໜ້າເວັບ.
  * check_in / check_out = ເວລາ "HH:mm" ທີ່ຂໍ (ຢ່າງໜ້ອຍ 1 ອັນ; ບໍ່ສົ່ງ = ໃຊ້ເວລາທີ່ສະແກນໄວ້ແລ້ວ).
+ * part = ຊ່ວງທີ່ຂໍແກ້ (ເລີ່ມ 0) ຂອງມື້ທີ່ມີຫຼາຍຊ່ວງ (ກະແບ່ງ 2 ຊ່ວງ / ກະເພີ່ມ); null = ທັງມື້ (ມື້ປົກກະຕິ).
  * status: 1 ລໍຖ້າ, 2 ອະນຸມັດ (ບັນທຶກລົງ tbl_attendance ແລ້ວ), 3 ປະຕິເສດ, 4 ພະນັກງານຍົກເລີກ.
  * ເດືອນທີ່ຈ່າຍເງິນເດືອນແລ້ວ ຂໍ/ອະນຸມັດບໍ່ໄດ້ (ຄືກັບການແກ້ການເຂົ້າວຽກ)
  */
@@ -32,6 +33,7 @@ AttendanceRequest.init({
     },
     check_in: sequelize_1.DataTypes.STRING(5),
     check_out: sequelize_1.DataTypes.STRING(5),
+    part: sequelize_1.DataTypes.TINYINT,
     reason: {
         type: sequelize_1.DataTypes.STRING(255),
         allowNull: false

@@ -25,6 +25,7 @@ const correctionController_1 = require("./correctionController");
 const advanceController_1 = require("./advanceController");
 const approvers_1 = require("./approvers");
 const workCalendar_1 = require("./workCalendar");
+const dayParts_1 = require("./dayParts");
 const session_1 = require("../../queries/session");
 const payCurrency_1 = require("./payCurrency");
 /**
@@ -106,7 +107,7 @@ const isPending = (kind, r) => (kind === "team" ? Number(r.status) === PENDING &
 /** ສະແກນຂອງມື້ທີ່ຂໍແກ້ (ພະນັກງານ|ວັນທີ → ແຖວ) — query ດຽວສຳລັບທຸກຄຳຂໍ */
 const scansOf = async (rows) => {
     const scans = rows.length ? await attendance_1.default.findAll({
-        where: { [sequelize_1.Op.or]: rows.map((r) => ({ employee_id: r.employee_id, work_date: r.work_date })) }, attributes: ["employee_id", "work_date", "check_in", "check_out"],
+        where: { [sequelize_1.Op.or]: rows.map((r) => ({ employee_id: r.employee_id, work_date: r.work_date })) }, attributes: ["employee_id", "work_date", "check_in", "check_out", "parts"],
     }) : [];
     const byDay = new Map();
     for (const scan of scans)
@@ -175,10 +176,16 @@ const itemsOf = async (kind, rows, me) => {
         }
         else if (kind === "correction") {
             title = `ລືມສະແກນ ${day(r.work_date)}`;
+            // ມື້ຫຼາຍຊ່ວງ (ກະແບ່ງ / ກະເພີ່ມ): ຂໍແກ້ສະເພາະ 1 ຊ່ວງ — ບອກຊ່ວງ ແລະ ເວລາທີ່ສະແກນໄວ້ຂອງຊ່ວງນັ້ນ
+            const part = r.part === null || r.part === undefined ? null : Number(r.part);
+            const parts = part === null ? null : (0, dayParts_1.partsOfRow)(scanOf ? scanOf(r) : null);
+            if (part !== null)
+                lines.push(parts?.[part] ? (0, dayParts_1.partLabel)(parts, part) : `ຊ່ວງ ${part + 1}`);
             lines.push(`ຂໍ: ${times(r.check_in, r.check_out)}`);
             if (pending) {
                 const scan = scanOf(r);
-                lines.push(`ສະແກນໄວ້: ${times(clock(scan?.check_in), clock(scan?.check_out))}`);
+                const recorded = parts?.[part];
+                lines.push(`ສະແກນໄວ້: ${recorded ? times(clock(recorded.in ? new Date(recorded.in) : null), clock(recorded.out ? new Date(recorded.out) : null)) : times(clock(scan?.check_in), clock(scan?.check_out))}`);
             }
         }
         else if (kind === "movement") {

@@ -101,6 +101,7 @@ const LINE_NUMBER_FIELDS = [
     "basic_salary", "base_pay", "absence_deduction", "late_deduction", "allowance", "overtime", "bonus", "gross",
     "sso_base", "sso_employee", "sso_employer", "taxable", "tax", "other_deduction", "advance_due", "advance_balance", "advance_deduction", "net",
     "ot_hours", "ot_weighted_hours", "ot_fixed_amount", "shift_allowance", "allowance_auto", "allowance_untaxed", "allowance_no_sso",
+    "extra_shift_allowance", "extra_shift_pay",
     // ມື້ທີ່ມີເຄິ່ງມື້ໄດ້ (DECIMAL — ລາ / ຂາດເຄິ່ງມື້)
     "present_days", "leave_days", "unpaid_days", "absent_days",
     // ອາກອນ / ປກສ ເປັນກີບ, ມື້ລາທີ່ຕັດແທນມາຊ້າ
@@ -275,6 +276,10 @@ const buildLine = (emp, ctx, src, existing) => {
         ot_fixed_amount: ot.fixed,
         shift_days: stats.shift_days,
         shift_allowance: companyCurrency ? stats.shift_allowance : 0,
+        // ກະເພີ່ມ (2 ກະໃນມື້ດຽວ): ຄ່າແຮງຕາມຊົ່ວໂມງ (ທຸກສະກຸນ) + ເງິນອຸດໜູນຂອງກະ (ສະກຸນຂອງບໍລິສັດ ຄືເງິນອຸດໜູນກະ)
+        extra_shifts: stats.extra_shifts,
+        extra_shift_minutes: stats.extra_minutes,
+        extra_shift_allowance: companyCurrency ? stats.extra_allowance : 0,
         minutes_per_day: stats.minutes_per_day,
         advance_due: advanceDueOf(emp, advance),
         advance_balance: advance.balance,
@@ -299,7 +304,7 @@ const refreshTotals = async (payroll, t) => {
         employees: lines.length,
         total_base: sum((l) => n(l.base_pay)),
         total_attendance_deduction: sum((l) => n(l.absence_deduction) + n(l.late_deduction)),
-        total_additions: sum((l) => n(l.allowance) + n(l.allowance_auto) + n(l.overtime) + n(l.shift_allowance) + n(l.bonus)),
+        total_additions: sum((l) => n(l.allowance) + n(l.allowance_auto) + n(l.overtime) + n(l.shift_allowance) + n(l.extra_shift_pay) + n(l.bonus)),
         total_gross: sum((l) => n(l.gross)),
         total_sso_employee: sum((l) => n(l.sso_employee)),
         total_sso_employer: sum((l) => n(l.sso_employer)),

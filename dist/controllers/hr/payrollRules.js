@@ -240,8 +240,9 @@ exports.lateLeaveDaysOf = lateLeaveDaysOf;
  * - ມາຊ້າແບບຕັດມື້ລາ (late_method 2): ຕັດມື້ລາພັກ = ນາທີລວມ ÷ ນາທີຕໍ່ມື້ ປັດຂຶ້ນເຄິ່ງມື້ (ບໍ່ເກີນມື້ທີ່ເຫຼືອ);
  *   ມື້ລາບໍ່ພໍ = ນາທີທີ່ເຫຼືອຕັດເງິນຕາມສູດເດີມ
  * - ລ່ວງເວລາ = ຄ່າແຮງຕໍ່ມື້ ÷ ຊົ່ວໂມງຕໍ່ມື້ × ຊົ່ວໂມງຄູນອັດຕາ + OT ທີ່ກຳນົດເງິນເອງ (ຫຼື ຈຳນວນທີ່ປ້ອນເອງທັງໝົດ)
+ * - ກະເພີ່ມ = ຄ່າແຮງຕໍ່ຊົ່ວໂມງ (ຄືກັບ OT) × ຊົ່ວໂມງຂອງກະເພີ່ມທີ່ມາເຮັດ × 100% + ເງິນອຸດໜູນຂອງກະເຫຼົ່ານັ້ນ
  * - ເງິນເດືອນປ່ຽນກາງເດືອນ: ເງິນເດືອນຕາມວັນ = prorated_base (ແບ່ງຕາມມື້ — payTerms), ຄ່າແຮງຕໍ່ມື້ = ເງິນເດືອນສະເລ່ຍ ÷ ມື້ເຮັດວຽກ
- * - gross = ເງິນເດືອນຕາມວັນ − ຫັກ + ເງິນອຸດໜູນ (ຕາມປະເພດ + ປ້ອນເອງ) + ລ່ວງເວລາ + ເງິນອຸດໜູນກະ + ໂບນັດ
+ * - gross = ເງິນເດືອນຕາມວັນ − ຫັກ + ເງິນອຸດໜູນ (ຕາມປະເພດ + ປ້ອນເອງ) + ລ່ວງເວລາ + ເງິນອຸດໜູນກະ + ກະເພີ່ມ + ໂບນັດ
  * - ປກສ ຄິດຈາກ gross − ເງິນອຸດໜູນທີ່ບໍ່ນັບ ປກສ (ບໍ່ເກີນເພດານ); ອາກອນຄິດຈາກ gross − ປກສ ພະນັກງານ − ເງິນອຸດໜູນທີ່ບໍ່ຄິດອາກອນ (− ລ່ວງເວລາທີ່ຍົກເວັ້ນ)
  *   — ຄິດເປັນກີບ (ໃບສະກຸນອື່ນ: × fx.rate ກ່ອນ, ຜົນ ÷ fx.rate ກັບມາຫັກ) ແລະ ເກັບຍອດກີບໄວ້ໃນ *_lak
  * - ແຕ່ລະກຸ່ມ (ຂາດ/ຊ້າ, ປກສ, ອາກອນ) ຕາມ *_mode ຂອງຄົນນັ້ນ: ຕາມນະໂຍບາຍບໍລິສັດ (ປິດ = 0), ຫັກສະເໝີ, ບໍ່ຫັກ ຫຼື ປ້ອນເອງ
@@ -293,8 +294,12 @@ const computeLine = (line, settings, minutesPerDay, fx = payCurrency_1.BASE_FX) 
         : round((daily / Math.max(1, settings.ot_hours_per_day)) * (Number(line.ot_weighted_hours) || 0)) + money(line.ot_fixed_amount);
     const bonus = money(line.bonus);
     const shift_allowance = money(line.shift_allowance);
+    const extraMinutes = Number(line.extra_shift_minutes) || 0;
+    const extra_shift_pay = extraMinutes > 0
+        ? round((daily / Math.max(1, settings.ot_hours_per_day)) * (extraMinutes / 60)) + money(line.extra_shift_allowance)
+        : 0;
     const allowance_auto = money(line.allowance_auto);
-    const gross = round(base_pay - absence_deduction - late_deduction + allowance + allowance_auto + overtime + shift_allowance + bonus);
+    const gross = round(base_pay - absence_deduction - late_deduction + allowance + allowance_auto + overtime + shift_allowance + extra_shift_pay + bonus);
     // ປກສ ເປັນກີບ: ເງິນເດືອນທີ່ນັບ (ກີບ) ບໍ່ເກີນເພດານ × ອັດຕາ %
     const ssoGross = Math.max(0, gross - Math.min(money(line.allowance_no_sso), allowance_auto));
     const ssoGrossKip = toKip(ssoGross);
@@ -340,7 +345,7 @@ const computeLine = (line, settings, minutesPerDay, fx = payCurrency_1.BASE_FX) 
         : Math.min(money(line.advance_due), Math.max(0, beforeAdvance));
     const net = round(beforeAdvance - advance_deduction);
     return {
-        basic_salary: basic, base_pay, absence_deduction, late_deduction, allowance, allowance_auto, overtime, shift_allowance, bonus, gross,
+        basic_salary: basic, base_pay, absence_deduction, late_deduction, allowance, allowance_auto, overtime, shift_allowance, extra_shift_pay, bonus, gross,
         sso_base: fromKip(sso_base_lak), sso_employee, sso_employer, taxable: fromKip(taxable_lak), tax, other_deduction, advance_deduction, net,
         gross_lak, sso_base_lak, sso_employee_lak: ssoEmployee.lak, sso_employer_lak: ssoEmployer.lak, taxable_lak, tax_lak,
         late_leave_days, late_leave_type_id: late_leave_days > 0 ? settings.late_leave_type_id : null,

@@ -209,6 +209,9 @@ const INDEXES = [
     // ກະເຮັດວຽກ — 1 ແຖວ ຕໍ່ ຄົນ ຕໍ່ ມື້ (controllers/hr/shiftController.ts)
     ["tbl_shift_roster", "uq_shift_roster_employee_date", ["employee_id", "work_date"], true],
     ["tbl_shift_roster", "idx_shift_roster_date", ["work_date"], false],
+    // ກະເພີ່ມ (2 ກະໃນມື້ດຽວ) — 1 ແຖວ ຕໍ່ ຄົນ ຕໍ່ ມື້
+    ["tbl_shift_extra", "uq_shift_extra_employee_date", ["employee_id", "work_date"], true],
+    ["tbl_shift_extra", "idx_shift_extra_date", ["work_date"], false],
     ["tbl_overtime", "idx_overtime_date", ["work_date", "employee_id"], false],
     ["tbl_payroll_line", "uq_payroll_line_employee", ["payroll_id", "employee_id"], true],
     // ມອບໝາຍວຽກ (controllers/hr/taskController.ts)

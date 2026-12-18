@@ -3,7 +3,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.attendanceByEmployee = exports.dayStateOf = exports.noScanOf = exports.ATT_MODES = exports.ATT_NO_DEDUCT = exports.ATT_NO_SCAN = exports.ATT_NORMAL = exports.employedOn = exports.isWorkday = exports.holidaysBetween = exports.monthOf = exports.distanceMeters = exports.outIsNextDay = exports.atWorkDay = exports.lateEarlyOf = exports.minutesSince = exports.atLao = exports.clockOf = exports.currentPeriod = exports.todayLao = exports.nowLao = exports.workRulesOf = exports.buildRules = exports.workMinutesBetween = exports.halfRefOf = exports.dutyWindowOf = exports.windowOf = exports.parseDaysOff = exports.findCompany = exports.minutesOf = exports.HHMM = exports.PERIOD = exports.RESIGNED = exports.WORKING = exports.halfText = exports.halfOf = exports.HALF_LEAVES = exports.AFTERNOON_OFF = exports.MORNING_OFF = exports.BY_HR = exports.BY_SCAN = exports.ATTENDANCE_STATUSES = exports.UNPAID_LEAVE = exports.PAID_LEAVE = exports.PRESENT = void 0;
+exports.attendanceByEmployee = exports.dayStateOf = exports.noScanOf = exports.ATT_MODES = exports.ATT_NO_DEDUCT = exports.ATT_NO_SCAN = exports.ATT_NORMAL = exports.employedOn = exports.isWorkday = exports.holidaysBetween = exports.monthOf = exports.distanceMeters = exports.outIsNextDay = exports.atWorkDay = exports.lateEarlyOf = exports.minutesSince = exports.atLao = exports.clockOf = exports.currentPeriod = exports.todayLao = exports.nowLao = exports.workRulesOf = exports.buildRules = exports.workMinutesBetween = exports.halfRefOf = exports.clockText = exports.dutyWindowOf = exports.windowOf = exports.parseDaysOff = exports.findCompany = exports.minutesOf = exports.HHMM = exports.PERIOD = exports.RESIGNED = exports.WORKING = exports.halfText = exports.halfOf = exports.HALF_LEAVES = exports.AFTERNOON_OFF = exports.MORNING_OFF = exports.BY_HR = exports.BY_SCAN = exports.ATTENDANCE_STATUSES = exports.UNPAID_LEAVE = exports.PAID_LEAVE = exports.PRESENT = void 0;
 const moment_1 = __importDefault(require("moment"));
 const sequelize_1 = require("sequelize");
 const company_1 = __importDefault(require("../../models/company"));
@@ -94,10 +94,12 @@ const dutyWindowOf = (rules, half) => {
     return half === exports.MORNING_OFF ? { s: hasBreak ? be : mid, e } : { s, e: hasBreak ? bs : mid };
 };
 exports.dutyWindowOf = dutyWindowOf;
+/** ນາທີນັບແຕ່ 00:00 → "HH:mm" (ຫຼັງທ່ຽງຄືນ = ເວລາຂອງມື້ຖັດໄປ) */
 const clockText = (minutes) => {
     const m = ((minutes % 1440) + 1440) % 1440;
     return `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
 };
+exports.clockText = clockText;
 /**
  * ລາເຄິ່ງມື້ຂອງແຖວສຳລັບໜ້າເວັບ / app: half 1 ເຊົ້າ | 2 ບ່າຍ, paid, start–end = ເວລາທີ່ຕ້ອງມາວຽກ ("HH:mm") — ບໍ່ແມ່ນ = null
  */
@@ -106,7 +108,7 @@ const halfRefOf = (rules, row) => {
     if (!half)
         return null;
     const { s, e } = (0, exports.dutyWindowOf)(rules, half);
-    return { half, paid: Number(row.half_leave_status) !== exports.UNPAID_LEAVE, start: clockText(s), end: clockText(e) };
+    return { half, paid: Number(row.half_leave_status) !== exports.UNPAID_LEAVE, start: (0, exports.clockText)(s), end: (0, exports.clockText)(e) };
 };
 exports.halfRefOf = halfRefOf;
 /** ນາທີທີ່ຊ່ວງ from–to (ນາທີນັບແຕ່ 00:00 ຂອງມື້ເຮັດວຽກ) ທັບກັບເວລາພັກ */

@@ -22,9 +22,13 @@ import {
   type DayState,
 } from "./workCalendar";
 import {
-  baseRulesOf, hrFeatures, loadSchedule, monthStatsOf, planOf, publicZone, scanZonesOf, shiftRefOf, usualScheduleOf,
+  baseRulesOf, blocksOf, hrFeatures, loadSchedule, monthStatsOf, planOf, publicZone, scanZonesOf, shiftRefOf, usualScheduleOf,
   type DayPlan, type ScanZone, type Schedule,
 } from "./workSchedule";
+import {
+  NO_PLACE, applyScan, atDayMinutes, blockRef, dayMinutesOf, mergeParts, nextScanOf, partLabel, partRef, partsOfRow, summaryOf,
+  withLateEarly, type DayPart,
+} from "./dayParts";
 import Shift from "../../models/shift";
 import Branch from "../../models/branch";
 import { activeAccount } from "../../queries/session";
@@ -82,6 +86,8 @@ export const presentAttendance = (row: Attendance | null | undefined) => {
     check_out_time: clockOf(r.check_out),
     // ອອກວຽກມື້ຖັດໄປ (ກະຂ້າມທ່ຽງຄືນ) — ໜ້າເວັບ / app ສະແດງ "+1"
     check_out_next_day: !!r.check_out && (minutesSince(String(r.work_date), r.check_out) ?? 0) >= 1440,
+    // ມື້ທີ່ສະແກນຫຼາຍຊ່ວງ (ກະແບ່ງ 2 ຊ່ວງ / ກະເພີ່ມ) — null = 1 ຊ່ວງ
+    parts: partsOfRow(row)?.map((p, i) => partRef(p, i, String(r.work_date))) ?? null,
   };
 };
 
@@ -91,7 +97,31 @@ export const presentAttendance = (row: Attendance | null | undefined) => {
  */
 const selfAttendance = (row: Attendance | null | undefined, noScan: boolean) => {
   const record = presentAttendance(row);
-  return record && noScan ? { ...record, late_minutes: 0, early_minutes: 0 } : record;
+  if (!record || !noScan) return record;
+  return { ...record, late_minutes: 0, early_minutes: 0, parts: record.parts?.map((p: Record<string, unknown>) => ({ ...p, late_minutes: 0, early_minutes: 0 })) ?? null };
+};
+
+/** ມື້ນີ້ຕ້ອງສະແກນຫຼາຍຊ່ວງບໍ່ (ກະແບ່ງ 2 ຊ່ວງ / ກະເພີ່ມ) — ມື້ລາເຄິ່ງມື້ ໃຊ້ແບບ 1 ຊ່ວງ (ເຄິ່ງທີ່ມາວຽກ) ຄືເກົ່າ */
+export const multiPartDay = (plan: DayPlan, row: Attendance | null | undefined) => blocksOf(plan).length > 1 && !halfOf(row);
+
+/**
+ * ແຖວທີ່ມາວຽກແລ້ວ ເມື່ອແຜນຂອງມື້ປ່ຽນ (ຕາຕະລາງກະ, ກະເພີ່ມ, ຍົກເລີກລາເຄິ່ງມື້): ຄິດມາຊ້າ / ອອກກ່ອນ ໃໝ່.
+ * ແຜນມີຫຼາຍຊ່ວງ = ຈັດເວລາທີ່ສະແກນເຂົ້າຊ່ວງ (mergeParts); ກັບມາເປັນ 1 ຊ່ວງ = ລວມເປັນເຂົ້າທຳອິດ – ອອກລ່າສຸດ (ລຶບຊ່ວງ)
+ */
+export const replanValues = (row: Attendance, plan: DayPlan, half: number | null = halfOf(row)) => {
+  const date = String(row.work_date);
+  if (blocksOf(plan).length > 1 && !half) {
+    return { shift_id: plan.shift?._uuid ?? null, ...summaryOf(withLateEarly(mergeParts(blocksOf(plan), row), date, plan.workday)) };
+  }
+  const stored = partsOfRow(row);
+  const merged = stored ? { ...summaryOf(stored), parts: null } : null;
+  const checkIn = merged ? merged.check_in : row.check_in;
+  const checkOut = merged ? merged.check_out : row.check_out;
+  return {
+    shift_id: plan.shift?._uuid ?? null,
+    ...(merged ?? {}),
+    ...lateEarlyOf(plan.rules, date, checkIn, checkOut, plan.workday, half),
+  };
 };
 
 /** ກະກາງຄືນ: ສະແກນອອກໄດ້ຮອດ (ນາທີ) ຫຼັງເວລາເລີກກະ — ກາຍນີ້ = ການສະແກນຂອງມື້ໃໝ່ */
@@ -106,13 +136,23 @@ const activeDayOf = async (employee: any, now: moment.Moment) => {
   const yesterday = now.clone().subtract(1, "day").format("YYYY-MM-DD");
   const sched = await loadSchedule(yesterday, today, [employee._uuid]);
   const previous = planOf(sched, employee, yesterday);
-  if (previous.shift && previous.rules.overnight) {
-    const { e } = windowOf(previous.rules);
+  // ຊ່ວງສຸດທ້າຍຂອງມື້ວານເລີກຫຼັງທ່ຽງຄືນ (ກະກາງຄືນ ຫຼື ກະເພີ່ມກາງຄືນ)
+  const e = Math.max(...blocksOf(previous).map((b) => b.e));
+  if ((previous.shift || previous.extra) && e >= 1440) {
     const at = minutesSince(yesterday, now.toDate()) ?? 0;
     if (at <= e + OVERNIGHT_OUT_WINDOW) {
       const row = await Attendance.findOne({ where: { employee_id: employee._uuid, work_date: yesterday } });
-      if (row?.check_in && Number(row.status) === PRESENT) return { date: yesterday, plan: previous, sched, row };
-      if (!row && previous.workday && at <= e) return { date: yesterday, plan: previous, sched, row: null };
+      if (multiPartDay(previous, row)) {
+        // ຫຼາຍຊ່ວງ: ເປັນຂອງມື້ວານ ສະເພາະເມື່ອຍັງຢູ່ໃນຊ່ວງ ຫຼື ມີຊ່ວງທີ່ຍັງບໍ່ໝົດເວລາ (ສະແກນຄົບແລ້ວ = ການສະແກນຂອງມື້ໃໝ່)
+        const parts = mergeParts(blocksOf(previous), row);
+        const next = nextScanOf(parts, at);
+        if (previous.workday && next && !next.again && (next.type === "out" || at < parts[next.index].e)) {
+          return { date: yesterday, plan: previous, sched, row };
+        }
+      } else {
+        if (row?.check_in && Number(row.status) === PRESENT) return { date: yesterday, plan: previous, sched, row };
+        if (!row && previous.workday && at <= e) return { date: yesterday, plan: previous, sched, row: null };
+      }
     }
   }
   const row = await Attendance.findOne({ where: { employee_id: employee._uuid, work_date: today } });
@@ -120,15 +160,21 @@ const activeDayOf = async (employee: any, now: moment.Moment) => {
 };
 
 /** ກະຂອງມື້ (ຫຍໍ້) ສຳລັບ response */
-const planRef = (plan: DayPlan) => ({
-  workday: plan.workday,
-  shift: plan.shift,
-  work_start: plan.rules.start,
-  work_end: plan.rules.end,
-  break_start: plan.rules.breakStart,
-  break_end: plan.rules.breakEnd,
-  overnight: plan.rules.overnight,
-});
+const planRef = (plan: DayPlan) => {
+  const blocks = blocksOf(plan);
+  return {
+    workday: plan.workday,
+    shift: plan.shift,
+    work_start: plan.rules.start,
+    work_end: plan.rules.end,
+    break_start: plan.rules.breakStart,
+    break_end: plan.rules.breakEnd,
+    overnight: plan.rules.overnight,
+    // ກະເພີ່ມ ແລະ ຊ່ວງທີ່ຕ້ອງສະແກນ (ຫຼາຍກວ່າ 1 = ສະແກນແຍກແຕ່ລະຊ່ວງ; 1 ຊ່ວງ = null)
+    extra: plan.extra,
+    blocks: blocks.length > 1 ? blocks.map(blockRef) : null,
+  };
+};
 
 /** ຕົວກັ່ນສາຂາຂອງໜ້າ HR: "" / undefined = ທຸກແຫ່ງ, 0 = ສຳນັກງານໃຫຍ່, N = ສາຂາ N (ບໍລິສັດບໍ່ເປີດສາຂາ = ບໍ່ກັ່ນ) */
 const branchFilterOf = (raw: unknown, sched: Schedule) => {
@@ -304,8 +350,29 @@ export const scanAttendance = async (req: Request, res: Response) => {
       const checkIn = { in_latitude: lat, in_longitude: lng, in_distance: distance, in_accuracy: accuracy, in_branch_id: zone.branch_id };
       let saved: Attendance;
       let kind: "in" | "out";
+      /** ມື້ທີ່ມີຫຼາຍຊ່ວງ: ຊ່ວງທີ່ສະແກນ (ຂໍ້ຄວາມຕອບ ແລະ ນາທີຊ້າ / ກ່ອນ ຂອງຊ່ວງນັ້ນ) */
+      let scannedPart: { parts: DayPart[]; index: number } | null = null;
 
-      if (!row || !row.check_in) {
+      if (multiPartDay(plan, row)) {
+        // ກະແບ່ງ 2 ຊ່ວງ / ກະເພີ່ມ: ລະບົບເລືອກຊ່ວງເອງ — type ຂອງ app ລຸ້ນເກົ່າ (ຮູ້ແຕ່ເຂົ້າ / ອອກ ຂອງມື້) ໃຊ້ກັນກົດເຂົ້າຊ້ຳເທົ່ານັ້ນ
+        const parts = mergeParts(blocksOf(plan), row);
+        const next = nextScanOf(parts, minutesSince(date, at) ?? 0);
+        if (!next) return reject("ສະແກນຄົບທຸກຊ່ວງຂອງມື້ນີ້ແລ້ວ");
+        const current = parts[next.index];
+        if (type === "in" && next.type === "out") {
+          return reject(next.again ? "ສະແກນຄົບທຸກຊ່ວງຂອງມື້ນີ້ແລ້ວ" : `ສະແກນເຂົ້າ${partLabel(parts, next.index)} ແລ້ວ ເວລາ ${clockOf(current.in)}`);
+        }
+        if (next.type === "out" && !next.again && current.in && now.diff(moment(current.in), "seconds") < MIN_GAP_SECONDS) {
+          return reject(`ຫາກໍ່ສະແກນເຂົ້າ ເວລາ ${clockOf(current.in)} — ສະແກນອອກພາຍຫຼັງ`);
+        }
+        kind = next.type;
+        const updated = applyScan(parts, next, at, { latitude: lat, longitude: lng, distance, branch_id: zone.branch_id }, date, workday);
+        scannedPart = { parts: updated, index: next.index };
+        const values = { ...summaryOf(updated), status: PRESENT, shift_id: shiftId };
+        saved = row
+          ? await row.update({ ...values, updatedAt: new Date() }, { transaction: t })
+          : await Attendance.create({ employee_id: employee._uuid, work_date: date, ...values, source: BY_SCAN }, { transaction: t });
+      } else if (!row || !row.check_in) {
         if (type === "out") return reject("ຍັງບໍ່ໄດ້ສະແກນເຂົ້າວຽກມື້ນີ້");
         kind = "in";
         // ມື້ລາເຄິ່ງມື້ (ອະນຸມັດແລ້ວ): ເຄິ່ງທີ່ລາຍັງຢູ່ (half_leave), ມາຊ້າທຽບສະເພາະເຄິ່ງທີ່ຕ້ອງມາວຽກ
@@ -336,16 +403,20 @@ export const scanAttendance = async (req: Request, res: Response) => {
       void syncDraftPayrollForDates([date], [employee._uuid]);
 
       const record = selfAttendance(saved, noScanOf(employee));
+      const part = scannedPart ? record?.parts?.[scannedPart.index] ?? null : null;
+      const label = scannedPart ? ` ${partLabel(scannedPart.parts, scannedPart.index)} ` : "";
       res.status(200).json({
-        message: kind === "in" ? "ສະແກນເຂົ້າວຽກສຳເລັດ" : "ສະແກນອອກວຽກສຳເລັດ",
+        message: kind === "in" ? `ສະແກນເຂົ້າວຽກ${label}ສຳເລັດ` : `ສະແກນອອກວຽກ${label}ສຳເລັດ`,
         data: {
           type: kind,
           date,
           time: now.format("HH:mm"),
           distance,
           workday,
-          late_minutes: record?.late_minutes ?? 0,
-          early_minutes: record?.early_minutes ?? 0,
+          // ມື້ຫຼາຍຊ່ວງ: ຊ້າ / ກ່ອນ ຂອງຊ່ວງທີ່ຫາກໍ່ສະແກນ (app ເວົ້າ "ມາຊ້າ" ຕາມນີ້)
+          late_minutes: part ? part.late_minutes : record?.late_minutes ?? 0,
+          early_minutes: part ? part.early_minutes : record?.early_minutes ?? 0,
+          part,
           branch: useBranches ? { _uuid: zone.branch_id, name: zone.name } : null,
           shift: plan.shift,
           record,
@@ -404,6 +475,10 @@ export const getMyAttendance = async (req: Request, res: Response) => {
     const { stats, states, plans } = monthStatsOf(emp, rows, dates, sched, today, settings.late_grace_minutes);
     const zone = zones?.own ?? null;
     const { plan } = active;
+    // ມື້ນີ້ສະແກນຫຼາຍຊ່ວງ: ຊ່ວງຂອງມື້ (ລວມທີ່ສະແກນແລ້ວ) ແລະ ການສະແກນຄັ້ງຕໍ່ໄປ — app ໃຊ້ຕັ້ງປຸ່ມ ເຂົ້າ / ອອກ
+    const multi = multiPartDay(plan, active.row);
+    const todayParts = multi ? mergeParts(blocksOf(plan), active.row) : null;
+    const nextScan = todayParts ? nextScanOf(todayParts, minutesSince(active.date, nowLao().toDate()) ?? 0) : null;
     const usual = usualScheduleOf(sched, emp, today);
     const noScan = noScanOf(emp);
 
@@ -436,6 +511,12 @@ export const getMyAttendance = async (req: Request, res: Response) => {
         record: selfAttendance(active.row, noScan),
         // ລາເຄິ່ງມື້ມື້ນີ້: ເຄິ່ງທີ່ລາ + ເວລາທີ່ຕ້ອງມາວຽກ
         half: halfRefOf(plan.rules, active.row),
+        extra: plan.extra,
+        // ຄົນທີ່ບໍ່ຕ້ອງສະແກນ ບໍ່ມີມາຊ້າ / ອອກກ່ອນ (ຄື record)
+        parts: todayParts?.map((p, i) => ({ ...partRef(p, i, active.date), ...(noScan ? { late_minutes: 0, early_minutes: 0 } : {}) })) ?? null,
+        next_scan: nextScan && todayParts
+          ? { type: nextScan.type, part: nextScan.index, again: nextScan.again, label: partLabel(todayParts, nextScan.index) }
+          : null,
       },
       schedule: {
         work_start: usual.rules.start,
@@ -449,7 +530,7 @@ export const getMyAttendance = async (req: Request, res: Response) => {
       },
       week: week.map((date) => {
         const p = planOf(sched, emp, date);
-        return { date, workday: p.workday, holiday: p.holiday, shift: p.shift };
+        return { date, workday: p.workday, holiday: p.holiday, shift: p.shift, extra: p.extra };
       }),
       period,
       days: dates.map((date, i) => ({
@@ -457,6 +538,9 @@ export const getMyAttendance = async (req: Request, res: Response) => {
         workday: plans[i].workday,
         holiday: plans[i].holiday,
         shift: plans[i].shift,
+        extra: plans[i].extra,
+        // ຊ່ວງທີ່ຕ້ອງສະແກນ (ກະແບ່ງ / ກະເພີ່ມ) — app ໃຫ້ເລືອກຊ່ວງຕອນແຈ້ງລືມສະແກນ; 1 ຊ່ວງ = null
+        blocks: blocksOf(plans[i]).length > 1 && !halfOf(rows.get(date)) ? blocksOf(plans[i]).map(blockRef) : null,
         state: states[i],
         record: selfAttendance(rows.get(date), noScan),
         half: halfRefOf(plans[i].rules, rows.get(date)),
@@ -558,6 +642,8 @@ export const getMonthlyAttendance = async (req: Request, res: Response) => {
         states,
         ...(halves.some(Boolean) ? { halves } : {}),
         ...(sched.useShifts ? { shift_ids: plans.map((p) => p.shift?._uuid ?? null) } : {}),
+        // ກະເພີ່ມຂອງແຕ່ລະມື້ — ສົ່ງສະເພາະຄົນທີ່ມີ
+        ...(plans.some((p) => p.extra) ? { extra_ids: plans.map((p) => p.extra?._uuid ?? null) } : {}),
       };
     });
 
@@ -644,9 +730,11 @@ export const getEmployeeAttendance = async (req: Request, res: Response) => {
 };
 
 /**
- * POST /attendance/save { employee_id, work_date, status, check_in?, check_out?, note? } — HR ບັນທຶກ/ແກ້ໄຂແທນ
+ * POST /attendance/save { employee_id, work_date, status, check_in?, check_out?, parts?, note? } — HR ບັນທຶກ/ແກ້ໄຂແທນ
  * (1 ແຖວ ຕໍ່ ຄົນ ຕໍ່ ມື້). ມາວຽກ = ຕ້ອງມີເວລາເຂົ້າ "HH:mm" (ເວລາອອກບໍ່ບັງຄັບ ແຕ່ຕ້ອງຫຼັງເວລາເຂົ້າ — ກະຂ້າມທ່ຽງຄືນ:
- * ເວລາອອກກ່ອນເວລາເຂົ້າ = ມື້ຖັດໄປ); ລາພັກ = ບໍ່ມີເວລາ
+ * ເວລາອອກກ່ອນເວລາເຂົ້າ = ມື້ຖັດໄປ); ລາພັກ = ບໍ່ມີເວລາ.
+ * ມື້ທີ່ມີຫຼາຍຊ່ວງ (ກະແບ່ງ 2 ຊ່ວງ / ກະເພີ່ມ): parts = [{ s, e, extra, check_in?, check_out? }] — ເວລາຂອງແຕ່ລະຊ່ວງ
+ * (s / e / extra ຂອງຊ່ວງຈາກ plan.blocks ຫຼື record.parts), ຢ່າງໜ້ອຍ 1 ຊ່ວງຕ້ອງມີເວລາເຂົ້າ
  */
 export const saveAttendance = async (req: Request, res: Response) => {
   try {
@@ -664,6 +752,27 @@ export const saveAttendance = async (req: Request, res: Response) => {
     if (await paidPeriod(date)) return fail(lockedMessage(date));
 
     const plan = planOf(await loadSchedule(date, date, [employeeId]), employee, date);
+    const row = await Attendance.findOne({ where: { employee_id: employeeId, work_date: date } });
+    const note = String(body.note ?? "").trim().slice(0, 255) || null;
+    const actor = Number(actorOf(req)) || null;
+
+    // ມື້ຫຼາຍຊ່ວງ: ເວລາເຂົ້າ-ອອກ ມາເປັນລາຍຊ່ວງ (partsFromInput ກວດເອງ) — ບໍ່ມີ check_in / check_out ຂອງມື້
+    if (status === PRESENT && Array.isArray(body.parts) && multiPartDay(plan, row)) {
+      const parts = partsFromInput(mergeParts(blocksOf(plan), row), body.parts, date);
+      if (typeof parts === "string") return fail(parts);
+      const values = {
+        ...summaryOf(withLateEarly(parts, date, plan.workday)),
+        half_leave: null, half_leave_status: null,
+        status, source: BY_HR, shift_id: plan.shift?._uuid ?? null, note, updatedbyid: actor,
+      };
+      const saved = row
+        ? await row.update({ ...values, updatedAt: new Date() })
+        : await Attendance.create({ employee_id: employeeId, work_date: date, ...values });
+      await syncDraftPayrollForDates([date], [employeeId]);
+      res.status(200).json({ message: "Successfully saved attendance", data: presentAttendance(saved) });
+      return;
+    }
+
     const inText = String(body.check_in ?? "").trim();
     const outText = String(body.check_out ?? "").trim();
     const nextDay = status === PRESENT && !!outText && outIsNextDay(plan.rules, inText, outText);
@@ -673,7 +782,6 @@ export const saveAttendance = async (req: Request, res: Response) => {
       if (outText && outText <= inText && !nextDay) return fail("ເວລາອອກວຽກຕ້ອງຫຼັງເວລາເຂົ້າວຽກ");
     }
 
-    const row = await Attendance.findOne({ where: { employee_id: employeeId, work_date: date } });
     // ເວລາເທົ່າເດີມ = ຮັກສາເວລາຈິງຂອງການສະແກນ (ວິນາທີ), ພິກັດ ແລະ ສາຂາໄວ້
     const cleared = (prefix: "in" | "out") => ({
       [`${prefix}_latitude`]: null, [`${prefix}_longitude`]: null, [`${prefix}_distance`]: null, [`${prefix}_accuracy`]: null, [`${prefix}_branch_id`]: null,
@@ -692,11 +800,13 @@ export const saveAttendance = async (req: Request, res: Response) => {
       ...times,
       ...(status === PRESENT ? lateEarlyOf(plan.rules, date, times.check_in, times.check_out, plan.workday, half) : { late_minutes: 0, early_minutes: 0 }),
       ...(half ? {} : { half_leave: null, half_leave_status: null }),
+      // 1 ຊ່ວງ (ຫຼື ລາພັກ) — ລຶບຊ່ວງເກົ່າອອກ
+      parts: null,
       status,
       source: BY_HR,
       shift_id: plan.shift?._uuid ?? null,
-      note: String(body.note ?? "").trim().slice(0, 255) || null,
-      updatedbyid: Number(actorOf(req)) || null,
+      note,
+      updatedbyid: actor,
     };
     const saved = row
       ? await row.update({ ...values, updatedAt: new Date() })
@@ -707,6 +817,42 @@ export const saveAttendance = async (req: Request, res: Response) => {
     sendError(res, error, "Error saving attendance");
   }
 };
+
+/**
+ * ເວລາທີ່ HR / ຄຳຮ້ອງປ້ອນໃຫ້ແຕ່ລະຊ່ວງ ([{ s, e, extra, check_in?, check_out? }] — "HH:mm") → ຊ່ວງໃໝ່ (ຍັງບໍ່ຄິດຊ້າ/ກ່ອນ).
+ * ເວລາເທົ່າເດີມ = ຮັກສາເວລາຈິງຂອງການສະແກນ ແລະ ພິກັດ; ຊ່ວງທີ່ບໍ່ສົ່ງມາ = ຄືເກົ່າ. ຜິດ = ຂໍ້ຄວາມ error
+ */
+export const partsFromInput = (current: DayPart[], input: any[], date: string): DayPart[] | string => {
+  const parts = current.map((p) => ({ ...p }));
+  for (const item of input) {
+    const index = parts.findIndex((p) => p.s === Number(item?.s) && p.e === Number(item?.e) && p.extra === !!item?.extra);
+    if (index < 0) return "ຊ່ວງເວລາບໍ່ກົງກັບກະຂອງມື້ນີ້ — ໂຫຼດໜ້າໃໝ່ແລ້ວລອງອີກຄັ້ງ";
+    const p = parts[index];
+    const label = partLabel(parts, index);
+    const inText = String(item?.check_in ?? "").trim();
+    const outText = String(item?.check_out ?? "").trim();
+    if (inText && !HHMM.test(inText)) return `${label}: ເວລາເຂົ້າບໍ່ຖືກຕ້ອງ (HH:mm)`;
+    if (outText && !HHMM.test(outText)) return `${label}: ເວລາອອກບໍ່ຖືກຕ້ອງ (HH:mm)`;
+    if (outText && !inText) return `${label}: ປ້ອນເວລາເຂົ້າກ່ອນ`;
+    const inMin = inText ? dayMinutesOf(inText, p) : null;
+    const outMin = outText ? dayMinutesOf(outText, p) : null;
+    if (inMin !== null && outMin !== null && outMin <= inMin) return `${label}: ເວລາອອກຕ້ອງຫຼັງເວລາເຂົ້າ`;
+    if (!(inText && clockOf(p.in) === inText)) {
+      Object.assign(p, { in: inMin === null ? null : atDayMinutes(date, inMin).toISOString(), ...placeOf("in") });
+    }
+    if (!(outText && clockOf(p.out) === outText)) {
+      Object.assign(p, { out: outMin === null ? null : atDayMinutes(date, outMin).toISOString(), ...placeOf("out") });
+    }
+  }
+  if (!parts.some((p) => p.in)) return "ກະລຸນາປ້ອນເວລາເຂົ້າວຽກຢ່າງໜ້ອຍ 1 ຊ່ວງ";
+  return parts;
+};
+
+/** ລຶບພິກັດ / ສາຂາ ຂອງການສະແກນເຂົ້າ ຫຼື ອອກ (HR ປ່ຽນເວລາ) */
+const placeOf = (prefix: "in" | "out") => ({
+  [`${prefix}_latitude`]: NO_PLACE.latitude, [`${prefix}_longitude`]: NO_PLACE.longitude,
+  [`${prefix}_distance`]: NO_PLACE.distance, [`${prefix}_branch_id`]: NO_PLACE.branch_id,
+});
 
 /** DELETE /attendance/:id — ລຶບແຖວ (ມື້ເຮັດວຽກທີ່ບໍ່ມີແຖວ = ຂາດວຽກ) */
 export const deleteAttendance = async (req: Request<{ id: string }>, res: Response) => {

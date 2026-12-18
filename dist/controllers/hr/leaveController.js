@@ -1120,7 +1120,8 @@ const revokeLeave = async (req, res) => {
                 await day.update({
                     half_leave: null,
                     half_leave_status: null,
-                    ...(0, workCalendar_1.lateEarlyOf)(plan.rules, String(day.work_date), day.check_in, day.check_out, plan.workday),
+                    // ບໍ່ມີລາເຄິ່ງມື້ແລ້ວ — ມື້ຫຼາຍຊ່ວງ (ກະແບ່ງ / ກະເພີ່ມ) ກັບມາຄິດແຕ່ລະຊ່ວງ
+                    ...(0, attendanceController_1.replanValues)(day, plan, null),
                     updatedAt: new Date(),
                 }, { transaction: t });
             }

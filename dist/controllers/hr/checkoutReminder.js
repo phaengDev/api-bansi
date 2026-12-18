@@ -12,6 +12,7 @@ const notification_1 = __importDefault(require("../../models/notification"));
 const notificationController_1 = require("./notificationController");
 const workCalendar_1 = require("./workCalendar");
 const workSchedule_1 = require("./workSchedule");
+const dayParts_1 = require("./dayParts");
 const tenantSchema_1 = require("../../utils/tenantSchema");
 const tenant_1 = require("../../utils/tenant");
 /** ເປີດ server ຊ້າກວ່າເວລາເລີກວຽກເກີນນີ້ (ນາທີ) = ບໍ່ເຕືອນຍ້ອນຫຼັງ */
@@ -27,7 +28,7 @@ const remindCheckout = async () => {
     const yesterday = now.clone().subtract(1, "day").format("YYYY-MM-DD");
     const open = await attendance_1.default.findAll({
         where: { work_date: { [sequelize_1.Op.in]: [yesterday, today] }, status: workCalendar_1.PRESENT, check_in: { [sequelize_1.Op.ne]: null }, check_out: null },
-        attributes: ["employee_id", "work_date"],
+        attributes: ["employee_id", "work_date", "parts"],
         raw: true,
     });
     if (!open.length)
@@ -42,31 +43,34 @@ const remindCheckout = async () => {
         (0, workSchedule_1.loadSchedule)(yesterday, today, ids),
     ]);
     const byId = new Map(people.map((e) => [e._uuid, e]));
-    // ຮອດເວລາເລີກແລ້ວ ແລະ ບໍ່ເກີນ LATE_LIMIT ນາທີ
-    const due = open.filter((a) => {
+    // ຮອດເວລາເລີກແລ້ວ ແລະ ບໍ່ເກີນ LATE_LIMIT ນາທີ — ມື້ຫຼາຍຊ່ວງ (ກະແບ່ງ / ກະເພີ່ມ) = ເວລາເລີກຂອງຊ່ວງທີ່ກຳລັງເຮັດ
+    // (ເຊັ່ນ ກະເພີ່ມ 18:00–22:00 ບໍ່ເຕືອນຕອນ 17:00), ref ແຍກແຕ່ລະຊ່ວງ — ເຕືອນໄດ້ທຸກຊ່ວງ
+    const due = open.flatMap((a) => {
         const emp = byId.get(Number(a.employee_id));
         const date = String(a.work_date);
         if (!emp || !(0, workCalendar_1.employedOn)(emp, date))
-            return false;
-        const past = ((0, workCalendar_1.minutesSince)(date, now.toDate()) ?? 0) - (0, workCalendar_1.windowOf)((0, workSchedule_1.planOf)(sched, emp, date).rules).e;
-        return past >= 0 && past <= LATE_LIMIT;
+            return [];
+        const part = (0, dayParts_1.partsOfRow)(a)?.find((p) => p.in && !p.out);
+        const end = part ? part.e : (0, workCalendar_1.windowOf)((0, workSchedule_1.planOf)(sched, emp, date).rules).e;
+        const past = ((0, workCalendar_1.minutesSince)(date, now.toDate()) ?? 0) - end;
+        return past >= 0 && past <= LATE_LIMIT ? [{ employee_id: Number(a.employee_id), ref: part ? `checkout:${date}:${part.s}` : `checkout:${date}` }] : [];
     });
     if (!due.length)
         return;
     const sent = await notification_1.default.findAll({
-        where: { ref: { [sequelize_1.Op.in]: [...new Set(due.map((a) => `checkout:${a.work_date}`))] }, employee_id: { [sequelize_1.Op.in]: due.map((a) => Number(a.employee_id)) } },
+        where: { ref: { [sequelize_1.Op.in]: [...new Set(due.map((a) => a.ref))] }, employee_id: { [sequelize_1.Op.in]: due.map((a) => a.employee_id) } },
         attributes: ["employee_id", "ref"],
         raw: true,
     });
     const already = new Set(sent.map((n) => `${n.employee_id}|${n.ref}`));
     await (0, notificationController_1.notify)(due
-        .filter((a) => !already.has(`${a.employee_id}|checkout:${a.work_date}`))
+        .filter((a) => !already.has(`${a.employee_id}|${a.ref}`))
         .map((a) => {
-        const e = byId.get(Number(a.employee_id));
+        const e = byId.get(a.employee_id);
         return {
             employee_id: e._uuid,
             type: "attendance",
-            ref: `checkout:${a.work_date}`,
+            ref: a.ref,
             title: "ຮອດເວລາເລີກວຽກແລ້ວ ⏰",
             body: "ຢ່າລືມກົດອອກວຽກເດີ ເພື່ອບັນທຶກການເຂົ້າ-ອອກວຽກ",
             push: true,

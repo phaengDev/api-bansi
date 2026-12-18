@@ -18,7 +18,7 @@ import { lockedDateChecker } from "./payCycle";
 import { adminJwtConfig } from "../../config/jwtConfig";
 import { actorOf, decodeId, sendError, toDateOnly } from "../bansi/bansiHelpers";
 import { LEAVE_FILE_DIR, originalNameOf, profileUrl, removeQuietly } from "./hrHelpers";
-import { selfEmployee } from "./attendanceController";
+import { replanValues, selfEmployee } from "./attendanceController";
 import { notify } from "./notificationController";
 import { syncDraftPayrollForDates } from "./payrollController";
 import {
@@ -1108,7 +1108,8 @@ export const revokeLeave = async (req: Request<{ id: string }>, res: Response) =
         await day.update({
           half_leave: null,
           half_leave_status: null,
-          ...lateEarlyOf(plan.rules, String(day.work_date), day.check_in, day.check_out, plan.workday),
+          // ບໍ່ມີລາເຄິ່ງມື້ແລ້ວ — ມື້ຫຼາຍຊ່ວງ (ກະແບ່ງ / ກະເພີ່ມ) ກັບມາຄິດແຕ່ລະຊ່ວງ
+          ...replanValues(day, plan, null),
           updatedAt: new Date(),
         }, { transaction: t });
       }

@@ -48,6 +48,10 @@ class PayrollLine extends Model {
   public overtime_mode!: number;
   public shift_days!: number;
   public shift_allowance!: string;
+  public extra_shifts!: number;
+  public extra_shift_minutes!: number;
+  public extra_shift_allowance!: string;
+  public extra_shift_pay!: string;
   public minutes_per_day!: number | null;
   public allowance_auto!: string;
   public allowance_untaxed!: string;
@@ -157,6 +161,12 @@ PayrollLine.init(
     // ເງິນອຸດໜູນກະ (tbl_shift.allowance) — ມື້ທີ່ມາວຽກໃນກະທີ່ມີເງິນອຸດໜູນ ແລະ ຍອດລວມ; ເຂົ້າ gross ເອງ
     shift_days: count(),
     shift_allowance: money(),
+    // ກະເພີ່ມ (ເຮັດ 2 ກະໃນມື້ດຽວ — ບໍ່ແມ່ນ OT): ຈຳນວນກະທີ່ມາເຮັດ, ນາທີລວມຂອງກະເຫຼົ່ານັ້ນ, ເງິນອຸດໜູນຂອງກະເຫຼົ່ານັ້ນ,
+    // ເງິນ = ຄ່າແຮງຕໍ່ຊົ່ວໂມງ × ຊົ່ວໂມງ (100%) + ເງິນອຸດໜູນ — ເຂົ້າ gross (ຄິດອາກອນ ແລະ ປກສ ຄືເງິນເດືອນ)
+    extra_shifts: count(),
+    extra_shift_minutes: count(),
+    extra_shift_allowance: money(),
+    extra_shift_pay: money(),
     // ນາທີເຮັດວຽກຕໍ່ມື້ (ສະເລ່ຍຂອງມື້ເຮັດວຽກໃນເດືອນ ຕາມກະ/ສາຂາ) — ໃຊ້ຄິດຫັກມາຊ້າ; null = ແຖວເກົ່າ (ໃຊ້ເວລາຂອງບໍລິສັດ)
     minutes_per_day: DataTypes.INTEGER,
     // ເງິນອຸດໜູນຕາມປະເພດ (ຕຳແໜ່ງ / ລາຍຄົນ — controllers/hr/payTerms.ts): ລວມ, ສ່ວນທີ່ບໍ່ຄິດອາກອນ, ສ່ວນທີ່ບໍ່ນັບ ປກສ,

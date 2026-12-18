@@ -16,6 +16,9 @@ const employee_1 = __importDefault(require("./employee"));
  * status: 1 ມາວຽກ, 2 ລາພັກ (ໄດ້ເງິນເດືອນ), 3 ລາພັກບໍ່ໄດ້ເງິນເດືອນ; source: 1 ສະແກນ (app), 2 HR ບັນທຶກ/ແກ້ໄຂ.
  * ລາເຄິ່ງມື້: half_leave 1 ລາເຄິ່ງເຊົ້າ / 2 ລາເຄິ່ງບ່າຍ, half_leave_status 2 | 3 (ໄດ້ / ບໍ່ໄດ້ເງິນເດືອນ) — ຕອນອະນຸມັດ status = ລາພັກ,
  * ສະແກນອີກເຄິ່ງແລ້ວ status = 1 (ມາຊ້າ/ອອກກ່ອນ ທຽບສະເພາະເຄິ່ງນັ້ນ); ຜ່ານມື້ໄປບໍ່ສະແກນ = ຂາດເຄິ່ງມື້ (workCalendar.dayStateOf)
+ * ມື້ທີ່ມີຫຼາຍຊ່ວງ (ກະແບ່ງ 2 ຊ່ວງ / ກະເພີ່ມ — workSchedule.blocksOf): parts = JSON ແຕ່ລະຊ່ວງ (ເວລາຂອງຊ່ວງ, ເຂົ້າ, ອອກ, ຊ້າ, ກ່ອນ —
+ * dayParts.ts); check_in / check_out / late / early ຂອງແຖວ = ສະຫຼຸບ (ເຂົ້າທຳອິດ, ອອກຂອງຊ່ວງລ່າສຸດ, ລວມນາທີ) ໃຫ້ທຸກໜ້າເກົ່າໃຊ້ຄືເດີມ.
+ * null = ມື້ປົກກະຕິ (1 ຊ່ວງ)
  */
 class Attendance extends sequelize_1.Model {
 }
@@ -73,6 +76,8 @@ Attendance.init({
     half_leave: sequelize_1.DataTypes.TINYINT,
     /** ເຄິ່ງທີ່ລາ ໄດ້ເງິນເດືອນ (2) ຫຼື ບໍ່ໄດ້ (3) */
     half_leave_status: sequelize_1.DataTypes.TINYINT,
+    /** ຊ່ວງຂອງມື້ທີ່ສະແກນຫຼາຍເທື່ອ (JSON — dayParts.ts); null = 1 ຊ່ວງ */
+    parts: sequelize_1.DataTypes.TEXT,
     updatedbyid: sequelize_1.DataTypes.INTEGER,
     createdAt: {
         type: sequelize_1.DataTypes.DATE,

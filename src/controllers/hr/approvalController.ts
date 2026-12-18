@@ -23,6 +23,7 @@ import { approveCorrection, rejectCorrection } from "./correctionController";
 import { advanceBalances, approveAdvance, rejectAdvance } from "./advanceController";
 import { APPROVAL_FLAGS, ApprovalKind, fullName } from "./approvers";
 import { WORKING } from "./workCalendar";
+import { partLabel, partsOfRow } from "./dayParts";
 import { accountOfEmployee } from "../../queries/session";
 import { BASE_FX, currencyFx, moneyText } from "./payCurrency";
 
@@ -116,7 +117,7 @@ const isPending = (kind: Kind, r: any) => (kind === "team" ? Number(r.status) ==
 /** ສະແກນຂອງມື້ທີ່ຂໍແກ້ (ພະນັກງານ|ວັນທີ → ແຖວ) — query ດຽວສຳລັບທຸກຄຳຂໍ */
 const scansOf = async (rows: any[]) => {
   const scans = rows.length ? await Attendance.findAll({
-    where: { [Op.or]: rows.map((r) => ({ employee_id: r.employee_id, work_date: r.work_date })) }, attributes: ["employee_id", "work_date", "check_in", "check_out"],
+    where: { [Op.or]: rows.map((r) => ({ employee_id: r.employee_id, work_date: r.work_date })) }, attributes: ["employee_id", "work_date", "check_in", "check_out", "parts"],
   }) : [];
   const byDay = new Map<string, Attendance>();
   for (const scan of scans) if (!byDay.has(`${scan.employee_id}|${scan.work_date}`)) byDay.set(`${scan.employee_id}|${scan.work_date}`, scan);
@@ -176,10 +177,15 @@ const itemsOf = async (kind: Kind, rows: any[], me: number) => {
       }
     } else if (kind === "correction") {
       title = `ລືມສະແກນ ${day(r.work_date)}`;
+      // ມື້ຫຼາຍຊ່ວງ (ກະແບ່ງ / ກະເພີ່ມ): ຂໍແກ້ສະເພາະ 1 ຊ່ວງ — ບອກຊ່ວງ ແລະ ເວລາທີ່ສະແກນໄວ້ຂອງຊ່ວງນັ້ນ
+      const part = r.part === null || r.part === undefined ? null : Number(r.part);
+      const parts = part === null ? null : partsOfRow(scanOf ? scanOf(r) : null);
+      if (part !== null) lines.push(parts?.[part] ? partLabel(parts, part) : `ຊ່ວງ ${part + 1}`);
       lines.push(`ຂໍ: ${times(r.check_in, r.check_out)}`);
       if (pending) {
         const scan = scanOf!(r);
-        lines.push(`ສະແກນໄວ້: ${times(clock(scan?.check_in), clock(scan?.check_out))}`);
+        const recorded = parts?.[part!];
+        lines.push(`ສະແກນໄວ້: ${recorded ? times(clock(recorded.in ? new Date(recorded.in) : null), clock(recorded.out ? new Date(recorded.out) : null)) : times(clock(scan?.check_in), clock(scan?.check_out))}`);
       }
     } else if (kind === "movement") {
       // ຜູ້ມີສິດອະນຸມັດເຫັນເງິນເດືອນທີ່ຈະປ່ຽນ (ຕ້ອງໃຊ້ຕັດສິນ)

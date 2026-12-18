@@ -6,6 +6,7 @@ import Notification from "../../models/notification";
 import { notify } from "./notificationController";
 import { ATT_NO_SCAN, PRESENT, WORKING, employedOn, minutesSince, nowLao, windowOf } from "./workCalendar";
 import { loadSchedule, planOf } from "./workSchedule";
+import { partsOfRow } from "./dayParts";
 import { forEachCompany } from "../../utils/tenantSchema";
 import { currentCompanyId } from "../../utils/tenant";
 
@@ -23,7 +24,7 @@ const remindCheckout = async () => {
   const yesterday = now.clone().subtract(1, "day").format("YYYY-MM-DD");
   const open = await Attendance.findAll({
     where: { work_date: { [Op.in]: [yesterday, today] }, status: PRESENT, check_in: { [Op.ne]: null }, check_out: null },
-    attributes: ["employee_id", "work_date"],
+    attributes: ["employee_id", "work_date", "parts"],
     raw: true,
   });
   if (!open.length) return;
@@ -37,30 +38,33 @@ const remindCheckout = async () => {
     loadSchedule(yesterday, today, ids),
   ]);
   const byId = new Map(people.map((e) => [e._uuid, e]));
-  // ຮອດເວລາເລີກແລ້ວ ແລະ ບໍ່ເກີນ LATE_LIMIT ນາທີ
-  const due = open.filter((a) => {
+  // ຮອດເວລາເລີກແລ້ວ ແລະ ບໍ່ເກີນ LATE_LIMIT ນາທີ — ມື້ຫຼາຍຊ່ວງ (ກະແບ່ງ / ກະເພີ່ມ) = ເວລາເລີກຂອງຊ່ວງທີ່ກຳລັງເຮັດ
+  // (ເຊັ່ນ ກະເພີ່ມ 18:00–22:00 ບໍ່ເຕືອນຕອນ 17:00), ref ແຍກແຕ່ລະຊ່ວງ — ເຕືອນໄດ້ທຸກຊ່ວງ
+  const due = open.flatMap((a) => {
     const emp = byId.get(Number(a.employee_id));
     const date = String(a.work_date);
-    if (!emp || !employedOn(emp, date)) return false;
-    const past = (minutesSince(date, now.toDate()) ?? 0) - windowOf(planOf(sched, emp, date).rules).e;
-    return past >= 0 && past <= LATE_LIMIT;
+    if (!emp || !employedOn(emp, date)) return [];
+    const part = partsOfRow(a)?.find((p) => p.in && !p.out);
+    const end = part ? part.e : windowOf(planOf(sched, emp, date).rules).e;
+    const past = (minutesSince(date, now.toDate()) ?? 0) - end;
+    return past >= 0 && past <= LATE_LIMIT ? [{ employee_id: Number(a.employee_id), ref: part ? `checkout:${date}:${part.s}` : `checkout:${date}` }] : [];
   });
   if (!due.length) return;
   const sent = await Notification.findAll({
-    where: { ref: { [Op.in]: [...new Set(due.map((a) => `checkout:${a.work_date}`))] }, employee_id: { [Op.in]: due.map((a) => Number(a.employee_id)) } },
+    where: { ref: { [Op.in]: [...new Set(due.map((a) => a.ref))] }, employee_id: { [Op.in]: due.map((a) => a.employee_id) } },
     attributes: ["employee_id", "ref"],
     raw: true,
   });
   const already = new Set((sent as any[]).map((n) => `${n.employee_id}|${n.ref}`));
   await notify(
     due
-      .filter((a) => !already.has(`${a.employee_id}|checkout:${a.work_date}`))
+      .filter((a) => !already.has(`${a.employee_id}|${a.ref}`))
       .map((a) => {
-        const e = byId.get(Number(a.employee_id))!;
+        const e = byId.get(a.employee_id)!;
         return {
           employee_id: e._uuid,
           type: "attendance",
-          ref: `checkout:${a.work_date}`,
+          ref: a.ref,
           title: "ຮອດເວລາເລີກວຽກແລ້ວ ⏰",
           body: "ຢ່າລືມກົດອອກວຽກເດີ ເພື່ອບັນທຶກການເຂົ້າ-ອອກວຽກ",
           push: true,

@@ -103,7 +103,8 @@ export const dutyWindowOf = (rules: Pick<WorkRules, "start" | "end" | "breakStar
   return half === MORNING_OFF ? { s: hasBreak ? be! : mid, e } : { s, e: hasBreak ? bs! : mid };
 };
 
-const clockText = (minutes: number) => {
+/** ນາທີນັບແຕ່ 00:00 → "HH:mm" (ຫຼັງທ່ຽງຄືນ = ເວລາຂອງມື້ຖັດໄປ) */
+export const clockText = (minutes: number) => {
   const m = ((minutes % 1440) + 1440) % 1440;
   return `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
 };
