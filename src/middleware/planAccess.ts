@@ -54,6 +54,18 @@ export const companyExpired = async (req: Request) => !!req.companyId && isExpir
 
 type Seat = "users" | "employees";
 
+/** ບ່ອນທີ່ຍັງເຫຼືອຕາມແພັກເກດ — null = ບໍ່ຈຳກັດ (ນຳເຂົ້າພະນັກງານຈາກ Excel ກວດທັງໄຟລ໌ເທື່ອດຽວ) */
+export const seatsLeft = async (req: Request, seat: Seat): Promise<{ max: number; used: number; left: number } | null> => {
+  if (!req.companyId) return null;
+  const plan = await planOf(req.companyId);
+  const max = seat === "users" ? plan.maxUsers : plan.maxEmployees;
+  if (max === null) return null;
+  const used = seat === "users"
+    ? await Users.count({ where: { status: 1 } })
+    : await Employee.count({ where: { status: 1, work_status: 1 } });
+  return { max, used, left: Math.max(0, max - used) };
+};
+
 /**
  * ເພີ່ມ / ເປີດຄືນ ບັນຊີຜູ້ໃຊ້ ຫຼື ພະນັກງານທີ່ເຮັດວຽກ ອີກ 1 ຄົນ ເກີນແພັກເກດບໍ — ເກີນ = ຂໍ້ຄວາມ, ບໍ່ເກີນ = null.
  * ນັບສະເພາະບັນຊີທີ່ເປີດໃຊ້ (status 1) / ພະນັກງານທີ່ຍັງເຮັດວຽກ (work_status 1) ຂອງບໍລິສັດນີ້

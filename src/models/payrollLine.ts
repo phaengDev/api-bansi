@@ -71,6 +71,10 @@ class PayrollLine extends Model {
   public tax_lak!: string;
   public late_leave_days!: string;
   public late_leave_type_id!: number | null;
+  public severance_pay!: string;
+  public leave_payout_days!: string;
+  public leave_payout!: string;
+  public resignation_id!: number | null;
   public sso_employer!: string;
   public taxable!: string;
   public tax!: string;
@@ -199,6 +203,11 @@ PayrollLine.init(
     tax_lak: money(),
     late_leave_days: { type: DataTypes.DECIMAL(6, 1), allowNull: false, defaultValue: 0 },
     late_leave_type_id: DataTypes.INTEGER,
+    // ລາອອກໃນຮອບນີ້ (tbl_resignation): ເງິນຊົດເຊີຍ, ມື້ລາພັກທີ່ຈ່າຍຄືນ ແລະ ເງິນ (ຄ່າແຮງຕໍ່ມື້ × ມື້) — ເຂົ້າ gross
+    severance_pay: money(),
+    leave_payout_days: { type: DataTypes.DECIMAL(5, 1), allowNull: false, defaultValue: 0 },
+    leave_payout: money(),
+    resignation_id: DataTypes.INTEGER,
     deduction_mode: mode(),
     sso_mode: mode(),
     tax_mode: mode(),

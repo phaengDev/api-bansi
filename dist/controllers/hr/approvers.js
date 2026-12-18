@@ -9,11 +9,13 @@ const userModel_1 = __importDefault(require("../../models/userModel"));
 const employee_1 = __importDefault(require("../../models/employee"));
 const notificationController_1 = require("./notificationController");
 const workCalendar_1 = require("./workCalendar");
+/** ການລາອອກ (resign) ໃຊ້ສິດດຽວກັບການເຄື່ອນໄຫວພະນັກງານ */
 exports.APPROVAL_FLAGS = {
     leave: "approve_leave",
     correction: "approve_correction",
     advance: "approve_advance",
     movement: "approve_movement",
+    resign: "approve_movement",
 };
 /** ພະນັກງານທີ່ອະນຸມັດປະເພດນີ້ໄດ້ (ບັນຊີໃຊ້ງານຢູ່ + ພະນັກງານຍັງເຮັດວຽກ) */
 const approverIds = async (kind) => {

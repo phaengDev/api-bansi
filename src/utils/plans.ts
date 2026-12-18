@@ -32,8 +32,8 @@ export const MODULES = [
   {
     code: "hr", name_la: "HR", name_en: "HR", icon: "fa-people-group", tone: "sky", requires: [],
     description: "ພະນັກງານ, ເຂົ້າ-ອອກວຽກ / ລາພັກ ຜ່ານ app, ເງິນເດືອນ, ມອບໝາຍວຽກ ແລະ ຜູ້ຊ່ວຍ AI ໃນ app ພະນັກງານ",
-    menus: ["/hr/employees", "/hr/movements", "/hr/attendance", "/hr/payroll", "/hr/tasks", "/me/work", "/me/pay"],
-    api: ["/attendance", "/leave", "/correction", "/overtime", "/shift", "/movement", "/payroll", "/advance", "/allowance", "/welfare", "/task", "/app/ai", "/app/voice"],
+    menus: ["/hr/employees", "/hr/movements", "/hr/resignations", "/hr/attendance", "/hr/payroll", "/hr/tasks", "/me/work", "/me/pay"],
+    api: ["/attendance", "/leave", "/correction", "/overtime", "/shift", "/movement", "/resignation", "/payroll", "/advance", "/allowance", "/welfare", "/task", "/app/ai", "/app/voice"],
   },
   // ສິນເຊື່ອ — ກອບ "ສິນເຊື່ອ ແລະ ເງິນກູ້" (ລວມ ເງິນກູ້ /account/loans); ລົງບັນຊີປ່ອຍກູ້ / ຮັບຊຳລະ → ຕ້ອງມີບັນຊີ
   {

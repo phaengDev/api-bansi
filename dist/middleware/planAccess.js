@@ -3,7 +3,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.seatLimitMessage = exports.companyExpired = exports.appExpiredGuard = exports.moduleGate = void 0;
+exports.seatLimitMessage = exports.seatsLeft = exports.companyExpired = exports.appExpiredGuard = exports.moduleGate = void 0;
 const userModel_1 = __importDefault(require("../models/userModel"));
 const employee_1 = __importDefault(require("../models/employee"));
 const plans_1 = require("../utils/plans");
@@ -58,6 +58,20 @@ exports.appExpiredGuard = appExpiredGuard;
 /** ບໍລິສັດຂອງ request ໝົດອາຍຸແລ້ວບໍ (requirePermission ໃຊ້ປິດການຂຽນ) */
 const companyExpired = async (req) => !!req.companyId && (0, plans_1.isExpired)(await (0, plans_1.planOf)(req.companyId));
 exports.companyExpired = companyExpired;
+/** ບ່ອນທີ່ຍັງເຫຼືອຕາມແພັກເກດ — null = ບໍ່ຈຳກັດ (ນຳເຂົ້າພະນັກງານຈາກ Excel ກວດທັງໄຟລ໌ເທື່ອດຽວ) */
+const seatsLeft = async (req, seat) => {
+    if (!req.companyId)
+        return null;
+    const plan = await (0, plans_1.planOf)(req.companyId);
+    const max = seat === "users" ? plan.maxUsers : plan.maxEmployees;
+    if (max === null)
+        return null;
+    const used = seat === "users"
+        ? await userModel_1.default.count({ where: { status: 1 } })
+        : await employee_1.default.count({ where: { status: 1, work_status: 1 } });
+    return { max, used, left: Math.max(0, max - used) };
+};
+exports.seatsLeft = seatsLeft;
 /**
  * ເພີ່ມ / ເປີດຄືນ ບັນຊີຜູ້ໃຊ້ ຫຼື ພະນັກງານທີ່ເຮັດວຽກ ອີກ 1 ຄົນ ເກີນແພັກເກດບໍ — ເກີນ = ຂໍ້ຄວາມ, ບໍ່ເກີນ = null.
  * ນັບສະເພາະບັນຊີທີ່ເປີດໃຊ້ (status 1) / ພະນັກງານທີ່ຍັງເຮັດວຽກ (work_status 1) ຂອງບໍລິສັດນີ້

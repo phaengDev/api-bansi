@@ -36,7 +36,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.deleteEmployeeDocument = exports.downloadEmployeeDocument = exports.uploadEmployeeDocuments = exports.updateEmployeeDocument = exports.DOC_TYPES = exports.deleteEmployee = exports.updateEmployee = exports.resetAppPassword = exports.createEmployee = exports.setAttendanceMode = exports.getAttendanceModes = exports.getEmployeeOption = exports.updateMyProfilePhoto = exports.getMyEmployee = exports.getEmployees = exports.findFull = void 0;
+exports.deleteEmployeeDocument = exports.downloadEmployeeDocument = exports.uploadEmployeeDocuments = exports.updateEmployeeDocument = exports.DOC_TYPES = exports.deleteEmployee = exports.updateEmployee = exports.resetAppPassword = exports.createEmployee = exports.closeAccountIfResigned = exports.setAttendanceMode = exports.getAttendanceModes = exports.getEmployeeOption = exports.updateMyProfilePhoto = exports.getMyEmployee = exports.getEmployees = exports.findFull = void 0;
 const moment_1 = __importDefault(require("moment"));
 const planAccess_1 = require("../../middleware/planAccess");
 const path_1 = __importDefault(require("path"));
@@ -583,6 +583,7 @@ const closeAccountIfResigned = async (employeeId, status) => {
     await attendanceRequest_1.default.update(closed, pending);
     await (0, advanceController_1.closeAdvancesOfResigned)(employeeId);
 };
+exports.closeAccountIfResigned = closeAccountIfResigned;
 /** POST /employee/create (multipart, ຮູບ field "profile") — emp_code ບໍ່ປ້ອນ = ອອກເລກໃຫ້ */
 const createEmployee = async (req, res) => {
     try {
@@ -607,7 +608,7 @@ const createEmployee = async (req, res) => {
             profile: uploadedProfile(req) ?? null,
             createdbyid: Number((0, bansiHelpers_1.actorOf)(req)) || null,
         });
-        await closeAccountIfResigned(row._uuid, row.work_status);
+        await (0, exports.closeAccountIfResigned)(row._uuid, row.work_status);
         res.status(200).json({ message: "Successfully created employee", data: await (0, exports.findFull)(row._uuid) });
     }
     catch (error) {
@@ -670,7 +671,7 @@ const updateEmployee = async (req, res) => {
         }
         if (oldProfile)
             (0, uploadFile_1.deleteFile)(hrHelpers_1.PROFILE_FOLDER, oldProfile);
-        await closeAccountIfResigned(row._uuid, row.work_status);
+        await (0, exports.closeAccountIfResigned)(row._uuid, row.work_status);
         // ເງິນເດືອນພື້ນຖານ / ບັນຊີທະນາຄານ / ວັນເຂົ້າ-ອອກ ປ່ຽນ = ໃບເງິນເດືອນຮ່າງຂອງຄົນນີ້ຕາມທັນທີ
         await (0, payrollController_1.syncDraftPayrolls)([row._uuid]);
         const advanceBalance = Number(row.work_status) === RESIGNED ? await (0, advanceController_1.advanceBalanceOf)(row._uuid) : 0;

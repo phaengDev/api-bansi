@@ -3,7 +3,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.advancesByEmployee = exports.NO_ADVANCE = exports.ADVANCE_ACTIVE = exports.overtimeByEmployee = exports.NO_OVERTIME = exports.computeLine = exports.lateLeaveDaysOf = exports.LINE_MODES = exports.MODE_ALWAYS = exports.MODE_NONE = exports.MODE_POLICY = exports.MODE_MANUAL = exports.progressiveTax = exports.employeePayFx = exports.payFxOfCompany = exports.loadPayrollSettings = exports.payrollSetting = exports.findPayrollSetting = exports.presentSettings = exports.parseBrackets = exports.otTotals = exports.otFixedOf = exports.OT_PAY_TYPES = exports.OT_PAY_LUMP = exports.OT_PAY_HOURLY = exports.OT_PAY_RATE = exports.otRateOf = exports.OT_KINDS = exports.DEFAULT_SETTINGS = exports.DEFAULT_TAX_BRACKETS = exports.LATE_METHODS = exports.LATE_LEAVE = exports.LATE_MONEY = void 0;
+exports.advancesByEmployee = exports.NO_ADVANCE = exports.ADVANCE_ACTIVE = exports.overtimeByEmployee = exports.NO_OVERTIME = exports.computeLine = exports.lateLeaveDaysOf = exports.LINE_MODES = exports.MODE_ALWAYS = exports.MODE_NONE = exports.MODE_POLICY = exports.MODE_MANUAL = exports.progressiveTax = exports.employeePayFx = exports.payFxOfCompany = exports.loadPayrollSettings = exports.payrollSetting = exports.findPayrollSetting = exports.presentSettings = exports.parseBrackets = exports.otTotals = exports.otFixedOf = exports.OT_PAY_TYPES = exports.OT_PAY_LUMP = exports.OT_PAY_HOURLY = exports.OT_PAY_RATE = exports.otRateOf = exports.OT_KINDS = exports.DEFAULT_SETTINGS = exports.parseSeveranceRates = exports.DEFAULT_SEVERANCE_RATES = exports.DEFAULT_TAX_BRACKETS = exports.LATE_METHODS = exports.LATE_LEAVE = exports.LATE_MONEY = void 0;
 const sequelize_1 = require("sequelize");
 const payrollSetting_1 = __importDefault(require("../../models/payrollSetting"));
 const overtime_1 = __importDefault(require("../../models/overtime"));
@@ -34,6 +34,34 @@ exports.DEFAULT_TAX_BRACKETS = [
     { upto: 65000000, rate: 20 },
     { upto: null, rate: 25 },
 ];
+/**
+ * % ເງິນຊົດເຊີຍເລີ່ມຕົ້ນຕາມເຫດຜົນ (tbl_resignation.kind) — ກົດໝາຍແຮງງານ 2013 ມາດຕາ 90 (ອີງແຫຼ່ງຂ່າວຮອງ — ກວດຄືນກັບສະບັບທາງການ):
+ * ເລີກຈ້າງຍ້ອນຂາດຄວາມສາມາດ / ສຸຂະພາບ / ຫຼຸດພະນັກງານ 10%, ເລີກຈ້າງບໍ່ມີເຫດຜົນພຽງພໍ 15% ຂອງເງິນເດືອນເດືອນສຸດທ້າຍ × ເດືອນທີ່ເຮັດວຽກ;
+ * ລາອອກເອງ, ໝົດສັນຍາ, ໄລ່ອອກຍ້ອນຜິດວິໄນ, ອື່ນໆ = 0. ແຕ່ລະບໍລິສັດແກ້ໄດ້
+ */
+exports.DEFAULT_SEVERANCE_RATES = { 1: 0, 2: 0, 3: 10, 4: 15, 5: 0, 6: 0 };
+/** JSON { "<kind>": % } → ອັດຕາຄົບທຸກເຫດຜົນ (ບໍ່ມີ / ຜິດ = ຄ່າເລີ່ມຕົ້ນ) */
+const parseSeveranceRates = (raw) => {
+    let value = raw;
+    if (typeof raw === "string") {
+        try {
+            value = JSON.parse(raw);
+        }
+        catch {
+            value = null;
+        }
+    }
+    const rates = { ...exports.DEFAULT_SEVERANCE_RATES };
+    if (value && typeof value === "object") {
+        for (const kind of Object.keys(exports.DEFAULT_SEVERANCE_RATES).map(Number)) {
+            const n = Number(value[kind]);
+            if (value[kind] !== undefined && value[kind] !== null && Number.isFinite(n) && n >= 0 && n <= 100)
+                rates[kind] = Math.round(n * 100) / 100;
+        }
+    }
+    return rates;
+};
+exports.parseSeveranceRates = parseSeveranceRates;
 exports.DEFAULT_SETTINGS = {
     sso_enabled: true,
     sso_employee_rate: 5.5,
@@ -58,6 +86,11 @@ exports.DEFAULT_SETTINGS = {
     currency_id: null,
     late_method: exports.LATE_MONEY,
     late_leave_type_id: null,
+    severance_rates: exports.DEFAULT_SEVERANCE_RATES,
+    severance_untaxed: false,
+    severance_no_sso: true,
+    leave_payout: false,
+    leave_payout_type_id: null,
     updatedAt: null,
 };
 /** ປະເພດ OT (tbl_overtime.kind) → ຖັນອັດຕາໃນຕັ້ງຄ່າ */
@@ -163,6 +196,12 @@ const presentSettings = (row) => {
         currency_id: Number(row.currency_id) || null,
         late_method: exports.LATE_METHODS.includes(Number(row.late_method)) ? Number(row.late_method) : exports.LATE_MONEY,
         late_leave_type_id: Number(row.late_leave_type_id) || null,
+        severance_rates: (0, exports.parseSeveranceRates)(row.severance_rates),
+        severance_untaxed: Number(row.severance_untaxed) === 1,
+        // ແຖວເກົ່າທີ່ຍັງບໍ່ມີຖັນ = ບໍ່ນັບ ປກສ (ຄ່າເລີ່ມຕົ້ນ)
+        severance_no_sso: row.severance_no_sso === undefined || row.severance_no_sso === null ? true : Number(row.severance_no_sso) === 1,
+        leave_payout: Number(row.leave_payout) === 1,
+        leave_payout_type_id: Number(row.leave_payout_type_id) || null,
         updatedAt: row.updatedAt ?? null,
     };
 };
@@ -242,8 +281,10 @@ exports.lateLeaveDaysOf = lateLeaveDaysOf;
  * - ລ່ວງເວລາ = ຄ່າແຮງຕໍ່ມື້ ÷ ຊົ່ວໂມງຕໍ່ມື້ × ຊົ່ວໂມງຄູນອັດຕາ + OT ທີ່ກຳນົດເງິນເອງ (ຫຼື ຈຳນວນທີ່ປ້ອນເອງທັງໝົດ)
  * - ກະເພີ່ມ = ຄ່າແຮງຕໍ່ຊົ່ວໂມງ (ຄືກັບ OT) × ຊົ່ວໂມງຂອງກະເພີ່ມທີ່ມາເຮັດ × 100% + ເງິນອຸດໜູນຂອງກະເຫຼົ່ານັ້ນ
  * - ເງິນເດືອນປ່ຽນກາງເດືອນ: ເງິນເດືອນຕາມວັນ = prorated_base (ແບ່ງຕາມມື້ — payTerms), ຄ່າແຮງຕໍ່ມື້ = ເງິນເດືອນສະເລ່ຍ ÷ ມື້ເຮັດວຽກ
- * - gross = ເງິນເດືອນຕາມວັນ − ຫັກ + ເງິນອຸດໜູນ (ຕາມປະເພດ + ປ້ອນເອງ) + ລ່ວງເວລາ + ເງິນອຸດໜູນກະ + ກະເພີ່ມ + ໂບນັດ
- * - ປກສ ຄິດຈາກ gross − ເງິນອຸດໜູນທີ່ບໍ່ນັບ ປກສ (ບໍ່ເກີນເພດານ); ອາກອນຄິດຈາກ gross − ປກສ ພະນັກງານ − ເງິນອຸດໜູນທີ່ບໍ່ຄິດອາກອນ (− ລ່ວງເວລາທີ່ຍົກເວັ້ນ)
+ * - ລາອອກໃນຮອບ: ເງິນຊົດເຊີຍ (ຈາກການລາອອກ) + ຈ່າຍຄືນມື້ລາພັກ = ຄ່າແຮງຕໍ່ມື້ × ມື້ລາທີ່ເຫຼືອ
+ * - gross = ເງິນເດືອນຕາມວັນ − ຫັກ + ເງິນອຸດໜູນ (ຕາມປະເພດ + ປ້ອນເອງ) + ລ່ວງເວລາ + ເງິນອຸດໜູນກະ + ກະເພີ່ມ + ໂບນັດ + ເງິນຊົດເຊີຍ + ມື້ລາຈ່າຍຄືນ
+ * - ປກສ ຄິດຈາກ gross − ເງິນອຸດໜູນທີ່ບໍ່ນັບ ປກສ (− ເງິນຊົດເຊີຍ ເມື່ອບໍລິສັດຕັ້ງບໍ່ນັບ) (ບໍ່ເກີນເພດານ);
+ *   ອາກອນຄິດຈາກ gross − ປກສ ພະນັກງານ − ເງິນອຸດໜູນທີ່ບໍ່ຄິດອາກອນ (− ລ່ວງເວລາທີ່ຍົກເວັ້ນ, − ເງິນຊົດເຊີຍ ເມື່ອຕັ້ງບໍ່ຄິດອາກອນ)
  *   — ຄິດເປັນກີບ (ໃບສະກຸນອື່ນ: × fx.rate ກ່ອນ, ຜົນ ÷ fx.rate ກັບມາຫັກ) ແລະ ເກັບຍອດກີບໄວ້ໃນ *_lak
  * - ແຕ່ລະກຸ່ມ (ຂາດ/ຊ້າ, ປກສ, ອາກອນ) ຕາມ *_mode ຂອງຄົນນັ້ນ: ຕາມນະໂຍບາຍບໍລິສັດ (ປິດ = 0), ຫັກສະເໝີ, ບໍ່ຫັກ ຫຼື ປ້ອນເອງ
  *   (ປ້ອນເອງ = ເປັນສະກຸນຂອງໃບ)
@@ -299,9 +340,12 @@ const computeLine = (line, settings, minutesPerDay, fx = payCurrency_1.BASE_FX) 
         ? round((daily / Math.max(1, settings.ot_hours_per_day)) * (extraMinutes / 60)) + money(line.extra_shift_allowance)
         : 0;
     const allowance_auto = money(line.allowance_auto);
-    const gross = round(base_pay - absence_deduction - late_deduction + allowance + allowance_auto + overtime + shift_allowance + extra_shift_pay + bonus);
+    const severance_pay = money(line.severance_pay);
+    const leaveDays = Math.max(0, Number(line.leave_payout_days) || 0);
+    const leave_payout = leaveDays > 0 ? round(daily * leaveDays) : 0;
+    const gross = round(base_pay - absence_deduction - late_deduction + allowance + allowance_auto + overtime + shift_allowance + extra_shift_pay + bonus + severance_pay + leave_payout);
     // ປກສ ເປັນກີບ: ເງິນເດືອນທີ່ນັບ (ກີບ) ບໍ່ເກີນເພດານ × ອັດຕາ %
-    const ssoGross = Math.max(0, gross - Math.min(money(line.allowance_no_sso), allowance_auto));
+    const ssoGross = Math.max(0, gross - Math.min(money(line.allowance_no_sso), allowance_auto) - (settings.severance_no_sso ? severance_pay : 0));
     const ssoGrossKip = toKip(ssoGross);
     const sso_base_lak = settings.sso_salary_cap > 0 ? Math.min(ssoGrossKip, settings.sso_salary_cap) : ssoGrossKip;
     const ssoPolicy = usesPolicy(line.sso_mode, settings.sso_enabled);
@@ -321,7 +365,8 @@ const computeLine = (line, settings, minutesPerDay, fx = payCurrency_1.BASE_FX) 
     const gross_lak = toKip(gross);
     const otFree = settings.ot_tax_free_salary > 0 && toKip(basic) <= settings.ot_tax_free_salary ? overtime : 0;
     const untaxed = Math.min(money(line.allowance_untaxed), allowance_auto);
-    const taxable_lak = Math.max(0, gross_lak - ssoEmployee.lak - toKip(otFree) - toKip(untaxed));
+    const severanceUntaxed = settings.severance_untaxed ? toKip(severance_pay) : 0;
+    const taxable_lak = Math.max(0, gross_lak - ssoEmployee.lak - toKip(otFree) - toKip(untaxed) - severanceUntaxed);
     let tax;
     let tax_lak;
     if (Number(line.tax_mode) === exports.MODE_MANUAL) {
@@ -345,7 +390,8 @@ const computeLine = (line, settings, minutesPerDay, fx = payCurrency_1.BASE_FX) 
         : Math.min(money(line.advance_due), Math.max(0, beforeAdvance));
     const net = round(beforeAdvance - advance_deduction);
     return {
-        basic_salary: basic, base_pay, absence_deduction, late_deduction, allowance, allowance_auto, overtime, shift_allowance, extra_shift_pay, bonus, gross,
+        basic_salary: basic, base_pay, absence_deduction, late_deduction, allowance, allowance_auto, overtime, shift_allowance, extra_shift_pay, bonus,
+        severance_pay, leave_payout, gross,
         sso_base: fromKip(sso_base_lak), sso_employee, sso_employer, taxable: fromKip(taxable_lak), tax, other_deduction, advance_deduction, net,
         gross_lak, sso_base_lak, sso_employee_lak: ssoEmployee.lak, sso_employer_lak: ssoEmployer.lak, taxable_lak, tax_lak,
         late_leave_days, late_leave_type_id: late_leave_days > 0 ? settings.late_leave_type_id : null,

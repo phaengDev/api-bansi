@@ -127,6 +127,13 @@ PayrollSetting.init({
     currency_id: sequelize_1.DataTypes.INTEGER,
     late_method: { type: sequelize_1.DataTypes.TINYINT, allowNull: false, defaultValue: 1 },
     late_leave_type_id: sequelize_1.DataTypes.INTEGER,
+    // ລາອອກ (controllers/hr/resignationRules.ts): % ເງິນຊົດເຊີຍຕາມເຫດຜົນ (JSON { "<kind>": % } — ບໍ່ມີ = ຄ່າເລີ່ມຕົ້ນຕາມກົດໝາຍແຮງງານ),
+    // ເງິນຊົດເຊີຍບໍ່ຄິດອາກອນ / ບໍ່ນັບ ປກສ, ຈ່າຍຄືນມື້ລາພັກທີ່ເຫຼືອ (0 ບໍ່ຈ່າຍ / 1 ຈ່າຍ) ຂອງປະເພດລາ leave_payout_type_id
+    severance_rates: sequelize_1.DataTypes.TEXT,
+    severance_untaxed: { type: sequelize_1.DataTypes.TINYINT, allowNull: false, defaultValue: 0 },
+    severance_no_sso: { type: sequelize_1.DataTypes.TINYINT, allowNull: false, defaultValue: 1 },
+    leave_payout: { type: sequelize_1.DataTypes.TINYINT, allowNull: false, defaultValue: 0 },
+    leave_payout_type_id: sequelize_1.DataTypes.INTEGER,
     updatedbyid: sequelize_1.DataTypes.INTEGER,
     createdAt: {
         type: sequelize_1.DataTypes.DATE,

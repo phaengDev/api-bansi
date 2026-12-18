@@ -13,6 +13,7 @@ const notificationController_1 = require("./controllers/hr/notificationControlle
 const myWorkPlanController_1 = require("./controllers/hr/myWorkPlanController");
 const checkoutReminder_1 = require("./controllers/hr/checkoutReminder");
 const movementController_1 = require("./controllers/hr/movementController");
+const resignationController_1 = require("./controllers/hr/resignationController");
 const crmController_1 = require("./controllers/crm/crmController");
 const arapReminder_1 = require("./controllers/bansi/arapReminder");
 const os_1 = require("os");
@@ -70,6 +71,8 @@ async function startServer() {
     (0, checkoutReminder_1.scheduleCheckoutReminders)();
     // ການເຄື່ອນໄຫວພະນັກງານທີ່ອະນຸມັດແລ້ວ ແລະ ຮອດວັນມີຜົນ → ປ່ຽນຂໍ້ມູນພະນັກງານເອງ (ທຸກຊົ່ວໂມງ)
     (0, movementController_1.scheduleMovementApply)();
+    // ການລາອອກທີ່ອະນຸມັດແລ້ວ ແລະ ຜ່ານມື້ສຸດທ້າຍ → ສະຖານະລາອອກ + ປິດບັນຊີ (ທຸກຊົ່ວໂມງ)
+    (0, resignationController_1.scheduleResignationFinish)();
     // CRM: ຮອດມື້ນັດຕິດຕາມໃບສະເໜີລາຄາ → ແຈ້ງເຈົ້າຂອງ + ຜູ້ຕິດຕາມ (ທຸກຊົ່ວໂມງ ຕັ້ງແຕ່ 08:00)
     (0, crmController_1.scheduleCrmReminders)();
     // ລູກໜີ້ / ເຈົ້າໜີ້ ເກີນກຳນົດ / ຄົບມື້ນີ້ / ໃກ້ຄົບ → ແຈ້ງຜູ້ໃຊ້ເວັບທີ່ມີເມນູນັ້ນ (ທຸກມື້ 08:00, ສະເພາະເວັບ)

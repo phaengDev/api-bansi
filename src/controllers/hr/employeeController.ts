@@ -501,7 +501,7 @@ const discardProfile = (req: Request) => {
 };
 
 /** ລາອອກ → ປິດບັນຊີຜູ້ໃຊ້ທີ່ຜູກໄວ້ (login ບໍ່ໄດ້ອີກ) + ຍົກເລີກຄຳຮ້ອງທີ່ຍັງຄ້າງ (ບໍ່ມີໃຜມາອະນຸມັດໃຫ້ຄົນທີ່ອອກແລ້ວ) */
-const closeAccountIfResigned = async (employeeId: number, status: unknown) => {
+export const closeAccountIfResigned = async (employeeId: number, status: unknown) => {
   if (Number(status) !== RESIGNED) return;
   // ລູກທີມຂອງຄົນທີ່ອອກ ໄປລາຍງານຕໍ່ຫົວໜ້າຂອງເຂົາແທນ
   await releaseReports(employeeId);

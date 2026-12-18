@@ -81,28 +81,9 @@ export const updateBank = async (req: Request<{ id: string }>, res: Response) =>
 };
 
 // ========== delete bank =======
-export const deleteBank = async (req: Request<{ id: string }>, res: Response) => {
-    try {
-        const bank_uuid = atob(req.params.id);
-        const bank = await Banks.findByPk(bank_uuid);
-
-        if (!bank) {
-            return res.status(404).json({ error: "Bank not found" });
-        }
-
-        if (bank.logo) {
-            deleteFile("logo", bank.logo);
-        }
-
-        const deleted = await Banks.destroy({
-            where: { _uuid: bank_uuid },
-        });
-
-        if (!deleted) return res.status(404).json({ error: "Bank not found" });
-        res.status(200).json({ message: "Bank deleted successfully", data: deleted });
-    } catch (error) {
-        res.status(500).json({ error: "Failed to delete bank" });
-    }
+// ທະນາຄານ (tbl_banks) ໃຊ້ຮ່ວມກັນທຸກບໍລິສັດ — ພະນັກງານ, ບັນຊີເງິນ, ບັນຊີຄັງ ຂອງບໍລິສັດອື່ນອ້າງເຖິງ, ສະນັ້ນຫ້າມລຶບ
+export const deleteBank = async (_req: Request<{ id: string }>, res: Response) => {
+    res.status(403).json({ message: "ທະນາຄານໃຊ້ຮ່ວມກັນທຸກບໍລິສັດ — ລຶບບໍ່ໄດ້" });
 };
 
 // ========== fetch bank =======

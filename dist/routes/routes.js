@@ -61,6 +61,7 @@ const budgetController_1 = require("../controllers/bansi/budgetController");
 // ======== ຂໍ້ມູນພື້ນຖານ (HR)
 const departmentController_1 = require("../controllers/hr/departmentController");
 const employeeController_1 = require("../controllers/hr/employeeController");
+const employeeImportController_1 = require("../controllers/hr/employeeImportController");
 const companyController_1 = require("../controllers/hr/companyController");
 const appAuthController_1 = require("../controllers/hr/appAuthController");
 const aiController_1 = require("../controllers/hr/aiController");
@@ -86,6 +87,7 @@ const shiftController_1 = require("../controllers/hr/shiftController");
 const allowanceController_1 = require("../controllers/hr/allowanceController");
 const welfareController_1 = require("../controllers/hr/welfareController");
 const movementController_1 = require("../controllers/hr/movementController");
+const resignationController_1 = require("../controllers/hr/resignationController");
 const hrOptionController_1 = require("../controllers/hr/hrOptionController");
 const skillController_1 = require("../controllers/hr/skillController");
 const resumeController_1 = require("../controllers/hr/resumeController");
@@ -544,6 +546,10 @@ router.get("/employee/summary/:id", hideSummaryMoney, hrSummaryController_1.getE
 // ປະຫວັດເງິນເດືອນ (ຈາກໃບເງິນເດືອນທີ່ຈ່າຍແລ້ວ + ປະຫວັດການແກ້ໄຂ) — ສະເພາະຜູ້ມີສິດເມນູເງິນເດືອນ
 router.get("/employee/salary-history/:id", salaryAccess_1.requireSalaryAccess, hrSummaryController_1.getSalaryHistory);
 router.post("/employee/create", (0, permission_1.requirePermission)("creates"), hrHelpers_1.profileUpload, hideEmployeeSalary, employeeController_1.createEmployee);
+// ນຳເຂົ້າຈາກ Excel (ກວດກ່ອນ ແລ້ວບັນທຶກແຖວທີ່ຖືກ) ແລະ ຕັ້ງຄ່າດຽວໃຫ້ຫຼາຍຄົນ (ກ່ອນ /employee/:id)
+router.post("/employee/import/check", (0, permission_1.requirePermission)("creates"), employeeImportController_1.checkEmployeeImport);
+router.post("/employee/import", (0, permission_1.requirePermission)("creates"), employeeImportController_1.runEmployeeImport);
+router.put("/employee/bulk", (0, permission_1.requirePermission)("updates"), employeeImportController_1.bulkUpdateEmployees);
 // ເອກະສານ: POST :id = ພະນັກງານ, GET/DELETE :id = ເອກະສານ — ໄຟລ໌ບໍ່ມີ URL ສາທາລະນະ ດາວໂຫຼດຜ່ານນີ້ເທົ່ານັ້ນ
 router.post("/employee/document/:id", (0, permission_1.requirePermission)("updates"), hrHelpers_1.documentUpload, hideEmployeeSalary, employeeController_1.uploadEmployeeDocuments);
 router.put("/employee/document/:id", (0, permission_1.requirePermission)("updates"), hideEmployeeSalary, employeeController_1.updateEmployeeDocument);
@@ -621,6 +627,20 @@ router.put("/movement/approve/:id", movementController_1.approveMovement);
 router.put("/movement/reject/:id", movementController_1.rejectMovement);
 router.put("/movement/cancel/:id", (0, permission_1.requirePermission)("updates"), movementController_1.cancelMovement);
 router.put("/movement/:id", (0, permission_1.requirePermission)("updates"), hrHelpers_1.documentUpload, movementController_1.updateMovement);
+// ການລາອອກ / ເລີກຈ້າງ — HR ບັນທຶກ ຫຼື ພະນັກງານຂໍຜ່ານ app, ຜູ້ມີສິດ approve_movement ອະນຸມັດ; ເງິນຊົດເຊີຍເຂົ້າເງິນເດືອນ (ເງິນເຊື່ອງສຳລັບຜູ້ບໍ່ມີສິດເງິນເດືອນ)
+router.get("/resignation/fetch", resignationController_1.getResignations);
+router.get("/resignation/preview", resignationController_1.previewResignation);
+router.get("/resignation/file/:id", resignationController_1.downloadResignationFile);
+router.get("/resignation/setting", resignationController_1.getResignationSetting);
+router.put("/resignation/setting", salaryAccess_1.requireSalaryAccess, (0, permission_1.requirePermission)("updates"), resignationController_1.saveResignationSetting);
+router.get("/resignation/me", resignationController_1.getMyResignations);
+router.post("/resignation/me", resignationController_1.createMyResignation);
+router.put("/resignation/me/cancel/:id", resignationController_1.cancelMyResignation);
+router.post("/resignation/create", (0, permission_1.requirePermission)("creates"), hrHelpers_1.documentUpload, resignationController_1.createResignation);
+router.put("/resignation/approve/:id", resignationController_1.approveResignation);
+router.put("/resignation/reject/:id", resignationController_1.rejectResignation);
+router.put("/resignation/cancel/:id", (0, permission_1.requirePermission)("updates"), resignationController_1.cancelResignation);
+router.put("/resignation/:id", (0, permission_1.requirePermission)("updates"), hrHelpers_1.documentUpload, resignationController_1.updateResignation);
 // ວັນພັກລັດຖະການ (ນອກຈາກວັນພັກປະຈຳອາທິດ) — ບໍ່ນັບເປັນມື້ເຮັດວຽກ
 // ວັນພັກຂອງປີ + ຈຳນວນວັນພັກແຕ່ລະປີ ສຳລັບ app ມືຖື
 router.get("/holiday/me", attendanceController_1.getMyHolidays);

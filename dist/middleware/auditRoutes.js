@@ -36,7 +36,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.AUDIT = void 0;
+exports.AUDIT = exports.EMPLOYEE_FIELDS = void 0;
 const audit_1 = require("./audit");
 const tenant_1 = require("../utils/tenant");
 const incomeModel_1 = __importDefault(require("../models/incomeModel"));
@@ -73,7 +73,7 @@ const text = (...parts) => parts.filter((part) => part !== null && part !== unde
 const INCOME_FIELDS = ["income_date", "incom_title", "acount_id_fk", "receive_type", "partner_id", "balances", "tax", "balance_income", "description", "status"];
 const EXPENSE_FIELDS = ["expense_date", "expense_title", "acount_id_fk", "pay_type", "partner_id", "payee_name", "bill_no", "subtotal", "tax", "balance_expense", "description", "status"];
 const DOC_FIELDS = ["doc_date", "due_date", "partner_id", "exchange_rate", "subtotal", "tax", "total", "status"];
-const EMPLOYEE_FIELDS = ["basic_salary", "currency_id", "bank_id", "bank_account_no", "department_id", "position_id", "branch_id", "shift_id", "scan_any_branch", "attendance_mode", "work_status", "start_date", "end_date"];
+exports.EMPLOYEE_FIELDS = ["basic_salary", "currency_id", "bank_id", "bank_account_no", "department_id", "position_id", "branch_id", "shift_id", "scan_any_branch", "attendance_mode", "work_status", "start_date", "end_date"];
 const BRANCH_FIELDS = ["branch_code", "name", "latitude", "longitude", "scan_radius", "work_start", "work_end", "break_start", "break_end", "days_off", "status"];
 const SHIFT_FIELDS = ["code", "name", "work_start", "work_end", "break_start", "break_end", "days_off", "allowance", "status"];
 const PAYROLL_LINE_FIELDS = ["allowance", "bonus", "overtime", "other_deduction", "advance_deduction", "tax", "sso_employee", "net", "note"];
@@ -167,7 +167,7 @@ exports.AUDIT = {
     fiscalClose: (0, audit_1.audit)({ ...fiscal, action: "close", fields: ["status"] }),
     fiscalReopen: (0, audit_1.audit)({ ...fiscal, action: "reopen", fields: ["status"] }),
     fiscalDelete: (0, audit_1.audit)({ ...fiscal, action: "delete", fields: ["start_date", "end_date"] }),
-    employeeUpdate: (0, audit_1.audit)({ ...employee, action: "update", fields: EMPLOYEE_FIELDS }),
+    employeeUpdate: (0, audit_1.audit)({ ...employee, action: "update", fields: exports.EMPLOYEE_FIELDS }),
     employeeDelete: (0, audit_1.audit)({ ...employee, action: "delete", fields: ["basic_salary", "department_id", "start_date"] }),
     branchUpdate: (0, audit_1.audit)({ entity: "branch", action: "update", load: byPk(branch_1.default), label: (r) => text(r.branch_code, r.name), fields: BRANCH_FIELDS }),
     branchDelete: (0, audit_1.audit)({ entity: "branch", action: "delete", load: byPk(branch_1.default), label: (r) => text(r.branch_code, r.name), fields: ["name"] }),

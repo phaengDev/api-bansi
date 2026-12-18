@@ -17,6 +17,8 @@ const attendance_1 = __importDefault(require("../../models/attendance"));
 const salaryAdvance_1 = __importDefault(require("../../models/salaryAdvance"));
 const employeeMovement_1 = __importDefault(require("../../models/employeeMovement"));
 const movementController_1 = require("./movementController");
+const resignation_1 = __importDefault(require("../../models/resignation"));
+const resignationController_1 = require("./resignationController");
 const bansiHelpers_1 = require("../bansi/bansiHelpers");
 const attendanceController_1 = require("./attendanceController");
 const hrHelpers_1 = require("./hrHelpers");
@@ -52,8 +54,8 @@ const personInclude = {
         { model: position_1.default, as: "position", attributes: ["position_name"] },
     ],
 };
-const KINDS = ["leave", "correction", "advance", "movement", "team"];
-const HR_KINDS = ["leave", "correction", "advance", "movement"];
+const KINDS = ["leave", "correction", "advance", "movement", "resign", "team"];
+const HR_KINDS = ["leave", "correction", "advance", "movement", "resign"];
 /** ລາພັກທີ່ HR ຕັດສິນໄດ້ = ບໍ່ໄດ້ລໍຫົວໜ້າທີມ */
 const notWaitingLead = { [sequelize_1.Op.or]: [{ lead_status: null }, { lead_status: { [sequelize_1.Op.ne]: leaveController_1.LEAD_WAITING } }] };
 /** ສະຖານະແບບດຽວກັນທຸກປະເພດ (ເບີກເງິນ: ອະນຸມັດ / ຈ່າຍແລ້ວ / ຫັກຄົບ = approved) */
@@ -61,7 +63,8 @@ const stateOf = (kind, status) => {
     if (status === PENDING)
         return "pending";
     // ການເຄື່ອນໄຫວ: 2 ລໍວັນມີຜົນ / 5 ມີຜົນແລ້ວ = approved, 3 ບໍ່ອະນຸມັດ, 4 ຍົກເລີກ
-    if (kind === "movement")
+    // ການລາອອກ: 2 ລໍມື້ສຸດທ້າຍ / 5 ອອກແລ້ວ = approved
+    if (kind === "movement" || kind === "resign")
         return status === 3 ? "rejected" : status === 4 ? "cancelled" : "approved";
     if (kind === "advance")
         return status === 5 ? "rejected" : status === 6 ? "cancelled" : "approved";
@@ -89,7 +92,8 @@ const approverOf = async (req) => {
     rights.team = !!member || !!asked;
     return { me, user, rights };
 };
-const modelOf = (kind) => (kind === "leave" || kind === "team" ? leaveRequest_1.default : kind === "correction" ? attendanceRequest_1.default : kind === "movement" ? employeeMovement_1.default : salaryAdvance_1.default);
+const modelOf = (kind) => (kind === "leave" || kind === "team" ? leaveRequest_1.default : kind === "correction" ? attendanceRequest_1.default : kind === "movement" ? employeeMovement_1.default
+    : kind === "resign" ? resignation_1.default : salaryAdvance_1.default);
 /** ຊື່ຜູ້ອະນຸມັດ (ຊື່ພະນັກງານທີ່ຜູກ ຫຼື ຊື່ບັນຊີ) */
 const reviewerNames = async (ids) => {
     const unique = [...new Set(ids.filter((id) => id > 0))];
@@ -196,6 +200,15 @@ const itemsOf = async (kind, rows, me) => {
                 lines.push(`ເລກທີ: ${r.decision_no}`);
             if (!pending && Number(r.status) === 2)
                 lines.push("ອະນຸມັດແລ້ວ — ລໍວັນມີຜົນ");
+        }
+        else if (kind === "resign") {
+            // ຜູ້ມີສິດອະນຸມັດເຫັນເງິນຊົດເຊີຍ (ຕ້ອງໃຊ້ຕັດສິນ)
+            title = (0, resignationController_1.resignTitle)(r);
+            lines.push(...(await (0, resignationController_1.resignLines)(row)));
+            if (!pending && Number(r.status) === 2)
+                lines.push("ອະນຸມັດແລ້ວ — ລໍມື້ສຸດທ້າຍ");
+            if (!pending && Number(r.status) === 5)
+                lines.push("ອອກແລ້ວ");
         }
         else {
             title = `ເບີກເງິນ ${money(r.amount)}`;
@@ -313,6 +326,7 @@ const HANDLERS = {
     correction: { approve: correctionController_1.approveCorrection, reject: correctionController_1.rejectCorrection },
     advance: { approve: advanceController_1.approveAdvance, reject: advanceController_1.rejectAdvance },
     movement: { approve: movementController_1.approveMovement, reject: movementController_1.rejectMovement },
+    resign: { approve: resignationController_1.approveResignation, reject: resignationController_1.rejectResignation },
 };
 /** PUT /approve/me/:kind/:id/:action (approve | reject) { note? } — ຂັ້ນຕອນດຽວກັບເວັບ; app ສົ່ງແຕ່ໝາຍເຫດ (ປະເພດ / ຈຳນວນເງິນ ຕາມຄຳຂໍ) */
 const decideMyApproval = async (req, res) => {

@@ -8,6 +8,7 @@ import { scheduleBirthdayNotifications } from "./controllers/hr/notificationCont
 import { scheduleWorkPlanReminders } from "./controllers/hr/myWorkPlanController";
 import { scheduleCheckoutReminders } from "./controllers/hr/checkoutReminder";
 import { scheduleMovementApply } from "./controllers/hr/movementController";
+import { scheduleResignationFinish } from "./controllers/hr/resignationController";
 import { scheduleCrmReminders } from "./controllers/crm/crmController";
 import { scheduleArApReminders } from "./controllers/bansi/arapReminder";
 import { networkInterfaces } from "os";
@@ -74,6 +75,8 @@ async function startServer() {
     scheduleCheckoutReminders();
     // ການເຄື່ອນໄຫວພະນັກງານທີ່ອະນຸມັດແລ້ວ ແລະ ຮອດວັນມີຜົນ → ປ່ຽນຂໍ້ມູນພະນັກງານເອງ (ທຸກຊົ່ວໂມງ)
     scheduleMovementApply();
+    // ການລາອອກທີ່ອະນຸມັດແລ້ວ ແລະ ຜ່ານມື້ສຸດທ້າຍ → ສະຖານະລາອອກ + ປິດບັນຊີ (ທຸກຊົ່ວໂມງ)
+    scheduleResignationFinish();
     // CRM: ຮອດມື້ນັດຕິດຕາມໃບສະເໜີລາຄາ → ແຈ້ງເຈົ້າຂອງ + ຜູ້ຕິດຕາມ (ທຸກຊົ່ວໂມງ ຕັ້ງແຕ່ 08:00)
     scheduleCrmReminders();
     // ລູກໜີ້ / ເຈົ້າໜີ້ ເກີນກຳນົດ / ຄົບມື້ນີ້ / ໃກ້ຄົບ → ແຈ້ງຜູ້ໃຊ້ເວັບທີ່ມີເມນູນັ້ນ (ທຸກມື້ 08:00, ສະເພາະເວັບ)

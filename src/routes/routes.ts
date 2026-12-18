@@ -107,6 +107,7 @@ import {
   getEmployees, getEmployeeOption, getAttendanceModes, setAttendanceMode, getMyEmployee, updateMyProfilePhoto, createEmployee, updateEmployee, deleteEmployee,
   uploadEmployeeDocuments, updateEmployeeDocument, downloadEmployeeDocument, deleteEmployeeDocument, resetAppPassword,
 } from "../controllers/hr/employeeController";
+import { bulkUpdateEmployees, checkEmployeeImport, runEmployeeImport } from "../controllers/hr/employeeImportController";
 import { getCompany, saveCompany, getScanQr, saveScanQr, resolveMapLink, saveUniformPhoto, removeUniformPhoto } from "../controllers/hr/companyController";
 import { appLogin, changeAppPassword, requestAppOtp, verifyAppOtp } from "../controllers/hr/appAuthController";
 import { aiChat, aiSpeak, aiTranscribe, voiceQuestionUpload } from "../controllers/hr/aiController";
@@ -154,6 +155,10 @@ import {
 import {
   approveMovement, cancelMovement, createMovement, downloadMovementFile, getMovementCurrent, getMovements, rejectMovement, updateMovement,
 } from "../controllers/hr/movementController";
+import {
+  approveResignation, cancelMyResignation, cancelResignation, createMyResignation, createResignation, downloadResignationFile, getMyResignations,
+  getResignationSetting, getResignations, previewResignation, rejectResignation, saveResignationSetting, updateResignation,
+} from "../controllers/hr/resignationController";
 import { createHrOption, deleteHrOption, getHrOptionList, getHrOptions, updateHrOption } from "../controllers/hr/hrOptionController";
 import { deleteSkill, deleteSkillType, getSkills, saveSkill, saveSkillType, setEmployeeSkills } from "../controllers/hr/skillController";
 import { createResume, deleteResume, downloadResumeFile, updateResume } from "../controllers/hr/resumeController";
@@ -641,6 +646,10 @@ router.get("/employee/summary/:id", hideSummaryMoney, getEmployeeSummary);
 // ປະຫວັດເງິນເດືອນ (ຈາກໃບເງິນເດືອນທີ່ຈ່າຍແລ້ວ + ປະຫວັດການແກ້ໄຂ) — ສະເພາະຜູ້ມີສິດເມນູເງິນເດືອນ
 router.get("/employee/salary-history/:id", requireSalaryAccess, getSalaryHistory);
 router.post("/employee/create", requirePermission("creates"), profileUpload, hideEmployeeSalary, createEmployee);
+// ນຳເຂົ້າຈາກ Excel (ກວດກ່ອນ ແລ້ວບັນທຶກແຖວທີ່ຖືກ) ແລະ ຕັ້ງຄ່າດຽວໃຫ້ຫຼາຍຄົນ (ກ່ອນ /employee/:id)
+router.post("/employee/import/check", requirePermission("creates"), checkEmployeeImport);
+router.post("/employee/import", requirePermission("creates"), runEmployeeImport);
+router.put("/employee/bulk", requirePermission("updates"), bulkUpdateEmployees);
 // ເອກະສານ: POST :id = ພະນັກງານ, GET/DELETE :id = ເອກະສານ — ໄຟລ໌ບໍ່ມີ URL ສາທາລະນະ ດາວໂຫຼດຜ່ານນີ້ເທົ່ານັ້ນ
 router.post("/employee/document/:id", requirePermission("updates"), documentUpload, hideEmployeeSalary, uploadEmployeeDocuments);
 router.put("/employee/document/:id", requirePermission("updates"), hideEmployeeSalary, updateEmployeeDocument);
@@ -718,6 +727,20 @@ router.put("/movement/approve/:id", approveMovement);
 router.put("/movement/reject/:id", rejectMovement);
 router.put("/movement/cancel/:id", requirePermission("updates"), cancelMovement);
 router.put("/movement/:id", requirePermission("updates"), documentUpload, updateMovement);
+// ການລາອອກ / ເລີກຈ້າງ — HR ບັນທຶກ ຫຼື ພະນັກງານຂໍຜ່ານ app, ຜູ້ມີສິດ approve_movement ອະນຸມັດ; ເງິນຊົດເຊີຍເຂົ້າເງິນເດືອນ (ເງິນເຊື່ອງສຳລັບຜູ້ບໍ່ມີສິດເງິນເດືອນ)
+router.get("/resignation/fetch", getResignations);
+router.get("/resignation/preview", previewResignation);
+router.get("/resignation/file/:id", downloadResignationFile);
+router.get("/resignation/setting", getResignationSetting);
+router.put("/resignation/setting", requireSalaryAccess, requirePermission("updates"), saveResignationSetting);
+router.get("/resignation/me", getMyResignations);
+router.post("/resignation/me", createMyResignation);
+router.put("/resignation/me/cancel/:id", cancelMyResignation);
+router.post("/resignation/create", requirePermission("creates"), documentUpload, createResignation);
+router.put("/resignation/approve/:id", approveResignation);
+router.put("/resignation/reject/:id", rejectResignation);
+router.put("/resignation/cancel/:id", requirePermission("updates"), cancelResignation);
+router.put("/resignation/:id", requirePermission("updates"), documentUpload, updateResignation);
 // ວັນພັກລັດຖະການ (ນອກຈາກວັນພັກປະຈຳອາທິດ) — ບໍ່ນັບເປັນມື້ເຮັດວຽກ
 // ວັນພັກຂອງປີ + ຈຳນວນວັນພັກແຕ່ລະປີ ສຳລັບ app ມືຖື
 router.get("/holiday/me", getMyHolidays);

@@ -42,6 +42,11 @@ class PayrollSetting extends Model {
   public currency_id!: number | null;
   public late_method!: number;
   public late_leave_type_id!: number | null;
+  public severance_rates!: string | null;
+  public severance_untaxed!: number;
+  public severance_no_sso!: number;
+  public leave_payout!: number;
+  public leave_payout_type_id!: number | null;
   public updatedbyid!: number | null;
   public createdAt!: Date;
   public updatedAt!: Date;
@@ -152,6 +157,13 @@ PayrollSetting.init(
     currency_id: DataTypes.INTEGER,
     late_method: { type: DataTypes.TINYINT, allowNull: false, defaultValue: 1 },
     late_leave_type_id: DataTypes.INTEGER,
+    // ລາອອກ (controllers/hr/resignationRules.ts): % ເງິນຊົດເຊີຍຕາມເຫດຜົນ (JSON { "<kind>": % } — ບໍ່ມີ = ຄ່າເລີ່ມຕົ້ນຕາມກົດໝາຍແຮງງານ),
+    // ເງິນຊົດເຊີຍບໍ່ຄິດອາກອນ / ບໍ່ນັບ ປກສ, ຈ່າຍຄືນມື້ລາພັກທີ່ເຫຼືອ (0 ບໍ່ຈ່າຍ / 1 ຈ່າຍ) ຂອງປະເພດລາ leave_payout_type_id
+    severance_rates: DataTypes.TEXT,
+    severance_untaxed: { type: DataTypes.TINYINT, allowNull: false, defaultValue: 0 },
+    severance_no_sso: { type: DataTypes.TINYINT, allowNull: false, defaultValue: 1 },
+    leave_payout: { type: DataTypes.TINYINT, allowNull: false, defaultValue: 0 },
+    leave_payout_type_id: DataTypes.INTEGER,
     updatedbyid: DataTypes.INTEGER,
     createdAt: {
       type: DataTypes.DATE,

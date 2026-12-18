@@ -75,6 +75,7 @@ const accountingAccess_1 = require("../../middleware/accountingAccess");
 const userModel_1 = __importDefault(require("../../models/userModel"));
 const payCycle_1 = require("./payCycle");
 const movementTimeline_1 = require("./movementTimeline");
+const resignationRules_1 = require("./resignationRules");
 /**
  * ເງິນເດືອນປະຈຳເດືອນ: HR ສ້າງໃບ (ຄິດຈາກເງິນເດືອນພື້ນຖານ + ການເຂົ້າວຽກ) → ແກ້ລາຍຄົນ (ເງິນເພີ່ມ / ຫັກ / ປກສ / ອາກອນ)
  * → ສົ່ງໃຫ້ບັນຊີ (ລັອກ; HR ດຶງຄືນ / ບັນຊີສົ່ງຄືນ ພ້ອມເຫດຜົນ) → ບັນຊີຢືນຢັນຈ່າຍ (ເງິນອອກຈາກບັນຊີເງິນຄັງສະກຸນຂອງໃບ + ລົງບັນຊີຄູ່
@@ -106,6 +107,8 @@ const LINE_NUMBER_FIELDS = [
     "present_days", "leave_days", "unpaid_days", "absent_days",
     // ອາກອນ / ປກສ ເປັນກີບ, ມື້ລາທີ່ຕັດແທນມາຊ້າ
     "gross_lak", "sso_base_lak", "sso_employee_lak", "sso_employer_lak", "taxable_lak", "tax_lak", "late_leave_days",
+    // ລາອອກໃນຮອບ: ເງິນຊົດເຊີຍ, ມື້ລາພັກທີ່ຈ່າຍຄືນ ແລະ ເງິນ
+    "severance_pay", "leave_payout_days", "leave_payout",
 ];
 const numbers = (r, fields) => Object.fromEntries(fields.map((f) => [f, Number(r[f]) || 0]));
 const json = (value) => {
@@ -211,15 +214,26 @@ const workdaysOf = (ctx) => ctx.dates.filter((d) => (0, workCalendar_1.isWorkday
 const lateLeftFor = (ids, period, settings, payrollId) => settings.late_method === payrollRules_1.LATE_LEAVE && settings.late_leave_type_id && settings.deduct_late && ids.length
     ? (0, leaveController_1.lateLeaveLeftOf)(ids, period, settings.late_leave_type_id, payrollId)
     : Promise.resolve(null);
-/** ຂໍ້ມູນຕົ້ນທາງຂອງຄົນເຫຼົ່ານີ້ໃນຮອບ: ການເຂົ້າວຽກ, OT, ງວດເງິນເບີກ, ມື້ລາທີ່ຕັດແທນມາຊ້າໄດ້ */
+/** ຂໍ້ມູນຕົ້ນທາງຂອງຄົນເຫຼົ່ານີ້ໃນຮອບ: ການເຂົ້າວຽກ, OT, ງວດເງິນເບີກ, ມື້ລາທີ່ຕັດແທນມາຊ້າໄດ້, ການລາອອກທີ່ມື້ສຸດທ້າຍຢູ່ໃນຮອບ */
 const sourcesOf = async (ctx, ids, period, payrollId, t) => {
-    const [attendance, overtime, advances, lateLeft] = await Promise.all([
+    const [attendance, overtime, advances, lateLeft, leaving] = await Promise.all([
         (0, workCalendar_1.attendanceByEmployee)(ids, ctx.start, ctx.end, t),
         (0, payrollRules_1.overtimeByEmployee)(ids, ctx.start, ctx.end, ctx.settings, t, ctx.fx.decimals),
         (0, payrollRules_1.advancesByEmployee)(ids, period, t, ctx.fx),
         lateLeftFor(ids, period, ctx.settings, payrollId),
+        (0, resignationRules_1.leavingByEmployee)(ids, ctx.start, ctx.end, ctx.settings, t),
     ]);
-    return { attendance, overtime, advances, lateLeft };
+    return { attendance, overtime, advances, lateLeft, leaving };
+};
+/**
+ * ຄົນທີ່ການລາອອກອະນຸມັດແລ້ວ ແລະ ມື້ສຸດທ້າຍຢູ່ໃນຮອບ = ຄິດຄືອອກແລ້ວ (ກ່ອນຮອດມື້ທີ່ລະບົບປ່ຽນສະຖານະ): ຫຼັງມື້ສຸດທ້າຍບໍ່ນັບ,
+ * ຫັກເງິນເບີກຄ້າງທັງໝົດ
+ */
+const asLeaving = (emp, leaving) => {
+    if (!leaving)
+        return emp;
+    const plain = typeof emp?.get === "function" ? emp.get({ plain: true }) : emp;
+    return { ...plain, work_status: workCalendar_1.RESIGNED, end_date: leaving.last_day };
 };
 /** ມື້ລາທີ່ເຫຼືອຂອງຄົນ (undefined = ບໍ່ຕັດມື້ລາ) */
 const lateLeftOf = (lateLeft, id) => (lateLeft ? (lateLeft.has(id) ? lateLeft.get(id) : 0) : undefined);
@@ -227,8 +241,10 @@ const lateLeftOf = (lateLeft, id) => (lateLeft ? (lateLeft.has(id) ? lateLeft.ge
  * ແຖວເງິນເດືອນຂອງພະນັກງານ: ສຳເນົາຂໍ້ມູນພະນັກງານ + ສະຖິຕິການເຂົ້າວຽກ + OT ແລະ ງວດເງິນເບີກຂອງເດືອນ + ຄ່າທີ່ປ້ອນເອງ (ຈາກແຖວເດີມ ຖ້າມີ)
  * → ຄິດໃໝ່ທັງແຖວ. ລາອອກແລ້ວ = ຫັກເງິນເບີກທີ່ຄ້າງທັງໝົດໃນເງິນເດືອນງວດນີ້ (ຫັກບໍ່ໝົດ HR ຮັບຄືນເງິນສົດ)
  */
-const buildLine = (emp, ctx, src, existing) => {
-    const id = Number(emp._uuid);
+const buildLine = (person, ctx, src, existing) => {
+    const id = Number(person._uuid);
+    const leaving = src.leaving.get(id);
+    const emp = asLeaving(person, leaving);
     const attendance = src.attendance.get(id) ?? new Map();
     const ot = src.overtime.get(id) ?? payrollRules_1.NO_OVERTIME;
     const advance = src.advances.get(id) ?? payrollRules_1.NO_ADVANCE;
@@ -283,6 +299,10 @@ const buildLine = (emp, ctx, src, existing) => {
         minutes_per_day: stats.minutes_per_day,
         advance_due: advanceDueOf(emp, advance),
         advance_balance: advance.balance,
+        // ລາອອກ: ເງິນຊົດເຊີຍ (ສະເພາະໃບສະກຸນດຽວກັນ — null = ກີບ) + ມື້ລາທີ່ຈ່າຍຄືນ (ເງິນ = ຄ່າແຮງຕໍ່ມື້ຂອງແຖວນີ້ × ມື້)
+        resignation_id: leaving?.resignation_id ?? null,
+        severance_pay: leaving && (leaving.currency_id ? ctx.terms.allowances.currency.keyOf(leaving.currency_id) : 0) === ctx.key ? leaving.severance : 0,
+        leave_payout_days: leaving?.leave_days ?? 0,
     };
     const input = { ...snapshot, ...manual, late_leave_left: lateLeftOf(src.lateLeft, id) };
     return { ...snapshot, ...manual, ...(0, payrollRules_1.computeLine)(input, ctx.settings, stats.minutes_per_day, ctx.fx) };
@@ -304,7 +324,8 @@ const refreshTotals = async (payroll, t) => {
         employees: lines.length,
         total_base: sum((l) => n(l.base_pay)),
         total_attendance_deduction: sum((l) => n(l.absence_deduction) + n(l.late_deduction)),
-        total_additions: sum((l) => n(l.allowance) + n(l.allowance_auto) + n(l.overtime) + n(l.shift_allowance) + n(l.extra_shift_pay) + n(l.bonus)),
+        total_additions: sum((l) => n(l.allowance) + n(l.allowance_auto) + n(l.overtime) + n(l.shift_allowance) + n(l.extra_shift_pay) + n(l.bonus)
+            + n(l.severance_pay) + n(l.leave_payout)),
         total_gross: sum((l) => n(l.gross)),
         total_sso_employee: sum((l) => n(l.sso_employee)),
         total_sso_employer: sum((l) => n(l.sso_employer)),
@@ -892,7 +913,8 @@ const recompute = async (line, manual, payroll, t) => {
     ]);
     const ot = otFieldsOf(overtime.get(employeeId));
     const advance = advances.get(employeeId) ?? payrollRules_1.NO_ADVANCE;
-    const advanceFields = { advance_due: advanceDueOf(employee ?? {}, advance), advance_balance: advance.balance };
+    // ແຖວຂອງຄົນທີ່ອອກໃນຮອບນີ້ (resignation_id) = ຫັກເງິນເບີກຄ້າງທັງໝົດ ຄືຄົນທີ່ອອກແລ້ວ
+    const advanceFields = { advance_due: advanceDueOf(line.resignation_id ? { work_status: workCalendar_1.RESIGNED } : employee ?? {}, advance), advance_balance: advance.balance };
     // ນາທີຕໍ່ມື້ຂອງແຖວ (ຕາມກະ/ສາຂາ ຕອນສ້າງ/ຄິດໄລ່ໃໝ່) — ແຖວເກົ່າທີ່ບໍ່ມີ = ເວລາຂອງບໍລິສັດ
     const minutesPerDay = Number(line.minutes_per_day) || (0, workCalendar_1.workRulesOf)(company).minutesPerDay;
     const input = { ...line.get({ plain: true }), ...manual, ...ot, ...advanceFields, late_leave_left: lateLeftOf(lateLeft, employeeId) };

@@ -232,6 +232,8 @@ const INDEXES = [
     ["tbl_salary_advance_repayment", "idx_salary_advance_repayment_advance", ["advance_id"], false],
     ["tbl_salary_advance_repayment", "idx_salary_advance_repayment_payroll", ["payroll_id"], false],
     ["tbl_employee_movement", "idx_employee_movement_employee", ["employee_id", "effective_date"], false],
+    ["tbl_resignation", "idx_resignation_employee", ["employee_id", "last_day"], false],
+    ["tbl_resignation", "idx_resignation_status_day", ["status", "last_day"], false],
     ["tbl_payroll_line", "idx_payroll_line_employee", ["employee_id"], false],
     ["tbl_notification", "idx_notification_employee", ["employee_id", "createdAt"], false],
     ["tbl_task", "idx_task_assigned_by", ["assigned_by_employee_id"], false],
@@ -338,6 +340,8 @@ const ACCOUNT_MENUS = [
     // CRM (2026-12-10) — ໃບສະເໜີລາຄາ ແລະ ການຕິດຕາມລູກຄ້າ
     { name_la: "ພາບລວມ CRM", name_en: "CRM overview", name_cn: "客户关系概览", icons: "fa-solid fa-chart-line", path: "/crm/overview" },
     { name_la: "ໃບສະເໜີລາຄາ", name_en: "Quotations", name_cn: "报价单", icons: "fa-solid fa-file-signature", path: "/crm/quotations" },
+    // ການລາອອກ (2026-12-18) — ຄຳຂໍຈາກ app / HR ບັນທຶກ, ເງິນຊົດເຊີຍ, ຈ່າຍຄືນມື້ລາ (ມີຜູ້ອະນຸມັດ)
+    { name_la: "ການລາອອກ", name_en: "Resignations", name_cn: "离职", icons: "fa-solid fa-door-open", path: "/hr/resignations" },
 ];
 /**
  * ສ່ວນກາງຂອງລະບົບ (ເອີ້ນເທື່ອດຽວຕອນເປີດ server, ບໍ່ມີບໍລິສັດໃນ context): index, ສະກຸນເງິນ, ລະດັບຜູ້ໃຊ້,

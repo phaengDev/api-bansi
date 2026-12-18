@@ -134,6 +134,11 @@ PayrollLine.init({
     tax_lak: money(),
     late_leave_days: { type: sequelize_1.DataTypes.DECIMAL(6, 1), allowNull: false, defaultValue: 0 },
     late_leave_type_id: sequelize_1.DataTypes.INTEGER,
+    // ລາອອກໃນຮອບນີ້ (tbl_resignation): ເງິນຊົດເຊີຍ, ມື້ລາພັກທີ່ຈ່າຍຄືນ ແລະ ເງິນ (ຄ່າແຮງຕໍ່ມື້ × ມື້) — ເຂົ້າ gross
+    severance_pay: money(),
+    leave_payout_days: { type: sequelize_1.DataTypes.DECIMAL(5, 1), allowNull: false, defaultValue: 0 },
+    leave_payout: money(),
+    resignation_id: sequelize_1.DataTypes.INTEGER,
     deduction_mode: mode(),
     sso_mode: mode(),
     tax_mode: mode(),
