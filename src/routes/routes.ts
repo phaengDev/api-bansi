@@ -159,6 +159,11 @@ import {
   approveResignation, cancelMyResignation, cancelResignation, createMyResignation, createResignation, downloadResignationFile, getMyResignations,
   getResignationSetting, getResignations, previewResignation, rejectResignation, saveResignationSetting, updateResignation,
 } from "../controllers/hr/resignationController";
+import {
+  acknowledgeMyAppraisal, addRoundPeople, analyzeAppraisalHr, analyzeMyTeamAppraisal, confirmAppraisal, createRound, deleteRound, getAppraisal,
+  getCriteria, getMyAppraisals, getMyTeamAppraisal, getMyTeamAppraisals, getRound, getRounds, returnAppraisal, saveAppraisalHr, saveCriteria,
+  saveMyTeamAppraisal, unconfirmAppraisal, updateRound,
+} from "../controllers/hr/appraisalController";
 import { createHrOption, deleteHrOption, getHrOptionList, getHrOptions, updateHrOption } from "../controllers/hr/hrOptionController";
 import { deleteSkill, deleteSkillType, getSkills, saveSkill, saveSkillType, setEmployeeSkills } from "../controllers/hr/skillController";
 import { createResume, deleteResume, downloadResumeFile, updateResume } from "../controllers/hr/resumeController";
@@ -741,6 +746,29 @@ router.put("/resignation/approve/:id", approveResignation);
 router.put("/resignation/reject/:id", rejectResignation);
 router.put("/resignation/cancel/:id", requirePermission("updates"), cancelResignation);
 router.put("/resignation/:id", requirePermission("updates"), documentUpload, updateResignation);
+
+// ການປະເມີນຜົນງານ — ພະນັກງານ (ຜົນຂອງຂ້ອຍ) / ຫົວໜ້າ (ລູກທີມ) ຜ່ານ /appraisal/me…; ສ່ວນ HR ຕ້ອງມີສິດເມນູ ປະເມີນຜົນງານ
+const appraisalMenu = requireMenu("/hr/appraisals", "ທ່ານບໍ່ມີສິດເຂົ້າເມນູ ປະເມີນຜົນງານ");
+router.get("/appraisal/me", getMyAppraisals);
+router.put("/appraisal/me/ack/:id", acknowledgeMyAppraisal);
+router.get("/appraisal/me/team", getMyTeamAppraisals);
+router.get("/appraisal/me/team/:id", getMyTeamAppraisal);
+router.post("/appraisal/me/team/:id/analyze", analyzeMyTeamAppraisal);
+router.put("/appraisal/me/team/:id", saveMyTeamAppraisal);
+router.get("/appraisal/criteria", appraisalMenu, getCriteria);
+router.put("/appraisal/criteria", appraisalMenu, requirePermission("updates"), saveCriteria);
+router.get("/appraisal/round", appraisalMenu, getRounds);
+router.post("/appraisal/round", appraisalMenu, requirePermission("creates"), createRound);
+router.get("/appraisal/round/:id", appraisalMenu, getRound);
+router.post("/appraisal/round/:id/people", appraisalMenu, requirePermission("updates"), addRoundPeople);
+router.put("/appraisal/round/:id", appraisalMenu, requirePermission("updates"), updateRound);
+router.delete("/appraisal/round/:id", appraisalMenu, requirePermission("deletes"), deleteRound);
+router.get("/appraisal/:id", appraisalMenu, getAppraisal);
+router.post("/appraisal/:id/analyze", appraisalMenu, requirePermission("updates"), analyzeAppraisalHr);
+router.put("/appraisal/:id/confirm", appraisalMenu, requirePermission("updates"), confirmAppraisal);
+router.put("/appraisal/:id/return", appraisalMenu, requirePermission("updates"), returnAppraisal);
+router.put("/appraisal/:id/unconfirm", appraisalMenu, requirePermission("updates"), unconfirmAppraisal);
+router.put("/appraisal/:id", appraisalMenu, requirePermission("updates"), saveAppraisalHr);
 // ວັນພັກລັດຖະການ (ນອກຈາກວັນພັກປະຈຳອາທິດ) — ບໍ່ນັບເປັນມື້ເຮັດວຽກ
 // ວັນພັກຂອງປີ + ຈຳນວນວັນພັກແຕ່ລະປີ ສຳລັບ app ມືຖື
 router.get("/holiday/me", getMyHolidays);

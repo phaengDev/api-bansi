@@ -88,6 +88,7 @@ const allowanceController_1 = require("../controllers/hr/allowanceController");
 const welfareController_1 = require("../controllers/hr/welfareController");
 const movementController_1 = require("../controllers/hr/movementController");
 const resignationController_1 = require("../controllers/hr/resignationController");
+const appraisalController_1 = require("../controllers/hr/appraisalController");
 const hrOptionController_1 = require("../controllers/hr/hrOptionController");
 const skillController_1 = require("../controllers/hr/skillController");
 const resumeController_1 = require("../controllers/hr/resumeController");
@@ -641,6 +642,28 @@ router.put("/resignation/approve/:id", resignationController_1.approveResignatio
 router.put("/resignation/reject/:id", resignationController_1.rejectResignation);
 router.put("/resignation/cancel/:id", (0, permission_1.requirePermission)("updates"), resignationController_1.cancelResignation);
 router.put("/resignation/:id", (0, permission_1.requirePermission)("updates"), hrHelpers_1.documentUpload, resignationController_1.updateResignation);
+// ການປະເມີນຜົນງານ — ພະນັກງານ (ຜົນຂອງຂ້ອຍ) / ຫົວໜ້າ (ລູກທີມ) ຜ່ານ /appraisal/me…; ສ່ວນ HR ຕ້ອງມີສິດເມນູ ປະເມີນຜົນງານ
+const appraisalMenu = (0, menuAccess_1.requireMenu)("/hr/appraisals", "ທ່ານບໍ່ມີສິດເຂົ້າເມນູ ປະເມີນຜົນງານ");
+router.get("/appraisal/me", appraisalController_1.getMyAppraisals);
+router.put("/appraisal/me/ack/:id", appraisalController_1.acknowledgeMyAppraisal);
+router.get("/appraisal/me/team", appraisalController_1.getMyTeamAppraisals);
+router.get("/appraisal/me/team/:id", appraisalController_1.getMyTeamAppraisal);
+router.post("/appraisal/me/team/:id/analyze", appraisalController_1.analyzeMyTeamAppraisal);
+router.put("/appraisal/me/team/:id", appraisalController_1.saveMyTeamAppraisal);
+router.get("/appraisal/criteria", appraisalMenu, appraisalController_1.getCriteria);
+router.put("/appraisal/criteria", appraisalMenu, (0, permission_1.requirePermission)("updates"), appraisalController_1.saveCriteria);
+router.get("/appraisal/round", appraisalMenu, appraisalController_1.getRounds);
+router.post("/appraisal/round", appraisalMenu, (0, permission_1.requirePermission)("creates"), appraisalController_1.createRound);
+router.get("/appraisal/round/:id", appraisalMenu, appraisalController_1.getRound);
+router.post("/appraisal/round/:id/people", appraisalMenu, (0, permission_1.requirePermission)("updates"), appraisalController_1.addRoundPeople);
+router.put("/appraisal/round/:id", appraisalMenu, (0, permission_1.requirePermission)("updates"), appraisalController_1.updateRound);
+router.delete("/appraisal/round/:id", appraisalMenu, (0, permission_1.requirePermission)("deletes"), appraisalController_1.deleteRound);
+router.get("/appraisal/:id", appraisalMenu, appraisalController_1.getAppraisal);
+router.post("/appraisal/:id/analyze", appraisalMenu, (0, permission_1.requirePermission)("updates"), appraisalController_1.analyzeAppraisalHr);
+router.put("/appraisal/:id/confirm", appraisalMenu, (0, permission_1.requirePermission)("updates"), appraisalController_1.confirmAppraisal);
+router.put("/appraisal/:id/return", appraisalMenu, (0, permission_1.requirePermission)("updates"), appraisalController_1.returnAppraisal);
+router.put("/appraisal/:id/unconfirm", appraisalMenu, (0, permission_1.requirePermission)("updates"), appraisalController_1.unconfirmAppraisal);
+router.put("/appraisal/:id", appraisalMenu, (0, permission_1.requirePermission)("updates"), appraisalController_1.saveAppraisalHr);
 // ວັນພັກລັດຖະການ (ນອກຈາກວັນພັກປະຈຳອາທິດ) — ບໍ່ນັບເປັນມື້ເຮັດວຽກ
 // ວັນພັກຂອງປີ + ຈຳນວນວັນພັກແຕ່ລະປີ ສຳລັບ app ມືຖື
 router.get("/holiday/me", attendanceController_1.getMyHolidays);

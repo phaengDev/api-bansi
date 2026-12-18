@@ -53,6 +53,7 @@ const workCalendar_1 = require("./workCalendar");
 const companyDocumentController_1 = require("./companyDocumentController");
 const movementController_1 = require("./movementController");
 const resignationController_1 = require("./resignationController");
+const appraisalController_1 = require("./appraisalController");
 const payCurrency_1 = require("./payCurrency");
 const payrollRules_1 = require("./payrollRules");
 const movementTimeline_1 = require("./movementTimeline");
@@ -117,7 +118,7 @@ exports.getExpiring = getExpiring;
 /** GET /hr/pending — ຈຳນວນຄຳຮ້ອງທີ່ລໍຖ້າ HR (ໜ້າ desktop): ລາພັກ, ແຈ້ງລືມສະແກນ, ເບີກເງິນ (ລໍຖ້າອະນຸມັດ / ລໍຖ້າຈ່າຍ), ການເຄື່ອນໄຫວ */
 const getHrPending = async (_req, res) => {
     try {
-        const [leave, correction, advance, expiring, companyDocs, movement, resign] = await Promise.all([
+        const [leave, correction, advance, expiring, companyDocs, movement, resign, appraisal] = await Promise.all([
             // ລໍຫົວໜ້າທີມຢູ່ = HR ຍັງເຮັດຫຍັງບໍ່ໄດ້ — ບໍ່ນັບ
             leaveRequest_1.default.count({ where: { status: PENDING, [sequelize_1.Op.or]: [{ lead_status: null }, { lead_status: { [sequelize_1.Op.ne]: leaveController_1.LEAD_WAITING } }] } }),
             attendanceRequest_1.default.count({ where: { status: PENDING } }),
@@ -126,6 +127,7 @@ const getHrPending = async (_req, res) => {
             (0, companyDocumentController_1.companyDocsDue)(),
             (0, movementController_1.pendingMovements)(),
             (0, resignationController_1.pendingResignations)(),
+            (0, appraisalController_1.pendingAppraisals)(),
         ]);
         res.status(200).json({
             data: {
@@ -134,6 +136,8 @@ const getHrPending = async (_req, res) => {
                 movement,
                 // ການລາອອກທີ່ລໍຖ້າອະນຸມັດ
                 resign,
+                // ການປະເມີນຜົນງານທີ່ຫົວໜ້າສົ່ງມາ ລໍ HR ຢືນຢັນ
+                appraisal,
                 // ຈຳນວນຄົນທີ່ມີເອກະສານ / ສັນຍາ ໃກ້ໝົດອາຍຸ
                 expiring: new Set(expiring.map((item) => item.employee_id)).size,
                 // ເອກະສານບໍລິສັດ ໝົດແລ້ວ / ໝົດພາຍໃນ 60 ມື້

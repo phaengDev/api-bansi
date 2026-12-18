@@ -234,6 +234,8 @@ const INDEXES = [
     ["tbl_employee_movement", "idx_employee_movement_employee", ["employee_id", "effective_date"], false],
     ["tbl_resignation", "idx_resignation_employee", ["employee_id", "last_day"], false],
     ["tbl_resignation", "idx_resignation_status_day", ["status", "last_day"], false],
+    ["tbl_appraisal", "idx_appraisal_reviewer_status", ["reviewer_employee_id", "status"], false],
+    ["tbl_appraisal", "idx_appraisal_employee", ["employee_id", "status"], false],
     ["tbl_payroll_line", "idx_payroll_line_employee", ["employee_id"], false],
     ["tbl_notification", "idx_notification_employee", ["employee_id", "createdAt"], false],
     ["tbl_task", "idx_task_assigned_by", ["assigned_by_employee_id"], false],
@@ -342,6 +344,8 @@ const ACCOUNT_MENUS = [
     { name_la: "ໃບສະເໜີລາຄາ", name_en: "Quotations", name_cn: "报价单", icons: "fa-solid fa-file-signature", path: "/crm/quotations" },
     // ການລາອອກ (2026-12-18) — ຄຳຂໍຈາກ app / HR ບັນທຶກ, ເງິນຊົດເຊີຍ, ຈ່າຍຄືນມື້ລາ (ມີຜູ້ອະນຸມັດ)
     { name_la: "ການລາອອກ", name_en: "Resignations", name_cn: "离职", icons: "fa-solid fa-door-open", path: "/hr/resignations" },
+    // ການປະເມີນຜົນງານ (2026-12-18) — ຮອບປະເມີນ, AI ວິເຄາະຂໍ້ມູນຈິງ, ຫົວໜ້າໃຫ້ຄະແນນ → HR ຢືນຢັນ
+    { name_la: "ປະເມີນຜົນງານ", name_en: "Performance appraisal", name_cn: "绩效考核", icons: "fa-solid fa-ranking-star", path: "/hr/appraisals" },
 ];
 /**
  * ສ່ວນກາງຂອງລະບົບ (ເອີ້ນເທື່ອດຽວຕອນເປີດ server, ບໍ່ມີບໍລິສັດໃນ context): index, ສະກຸນເງິນ, ລະດັບຜູ້ໃຊ້,
