@@ -3,7 +3,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.CrmActivity = exports.CrmFollower = exports.CrmQuote = void 0;
+exports.CrmTeamMember = exports.CrmTeam = exports.CrmStageLog = exports.CrmActivity = exports.CrmFollower = exports.CrmQuote = void 0;
 const sequelize_1 = require("sequelize");
 const database_1 = __importDefault(require("../config/database"));
 const autoSync_1 = require("../utils/autoSync");
@@ -20,12 +20,17 @@ const currencyModel_1 = __importDefault(require("./currencyModel"));
  *   total + currency_id = ມູນຄ່າທີ່ປ້ອນເອງ (ໄວ້ລວມຍອດໃນພາບລວມ — ລະບົບບໍ່ອ່ານຈາກ Excel).
  *   status: 1 ຮ່າງ, 2 ກຳລັງຕິດຕາມ (ສົ່ງແລ້ວ), 3 ປິດໄດ້ (ລູກຄ້າຕົກລົງ), 4 ຍົກເລີກ (ບໍ່ໄດ້), 5 ພັກຕິດຕາມ.
  *   next_follow_up = ມື້ນັດຕິດຕາມເທື່ອໜ້າ (ກຳລັງຕິດຕາມ) ຫຼື ມື້ກັບມາຕິດຕາມຄືນ (ພັກ) — ມື້ນັ້ນແຈ້ງເຕືອນເຈົ້າຂອງ + ຜູ້ຕິດຕາມ.
- *   owner_id = ພະນັກງານທີ່ຮັບຜິດຊອບ (ແຈ້ງເຕືອນໄປຫາພະນັກງານ); createdbyid = ຜູ້ໃຊ້ເວັບທີ່ສ້າງ.
- *   ເຫັນໄດ້: ຜູ້ສ້າງ, ເຈົ້າຂອງ, ຜູ້ຕິດຕາມ; ເຈົ້າຂອງບັນຊີບໍລິສັດ (type_user 1) ເຫັນທັງໝົດ
+ *   owner_id = ພະນັກງານທີ່ຮັບຜິດຊອບ (ແຈ້ງເຕືອນໄປຫາພະນັກງານ); createdbyid = ຜູ້ໃຊ້ເວັບທີ່ສ້າງ; team_id = ທີມຂາຍ (CrmTeam).
+ *   ເຫັນໄດ້ (ເວັບ): ທຸກຄົນທີ່ມີເມນູ CRM ເຫັນທັງໝົດ; ຄົນທີ່ບໍ່ມີເມນູ ເຫັນສະເພາະທີ່ຕົນສ້າງ / ຮັບຜິດຊອບ / ຕິດຕາມ
  * - CrmFollower: ຜູ້ຕິດຕາມນຳ (UNIQUE quote_id + employee_id)
  * - CrmActivity: ປະຫວັດການຕິດຕາມ. kind: call | meeting | email | message | visit | note (ຜູ້ໃຊ້ບັນທຶກ),
  *   create | send | status (ລະບົບບັນທຶກເອງ — status = ສະຖານະໃໝ່). outcome: 1 ດີ, 2 ລໍຖ້າ, 3 ບໍ່ດີ, 4 ບໍ່ຮັບສາຍ.
  *   user_id = ຜູ້ໃຊ້ເວັບທີ່ບັນທຶກ; employee_id = ພະນັກງານທີ່ບັນທຶກຈາກ app (crmAppController — user_id = ບັນຊີເວັບທີ່ຜູກໄວ້ ຖ້າມີ)
+ * - CrmStageLog: ເສັ້ນທາງຂອງໃບ — 1 ແຖວ = 1 ຊ່ວງທີ່ໃບຢູ່ໃນສະຖານະໜຶ່ງ (ເຂົ້າ entered_at → ອອກ left_at; null = ຢູ່ຂັ້ນນີ້ປັດຈຸບັນ).
+ *   from_status = ສະຖານະກ່ອນໜ້າ (null = ສ້າງໃໝ່); note = ເຫດຜົນ / ໝາຍເຫດຕອນຍ້າຍ; activity_id = ການຕິດຕາມທີ່ພາຍ້າຍເອງ
+ *   (ຮ່າງ + ນັດມື້ = ກຳລັງຕິດຕາມ) — ລຶບການຕິດຕາມນັ້ນ = ຖອນການຍ້າຍ. ຂຽນຜ່ານ controllers/crm/crmStages.ts ເທົ່ານັ້ນ
+ * - CrmTeam: ທີມຂາຍ — ຜູ້ມີເມນູ CRM ສ້າງເອງໄດ້. leader_id = ຫົວໜ້າທີມ (ພະນັກງານ); status 1 ໃຊ້ຢູ່, 2 ປິດ (ໃບເກົ່າຍັງຢູ່ໃນທີມ)
+ * - CrmTeamMember: ສະມາຊິກທີມ (UNIQUE team_id + employee_id) — ຫົວໜ້າບໍ່ຕ້ອງຢູ່ໃນລາຍຊື່ນີ້
  */
 const stamps = () => ({
     createdAt: { type: sequelize_1.DataTypes.DATE, defaultValue: sequelize_1.DataTypes.NOW },
@@ -60,6 +65,7 @@ CrmQuote.init({
     sent_at: sequelize_1.DataTypes.DATE,
     last_activity_at: sequelize_1.DataTypes.DATE,
     owner_id: sequelize_1.DataTypes.INTEGER,
+    team_id: sequelize_1.DataTypes.INTEGER,
     createdbyid: sequelize_1.DataTypes.INTEGER,
     updatedbyid: sequelize_1.DataTypes.INTEGER,
     ...stamps(),
@@ -89,7 +95,53 @@ CrmActivity.init({
     employee_id: sequelize_1.DataTypes.INTEGER,
     ...stamps(),
 }, { sequelize: database_1.default, modelName: "CrmActivity", tableName: "tbl_crm_activity", timestamps: true });
+class CrmStageLog extends sequelize_1.Model {
+}
+exports.CrmStageLog = CrmStageLog;
+CrmStageLog.init({
+    _uuid: id(),
+    quote_id: { type: sequelize_1.DataTypes.INTEGER, allowNull: false },
+    status: { type: sequelize_1.DataTypes.TINYINT, allowNull: false },
+    from_status: sequelize_1.DataTypes.TINYINT,
+    entered_at: { type: sequelize_1.DataTypes.DATE, allowNull: false, defaultValue: sequelize_1.DataTypes.NOW },
+    left_at: sequelize_1.DataTypes.DATE,
+    note: sequelize_1.DataTypes.STRING(500),
+    activity_id: sequelize_1.DataTypes.INTEGER,
+    user_id: sequelize_1.DataTypes.INTEGER,
+    employee_id: sequelize_1.DataTypes.INTEGER,
+    ...stamps(),
+}, { sequelize: database_1.default, modelName: "CrmStageLog", tableName: "tbl_crm_stage_log", timestamps: true });
+class CrmTeam extends sequelize_1.Model {
+}
+exports.CrmTeam = CrmTeam;
+CrmTeam.init({
+    _uuid: id(),
+    name: { type: sequelize_1.DataTypes.STRING(100), allowNull: false },
+    note: sequelize_1.DataTypes.STRING(500),
+    color: sequelize_1.DataTypes.STRING(20),
+    leader_id: sequelize_1.DataTypes.INTEGER,
+    status: { type: sequelize_1.DataTypes.TINYINT, allowNull: false, defaultValue: 1 },
+    createdbyid: sequelize_1.DataTypes.INTEGER,
+    updatedbyid: sequelize_1.DataTypes.INTEGER,
+    ...stamps(),
+}, { sequelize: database_1.default, modelName: "CrmTeam", tableName: "tbl_crm_team", timestamps: true });
+class CrmTeamMember extends sequelize_1.Model {
+}
+exports.CrmTeamMember = CrmTeamMember;
+CrmTeamMember.init({
+    _uuid: id(),
+    team_id: { type: sequelize_1.DataTypes.INTEGER, allowNull: false },
+    employee_id: { type: sequelize_1.DataTypes.INTEGER, allowNull: false },
+    ...stamps(),
+}, { sequelize: database_1.default, modelName: "CrmTeamMember", tableName: "tbl_crm_team_member", timestamps: true });
 CrmQuote.belongsTo(partner_1.default, { foreignKey: "partner_id", as: "partner", constraints: false });
+CrmQuote.belongsTo(CrmTeam, { foreignKey: "team_id", as: "team", constraints: false });
+CrmQuote.hasMany(CrmStageLog, { foreignKey: "quote_id", as: "stages", constraints: false });
+CrmStageLog.belongsTo(userModel_1.default, { foreignKey: "user_id", as: "user", constraints: false });
+CrmStageLog.belongsTo(employee_1.default, { foreignKey: "employee_id", as: "employee", constraints: false });
+CrmTeam.belongsTo(employee_1.default, { foreignKey: "leader_id", as: "leader", constraints: false });
+CrmTeam.hasMany(CrmTeamMember, { foreignKey: "team_id", as: "members", constraints: false });
+CrmTeamMember.belongsTo(employee_1.default, { foreignKey: "employee_id", as: "employee", constraints: false });
 CrmQuote.belongsTo(employee_1.default, { foreignKey: "owner_id", as: "owner", constraints: false });
 CrmQuote.belongsTo(userModel_1.default, { foreignKey: "createdbyid", as: "creator", constraints: false });
 CrmQuote.belongsTo(currencyModel_1.default, { foreignKey: "currency_id", targetKey: "_id", as: "currency", constraints: false });
@@ -104,4 +156,10 @@ CrmActivity.belongsTo(employee_1.default, { foreignKey: "employee_id", as: "empl
 (0, autoSync_1.autoSync)(CrmFollower);
 (0, tenant_1.companyScoped)(CrmActivity);
 (0, autoSync_1.autoSync)(CrmActivity);
+(0, tenant_1.companyScoped)(CrmStageLog);
+(0, autoSync_1.autoSync)(CrmStageLog);
+(0, tenant_1.companyScoped)(CrmTeam);
+(0, autoSync_1.autoSync)(CrmTeam);
+(0, tenant_1.companyScoped)(CrmTeamMember);
+(0, autoSync_1.autoSync)(CrmTeamMember);
 exports.default = CrmQuote;

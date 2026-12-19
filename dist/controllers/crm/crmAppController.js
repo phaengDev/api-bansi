@@ -51,10 +51,12 @@ const bansiHelpers_1 = require("../bansi/bansiHelpers");
 const attendanceController_1 = require("../hr/attendanceController");
 const workCalendar_1 = require("../hr/workCalendar");
 const crmController_1 = require("./crmController");
+const crmStages_1 = require("./crmStages");
+const crmTeams_1 = require("./crmTeams");
 /**
  * CRM ໃນ app ພະນັກງານ — ເບິ່ງ, ບັນທຶກການຕິດຕາມ / ຄອມເມັນ ແລະ ປິດໃບ (ບໍ່ສ້າງ ແລະ ບໍ່ແກ້ໄຂໃບ — ເຮັດໃນເວັບ):
  * - GET  /crm/me/quotes                     ໃບທີ່ກ່ຽວກັບຕົນເອງທັງໝົດ (ຮັບຜິດຊອບ, ຕິດຕາມ, ສ້າງຈາກບັນຊີເວັບທີ່ຜູກໄວ້)
- * - GET  /crm/me/quote/:id                  ລາຍລະອຽດ + ຜູ້ຕິດຕາມ + ປະຫວັດ
+ * - GET  /crm/me/quote/:id                  ລາຍລະອຽດ + ຜູ້ຕິດຕາມ + ປະຫວັດ + ເສັ້ນທາງ (ຢູ່ແຕ່ລະຂັ້ນດົນປານໃດ)
  * - POST /crm/me/quote/:id/activity         ບັນທຶກການຕິດຕາມ { kind, note?, outcome?, next_follow_up? } — kind "note" = ຄອມເມັນ
  * - PUT  /crm/me/quote/:id/status           ປິດໃບ { action: won | lost, reason? } — ສະເພາະຜູ້ຮັບຜິດຊອບ / ຜູ້ສ້າງ
  * - GET  /crm/me/quote/:id/file             ລິ້ງເປີດໄຟລ໌ Excel ຂອງໃບ (ອາຍຸ 10 ນາທີ) → GET /crm/file/open/:token (ບໍ່ຕ້ອງ login)
@@ -80,6 +82,7 @@ const appViewerOf = async (req) => {
         userIds: users.map((u) => Number(u.user_uuid)),
         employeeId,
         top: false,
+        shared: false,
         canDelete: false,
     };
 };
@@ -118,7 +121,7 @@ const getMyQuotes = async (req, res) => {
         const viewer = await appViewerOf(req);
         const rows = await crm_1.default.findAll({
             where: await visibleWhere(viewer),
-            include: [crmController_1.partnerInclude, crmController_1.ownerInclude, crmController_1.followerInclude, { association: "currency" }],
+            include: [crmController_1.partnerInclude, crmController_1.ownerInclude, crmController_1.followerInclude, crmTeams_1.teamInclude, { association: "currency" }],
             order: [["quote_date", "DESC"], ["_uuid", "DESC"]],
         });
         const last = await (0, crmController_1.lastActivities)(rows.map((r) => r._uuid));
@@ -136,7 +139,7 @@ const getMyQuote = async (req, res) => {
         const found = await loadMine(req, viewer);
         const row = await crm_1.default.findByPk(found._uuid, {
             include: [
-                crmController_1.partnerInclude, crmController_1.ownerInclude, crmController_1.followerInclude, crmController_1.activitiesInclude,
+                crmController_1.partnerInclude, crmController_1.ownerInclude, crmController_1.followerInclude, crmTeams_1.teamInclude, crmController_1.activitiesInclude, crmStages_1.stagesInclude,
                 { association: "creator", attributes: ["user_uuid", "user_name"] },
                 { association: "currency" },
             ],

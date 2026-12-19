@@ -16,11 +16,13 @@ import {
   activitiesInclude, applyStatus, Author, CRM_FILE_DIR, CrmError, fail, followerInclude, lastActivities, OPEN_STATUSES,
   ownerInclude, partnerInclude, presentQuote, recordActivity, rollback, Viewer,
 } from "./crmController";
+import { stagesInclude } from "./crmStages";
+import { teamInclude } from "./crmTeams";
 
 /**
  * CRM ໃນ app ພະນັກງານ — ເບິ່ງ, ບັນທຶກການຕິດຕາມ / ຄອມເມັນ ແລະ ປິດໃບ (ບໍ່ສ້າງ ແລະ ບໍ່ແກ້ໄຂໃບ — ເຮັດໃນເວັບ):
  * - GET  /crm/me/quotes                     ໃບທີ່ກ່ຽວກັບຕົນເອງທັງໝົດ (ຮັບຜິດຊອບ, ຕິດຕາມ, ສ້າງຈາກບັນຊີເວັບທີ່ຜູກໄວ້)
- * - GET  /crm/me/quote/:id                  ລາຍລະອຽດ + ຜູ້ຕິດຕາມ + ປະຫວັດ
+ * - GET  /crm/me/quote/:id                  ລາຍລະອຽດ + ຜູ້ຕິດຕາມ + ປະຫວັດ + ເສັ້ນທາງ (ຢູ່ແຕ່ລະຂັ້ນດົນປານໃດ)
  * - POST /crm/me/quote/:id/activity         ບັນທຶກການຕິດຕາມ { kind, note?, outcome?, next_follow_up? } — kind "note" = ຄອມເມັນ
  * - PUT  /crm/me/quote/:id/status           ປິດໃບ { action: won | lost, reason? } — ສະເພາະຜູ້ຮັບຜິດຊອບ / ຜູ້ສ້າງ
  * - GET  /crm/me/quote/:id/file             ລິ້ງເປີດໄຟລ໌ Excel ຂອງໃບ (ອາຍຸ 10 ນາທີ) → GET /crm/file/open/:token (ບໍ່ຕ້ອງ login)
@@ -49,6 +51,7 @@ const appViewerOf = async (req: Request): Promise<AppViewer> => {
     userIds: (users as any[]).map((u) => Number(u.user_uuid)),
     employeeId,
     top: false,
+    shared: false,
     canDelete: false,
   };
 };
@@ -91,7 +94,7 @@ export const getMyQuotes = async (req: Request, res: Response) => {
     const viewer = await appViewerOf(req);
     const rows = await CrmQuote.findAll({
       where: await visibleWhere(viewer),
-      include: [partnerInclude, ownerInclude, followerInclude, { association: "currency" }],
+      include: [partnerInclude, ownerInclude, followerInclude, teamInclude, { association: "currency" }],
       order: [["quote_date", "DESC"], ["_uuid", "DESC"]],
     });
     const last = await lastActivities(rows.map((r) => r._uuid));
@@ -108,7 +111,7 @@ export const getMyQuote = async (req: Request<{ id: string }>, res: Response) =>
     const found = await loadMine(req, viewer);
     const row = await CrmQuote.findByPk(found._uuid, {
       include: [
-        partnerInclude, ownerInclude, followerInclude, activitiesInclude,
+        partnerInclude, ownerInclude, followerInclude, teamInclude, activitiesInclude, stagesInclude,
         { association: "creator", attributes: ["user_uuid", "user_name"] },
         { association: "currency" },
       ],

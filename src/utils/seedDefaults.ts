@@ -3,6 +3,7 @@ import { ensureTreasuryAccountCodes } from "../controllers/bansi/treasuryAcountC
 import { seedHrOptions } from "../controllers/hr/hrOptionController";
 import { seedSkills } from "../controllers/hr/skillController";
 import { seedWelfareItems } from "../controllers/hr/welfareSeed";
+import { backfillStageLogs } from "../controllers/crm/crmStages";
 import moment from "moment";
 import sequelize from "../config/database";
 import { type IndexInfo, indexesInDb, indexesOfTable, tablesInDb } from "./schemaInfo";
@@ -261,6 +262,11 @@ const INDEXES: [string, string, string[], boolean][] = [
   ["tbl_crm_follower", "uq_crm_follower", ["quote_id", "employee_id"], true],
   ["tbl_crm_follower", "idx_crm_follower_employee", ["employee_id"], false],
   ["tbl_crm_activity", "idx_crm_activity_quote", ["quote_id", "happened_at"], false],
+  // CRM: ເສັ້ນທາງຂອງໃບ ແລະ ທີມຂາຍ (2026-12-19)
+  ["tbl_crm_stage_log", "idx_crm_stage_log_quote", ["quote_id", "left_at"], false],
+  ["tbl_crm_team_member", "uq_crm_team_member", ["team_id", "employee_id"], true],
+  ["tbl_crm_team_member", "idx_crm_team_member_employee", ["employee_id"], false],
+  ["tbl_crm_quote", "idx_crm_quote_team", ["team_id", "status"], false],
 ];
 
 /** [ຕາຕະລາງ, ຊື່ constraint, ຖັນ, ຕາຕະລາງປາຍທາງ, ຖັນປາຍທາງ] — sql/fix_tbl_transfer_money_fk.sql */
@@ -431,4 +437,7 @@ export const seedCompanyDefaults = async () => {
   await ensureTreasuryAccountCodes();
   await seedHrOptions();
   await seedSkills();
+  // CRM: ໃບທີ່ສ້າງກ່ອນມີເສັ້ນທາງ (tbl_crm_stage_log) → ສ້າງຈາກປະຫວັດການຕິດຕາມ (ເທື່ອດຽວຕໍ່ໃບ)
+  const backfilled = await backfillStageLogs();
+  if (backfilled) console.log(`🌱 tbl_crm_stage_log: ${backfilled} quotes`);
 };

@@ -109,6 +109,7 @@ const weatherController_1 = require("../controllers/hr/weatherController");
 const translateController_1 = require("../controllers/hr/translateController");
 const crmController_1 = require("../controllers/crm/crmController");
 const crmAppController_1 = require("../controllers/crm/crmAppController");
+const crmTeamController_1 = require("../controllers/crm/crmTeamController");
 const router = (0, express_1.Router)();
 // ================= public — ທຸກ route ທີ່ຢູ່ເທິງ router.use(verifyToken) ບໍ່ຕ້ອງ login
 router.post("/user/login", auth_1.login);
@@ -300,7 +301,7 @@ router.post("/bank-rec/open", closingController_1.openBankRec);
 router.post("/bank-rec/save", (0, permission_1.requirePermission)("creates", "updates"), closingController_1.saveBankRec);
 router.delete("/bank-rec/:id", (0, permission_1.requirePermission)("deletes"), closingController_1.deleteBankRec);
 // ຊັບສົມບັດຄົງທີ່ — ທະບຽນ, ຄ່າຫຼຸ້ຍຫ້ຽນລາຍເດືອນ, ຈຳໜ່າຍ, ຕາຕະລາງ
-// ================= CRM — ໃບສະເໜີລາຄາ ແລະ ການຕິດຕາມ (ເຫັນສະເພາະໃບຂອງຕົນ / ທີ່ຕິດຕາມ; ລະດັບສູງສຸດເຫັນທັງໝົດ)
+// ================= CRM — ໃບສະເໜີລາຄາ ແລະ ການຕິດຕາມ (ຜູ້ມີເມນູ CRM ເຫັນທຸກໃບ; ຄົນອື່ນເຫັນສະເພາະໃບຂອງຕົນ / ທີ່ຕິດຕາມ)
 router.get("/crm/summary", crmController_1.getCrmSummary);
 // app ພະນັກງານ: ໃບທີ່ຮັບຜິດຊອບ / ຕິດຕາມ — ເບິ່ງ, ບັນທຶກການຕິດຕາມ / ຄອມເມັນ, ປິດ (ບໍ່ສ້າງ / ແກ້ໄຂ)
 router.get("/crm/me/quotes", crmAppController_1.getMyQuotes);
@@ -321,6 +322,11 @@ router.get("/crm/quote/:id/file", crmController_1.downloadQuoteFile);
 router.get("/crm/quote/:id", crmController_1.getQuote);
 router.put("/crm/quote/:id", (0, permission_1.requirePermission)("updates"), crmController_1.crmFileUpload, crmController_1.updateQuote);
 router.delete("/crm/quote/:id", (0, permission_1.requirePermission)("deletes"), crmController_1.deleteQuote);
+// ທີມຂາຍ — ຜູ້ມີເມນູ CRM ສ້າງ / ແກ້ / ປິດ / ລຶບ ເອງໄດ້ (ກວດໃນ crmTeamController)
+router.get("/crm/team/fetch", crmTeamController_1.getTeams);
+router.post("/crm/team/create", (0, permission_1.requirePermission)("creates"), crmTeamController_1.createTeam);
+router.put("/crm/team/:id", (0, permission_1.requirePermission)("updates"), crmTeamController_1.updateTeam);
+router.delete("/crm/team/:id", (0, permission_1.requirePermission)("deletes"), crmTeamController_1.deleteTeam);
 // ================= ລະບົບສິນເຊື່ອ (sql/credit_system.sql) — ຜະລິດຕະພັນ, ລູກຄ້າ, ຫຼັກຊັບ, ຄຳຮ້ອງ → ອະນຸມັດ → ປ່ອຍກູ້, ສັນຍາ
 router.get("/credit/product", creditController_1.getProducts);
 router.post("/credit/product", (0, permission_1.requirePermission)("creates"), creditController_1.createProduct);

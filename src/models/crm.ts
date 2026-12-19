@@ -15,12 +15,17 @@ import Currency from "./currencyModel";
  *   total + currency_id = ມູນຄ່າທີ່ປ້ອນເອງ (ໄວ້ລວມຍອດໃນພາບລວມ — ລະບົບບໍ່ອ່ານຈາກ Excel).
  *   status: 1 ຮ່າງ, 2 ກຳລັງຕິດຕາມ (ສົ່ງແລ້ວ), 3 ປິດໄດ້ (ລູກຄ້າຕົກລົງ), 4 ຍົກເລີກ (ບໍ່ໄດ້), 5 ພັກຕິດຕາມ.
  *   next_follow_up = ມື້ນັດຕິດຕາມເທື່ອໜ້າ (ກຳລັງຕິດຕາມ) ຫຼື ມື້ກັບມາຕິດຕາມຄືນ (ພັກ) — ມື້ນັ້ນແຈ້ງເຕືອນເຈົ້າຂອງ + ຜູ້ຕິດຕາມ.
- *   owner_id = ພະນັກງານທີ່ຮັບຜິດຊອບ (ແຈ້ງເຕືອນໄປຫາພະນັກງານ); createdbyid = ຜູ້ໃຊ້ເວັບທີ່ສ້າງ.
- *   ເຫັນໄດ້: ຜູ້ສ້າງ, ເຈົ້າຂອງ, ຜູ້ຕິດຕາມ; ເຈົ້າຂອງບັນຊີບໍລິສັດ (type_user 1) ເຫັນທັງໝົດ
+ *   owner_id = ພະນັກງານທີ່ຮັບຜິດຊອບ (ແຈ້ງເຕືອນໄປຫາພະນັກງານ); createdbyid = ຜູ້ໃຊ້ເວັບທີ່ສ້າງ; team_id = ທີມຂາຍ (CrmTeam).
+ *   ເຫັນໄດ້ (ເວັບ): ທຸກຄົນທີ່ມີເມນູ CRM ເຫັນທັງໝົດ; ຄົນທີ່ບໍ່ມີເມນູ ເຫັນສະເພາະທີ່ຕົນສ້າງ / ຮັບຜິດຊອບ / ຕິດຕາມ
  * - CrmFollower: ຜູ້ຕິດຕາມນຳ (UNIQUE quote_id + employee_id)
  * - CrmActivity: ປະຫວັດການຕິດຕາມ. kind: call | meeting | email | message | visit | note (ຜູ້ໃຊ້ບັນທຶກ),
  *   create | send | status (ລະບົບບັນທຶກເອງ — status = ສະຖານະໃໝ່). outcome: 1 ດີ, 2 ລໍຖ້າ, 3 ບໍ່ດີ, 4 ບໍ່ຮັບສາຍ.
  *   user_id = ຜູ້ໃຊ້ເວັບທີ່ບັນທຶກ; employee_id = ພະນັກງານທີ່ບັນທຶກຈາກ app (crmAppController — user_id = ບັນຊີເວັບທີ່ຜູກໄວ້ ຖ້າມີ)
+ * - CrmStageLog: ເສັ້ນທາງຂອງໃບ — 1 ແຖວ = 1 ຊ່ວງທີ່ໃບຢູ່ໃນສະຖານະໜຶ່ງ (ເຂົ້າ entered_at → ອອກ left_at; null = ຢູ່ຂັ້ນນີ້ປັດຈຸບັນ).
+ *   from_status = ສະຖານະກ່ອນໜ້າ (null = ສ້າງໃໝ່); note = ເຫດຜົນ / ໝາຍເຫດຕອນຍ້າຍ; activity_id = ການຕິດຕາມທີ່ພາຍ້າຍເອງ
+ *   (ຮ່າງ + ນັດມື້ = ກຳລັງຕິດຕາມ) — ລຶບການຕິດຕາມນັ້ນ = ຖອນການຍ້າຍ. ຂຽນຜ່ານ controllers/crm/crmStages.ts ເທົ່ານັ້ນ
+ * - CrmTeam: ທີມຂາຍ — ຜູ້ມີເມນູ CRM ສ້າງເອງໄດ້. leader_id = ຫົວໜ້າທີມ (ພະນັກງານ); status 1 ໃຊ້ຢູ່, 2 ປິດ (ໃບເກົ່າຍັງຢູ່ໃນທີມ)
+ * - CrmTeamMember: ສະມາຊິກທີມ (UNIQUE team_id + employee_id) — ຫົວໜ້າບໍ່ຕ້ອງຢູ່ໃນລາຍຊື່ນີ້
  */
 
 const stamps = () => ({
@@ -54,6 +59,7 @@ export class CrmQuote extends Model {
   public sent_at!: Date | null;
   public last_activity_at!: Date | null;
   public owner_id!: number | null;
+  public team_id!: number | null;
   public createdbyid!: number | null;
   public updatedbyid!: number | null;
   public createdAt!: Date;
@@ -86,6 +92,7 @@ CrmQuote.init(
     sent_at: DataTypes.DATE,
     last_activity_at: DataTypes.DATE,
     owner_id: DataTypes.INTEGER,
+    team_id: DataTypes.INTEGER,
     createdbyid: DataTypes.INTEGER,
     updatedbyid: DataTypes.INTEGER,
     ...stamps(),
@@ -140,7 +147,88 @@ CrmActivity.init(
   { sequelize, modelName: "CrmActivity", tableName: "tbl_crm_activity", timestamps: true }
 );
 
+export class CrmStageLog extends Model {
+  public _uuid!: number;
+  public quote_id!: number;
+  public status!: number;
+  public from_status!: number | null;
+  public entered_at!: Date;
+  public left_at!: Date | null;
+  public note!: string | null;
+  public activity_id!: number | null;
+  public user_id!: number | null;
+  public employee_id!: number | null;
+}
+
+CrmStageLog.init(
+  {
+    _uuid: id(),
+    quote_id: { type: DataTypes.INTEGER, allowNull: false },
+    status: { type: DataTypes.TINYINT, allowNull: false },
+    from_status: DataTypes.TINYINT,
+    entered_at: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },
+    left_at: DataTypes.DATE,
+    note: DataTypes.STRING(500),
+    activity_id: DataTypes.INTEGER,
+    user_id: DataTypes.INTEGER,
+    employee_id: DataTypes.INTEGER,
+    ...stamps(),
+  },
+  { sequelize, modelName: "CrmStageLog", tableName: "tbl_crm_stage_log", timestamps: true }
+);
+
+export class CrmTeam extends Model {
+  public _uuid!: number;
+  public name!: string;
+  public note!: string | null;
+  public color!: string | null;
+  public leader_id!: number | null;
+  public status!: number;
+  public createdbyid!: number | null;
+  public updatedbyid!: number | null;
+  public createdAt!: Date;
+  public updatedAt!: Date;
+}
+
+CrmTeam.init(
+  {
+    _uuid: id(),
+    name: { type: DataTypes.STRING(100), allowNull: false },
+    note: DataTypes.STRING(500),
+    color: DataTypes.STRING(20),
+    leader_id: DataTypes.INTEGER,
+    status: { type: DataTypes.TINYINT, allowNull: false, defaultValue: 1 },
+    createdbyid: DataTypes.INTEGER,
+    updatedbyid: DataTypes.INTEGER,
+    ...stamps(),
+  },
+  { sequelize, modelName: "CrmTeam", tableName: "tbl_crm_team", timestamps: true }
+);
+
+export class CrmTeamMember extends Model {
+  public _uuid!: number;
+  public team_id!: number;
+  public employee_id!: number;
+}
+
+CrmTeamMember.init(
+  {
+    _uuid: id(),
+    team_id: { type: DataTypes.INTEGER, allowNull: false },
+    employee_id: { type: DataTypes.INTEGER, allowNull: false },
+    ...stamps(),
+  },
+  { sequelize, modelName: "CrmTeamMember", tableName: "tbl_crm_team_member", timestamps: true }
+);
+
 CrmQuote.belongsTo(Partner, { foreignKey: "partner_id", as: "partner", constraints: false });
+CrmQuote.belongsTo(CrmTeam, { foreignKey: "team_id", as: "team", constraints: false });
+CrmQuote.hasMany(CrmStageLog, { foreignKey: "quote_id", as: "stages", constraints: false });
+CrmStageLog.belongsTo(Users, { foreignKey: "user_id", as: "user", constraints: false });
+CrmStageLog.belongsTo(Employee, { foreignKey: "employee_id", as: "employee", constraints: false });
+CrmTeam.belongsTo(Employee, { foreignKey: "leader_id", as: "leader", constraints: false });
+CrmTeam.hasMany(CrmTeamMember, { foreignKey: "team_id", as: "members", constraints: false });
+CrmTeamMember.belongsTo(Employee, { foreignKey: "employee_id", as: "employee", constraints: false });
 CrmQuote.belongsTo(Employee, { foreignKey: "owner_id", as: "owner", constraints: false });
 CrmQuote.belongsTo(Users, { foreignKey: "createdbyid", as: "creator", constraints: false });
 CrmQuote.belongsTo(Currency, { foreignKey: "currency_id", targetKey: "_id", as: "currency", constraints: false });
@@ -156,5 +244,11 @@ companyScoped(CrmFollower);
 autoSync(CrmFollower);
 companyScoped(CrmActivity);
 autoSync(CrmActivity);
+companyScoped(CrmStageLog);
+autoSync(CrmStageLog);
+companyScoped(CrmTeam);
+autoSync(CrmTeam);
+companyScoped(CrmTeamMember);
+autoSync(CrmTeamMember);
 
 export default CrmQuote;

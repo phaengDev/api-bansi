@@ -36,7 +36,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.scheduleCrmReminders = exports.remindDueFollowUps = exports.getCrmSummary = exports.updateFollowers = exports.deleteActivity = exports.updateActivity = exports.addActivity = exports.recordActivity = exports.changeQuoteStatus = exports.applyStatus = exports.ACTIONS = exports.deleteQuote = exports.updateQuote = exports.createQuote = exports.quoteName = exports.downloadQuoteFile = exports.getQuote = exports.getQuotes = exports.activitiesInclude = exports.lastActivities = exports.presentQuote = exports.followerInclude = exports.ownerInclude = exports.partnerInclude = exports.crmFileUpload = exports.CRM_FILE_DIR = exports.rollback = exports.quietly = exports.fail = exports.CrmError = exports.WORKING = exports.USER_KINDS = exports.STATUS_TEXT = exports.OPEN_STATUSES = exports.QUOTE_ON_HOLD = exports.QUOTE_LOST = exports.QUOTE_WON = exports.QUOTE_FOLLOWING = exports.QUOTE_DRAFT = void 0;
+exports.scheduleCrmReminders = exports.remindDueFollowUps = exports.getCrmSummary = exports.updateFollowers = exports.deleteActivity = exports.updateActivity = exports.addActivity = exports.recordActivity = exports.changeQuoteStatus = exports.applyStatus = exports.ACTIONS = exports.deleteQuote = exports.updateQuote = exports.createQuote = exports.quoteName = exports.downloadQuoteFile = exports.getQuote = exports.getQuotes = exports.activitiesInclude = exports.lastActivities = exports.presentQuote = exports.followerInclude = exports.ownerInclude = exports.partnerInclude = exports.personOf = exports.employeeAttrs = exports.viewerOf = exports.crmFileUpload = exports.CRM_FILE_DIR = exports.rollback = exports.quietly = exports.fail = exports.CrmError = exports.idList = exports.text = exports.WORKING = exports.USER_KINDS = exports.CRM_MENUS = exports.STATUS_TEXT = exports.OPEN_STATUSES = exports.QUOTE_ON_HOLD = exports.QUOTE_LOST = exports.QUOTE_WON = exports.QUOTE_FOLLOWING = exports.QUOTE_DRAFT = void 0;
 const sequelize_1 = require("sequelize");
 const moment_1 = __importDefault(require("moment"));
 const multer_1 = __importDefault(require("multer"));
@@ -48,6 +48,9 @@ const partner_1 = __importDefault(require("../../models/partner"));
 const employee_1 = __importDefault(require("../../models/employee"));
 const notification_1 = __importDefault(require("../../models/notification"));
 const permission_1 = require("../../middleware/permission");
+const menuAccess_1 = require("../../middleware/menuAccess");
+const crmStages_1 = require("./crmStages");
+const crmTeams_1 = require("./crmTeams");
 const bansiHelpers_1 = require("../bansi/bansiHelpers");
 const docNumberingController_1 = require("../bansi/docNumberingController");
 const currencies_1 = require("../../queries/currencies");
@@ -59,9 +62,10 @@ const tenant_1 = require("../../utils/tenant");
 const plans_1 = require("../../utils/plans");
 /**
  * CRM — ໃບສະເໜີລາຄາ ແລະ ການຕິດຕາມ (models/crm.ts):
- * - GET  /crm/quote/fetch?scope=mine|all&status=&partner_id=   ລາຍການທີ່ຜູ້ໃຊ້ເຫັນໄດ້
- * - GET  /crm/quote/:id                                         ລາຍລະອຽດ + ຜູ້ຕິດຕາມ + ປະຫວັດ
+ * - GET  /crm/quote/fetch?scope=mine|all&status=&partner_id=&team_id=<id|none>   ລາຍການທີ່ຜູ້ໃຊ້ເຫັນໄດ້
+ * - GET  /crm/quote/:id                                         ລາຍລະອຽດ + ຜູ້ຕິດຕາມ + ປະຫວັດ + ເສັ້ນທາງ (stages: ຢູ່ແຕ່ລະຂັ້ນດົນປານໃດ)
  * - POST /crm/quote/create, PUT /crm/quote/:id                  ສ້າງ / ແກ້ (ແກ້ໄດ້ສະເພາະ ຮ່າງ / ກຳລັງຕິດຕາມ / ພັກ)
+ *   team_id: ບໍ່ສົ່ງຕອນສ້າງ = ທີມຂອງຜູ້ຮັບຜິດຊອບ (crmTeams.defaultTeamOf); null = ບໍ່ມີທີມ
  *   JSON ຫຼື multipart: field "data" = JSON ຂອງໃບ + field "file" = ເນື້ອໃນ Excel (.xlsx) ທີ່ຂຽນໃນລະບົບ
  * - GET  /crm/quote/:id/file                                    ໄຟລ໌ Excel ຂອງໃບ (ເປີດສະແດງໃນລະບົບ / ດາວໂຫຼດ)
  * - PUT  /crm/quote/:id/status { action: send|won|lost|hold|reopen, reason?, next_follow_up? }
@@ -70,8 +74,11 @@ const plans_1 = require("../../utils/plans");
  * - DELETE /crm/activity/:id                                    ລຶບການຕິດຕາມທີ່ຕົນເອງບັນທຶກ (ຫຼື ຜູ້ມີສິດລຶບ)
  * - PUT  /crm/quote/:id/followers { employee_ids }              ຜູ້ຕິດຕາມນຳ — ຄົນທີ່ເພີ່ມໃໝ່ໄດ້ຮັບແຈ້ງເຕືອນ
  * - DELETE /crm/quote/:id                                       ລຶບໄດ້ສະເພາະຮ່າງ (ອັນທີ່ສົ່ງແລ້ວ = ຍົກເລີກ)
- * - GET  /crm/summary?scope=                                    ພາບລວມ: ຍອດຕາມສະຖານະ, ຕ້ອງຕິດຕາມມື້ນີ້ / ກາຍກຳນົດ, ອັດຕາປິດໄດ້
- * ເຫັນໄດ້: ຜູ້ສ້າງ, ເຈົ້າຂອງ (owner_id), ຜູ້ຕິດຕາມ; ລະດັບ "ສູງສຸດ" (type_user 1) ເຫັນທັງໝົດ (scope=all).
+ * - GET  /crm/summary?scope=&team_id=                           ພາບລວມ: ຍອດຕາມສະຖານະ, ຕ້ອງຕິດຕາມມື້ນີ້ / ກາຍກຳນົດ, ອັດຕາປິດໄດ້,
+ *                                                               ຕາມທີມ, ເວລາສະເລ່ຍໃນແຕ່ລະຂັ້ນ
+ * ເຫັນໄດ້ (ເວັບ): ຜູ້ມີເມນູ CRM (CRM_MENUS) ຫຼື ລະດັບ "ສູງສຸດ" ເຫັນທຸກໃບຂອງບໍລິສັດ (scope=mine = ກັ່ນສະເພາະຂອງຕົນ);
+ * ຄົນອື່ນ (ເຊັ່ນ ຜູ້ຕິດຕາມທີ່ບໍ່ມີເມນູ ເປີດຈາກແຈ້ງເຕືອນ) ເຫັນສະເພາະໃບທີ່ຕົນສ້າງ / ຮັບຜິດຊອບ / ຕິດຕາມ.
+ * ທຸກການປ່ຽນສະຖານະ ບັນທຶກເສັ້ນທາງ (crmStages.moveStage). ທີມ = crmTeamController.
  * ມື້ນັດຕິດຕາມ (next_follow_up) ຮອດ → ແຈ້ງເຕືອນເຈົ້າຂອງ + ຜູ້ຕິດຕາມ (scheduleCrmReminders)
  */
 exports.QUOTE_DRAFT = 1;
@@ -84,6 +91,8 @@ exports.OPEN_STATUSES = [exports.QUOTE_DRAFT, exports.QUOTE_FOLLOWING, exports.Q
 exports.STATUS_TEXT = { 1: "ຮ່າງ", 2: "ກຳລັງຕິດຕາມ", 3: "ປິດໄດ້", 4: "ຍົກເລີກ", 5: "ພັກຕິດຕາມ" };
 /** ລະດັບຜູ້ໃຊ້ "ສູງສຸດ" — ເຫັນໃບສະເໜີລາຄາຂອງທຸກຄົນ */
 const TOP_USER_TYPE = 1;
+/** ມີເມນູໃດໜຶ່ງນີ້ = ເຫັນທຸກໃບຂອງບໍລິສັດ ແລະ ຈັດການທີມໄດ້ */
+exports.CRM_MENUS = ["/crm/quotations", "/crm/overview"];
 /** ການຕິດຕາມທີ່ຜູ້ໃຊ້ບັນທຶກເອງ (ອັນອື່ນ — create, send, status — ລະບົບບັນທຶກ ລຶບບໍ່ໄດ້) */
 exports.USER_KINDS = ["call", "meeting", "email", "message", "visit", "note"];
 const OUTCOMES = [1, 2, 3, 4];
@@ -96,11 +105,13 @@ exports.WORKING = 1;
 /** ເຕືອນມື້ນັດຕິດຕາມ ຕັ້ງແຕ່ 08:00 ເວລາລາວ (ກວດທຸກຊົ່ວໂມງ) */
 const REMINDER_HOUR = 8;
 const text = (value, max) => String(value ?? "").trim().slice(0, max) || null;
+exports.text = text;
 const round = (value, decimals) => {
     const f = 10 ** decimals;
     return Math.round(value * f) / f;
 };
 const idList = (value) => [...new Set((Array.isArray(value) ? value : []).map(Number).filter((n) => Number.isInteger(n) && n > 0))];
+exports.idList = idList;
 const fullName = (e) => e ? [e.first_name, e.last_name].filter(Boolean).join(" ") : "";
 const dayText = (date) => (0, moment_1.default)(date).format("DD/MM/YYYY");
 class CrmError extends Error {
@@ -166,18 +177,34 @@ const viewerOf = async (req) => {
     const user = await (0, permission_1.currentUser)(req);
     if (!user)
         throw new CrmError("ສະເພາະຜູ້ໃຊ້ລະບົບ", 403);
+    const top = Number(user.type_user) === TOP_USER_TYPE;
+    let shared = top;
+    for (const menu of exports.CRM_MENUS) {
+        if (shared)
+            break;
+        shared = await (0, menuAccess_1.hasMenu)(req, menu);
+    }
     return {
         userId: Number(user.user_uuid),
         employeeId: Number(user.employee_id) > 0 ? Number(user.employee_id) : null,
-        top: Number(user.type_user) === TOP_USER_TYPE,
+        top,
+        shared,
         canDelete: (0, permission_1.hasPermission)(user, "deletes"),
     };
 };
+exports.viewerOf = viewerOf;
 /** ໃບທີ່ພະນັກງານຄົນນີ້ເປັນຜູ້ຕິດຕາມ */
 const followedIds = async (employeeId) => employeeId ? (await crm_1.CrmFollower.findAll({ where: { employee_id: employeeId }, attributes: ["quote_id"], raw: true })).map((f) => Number(f.quote_id)) : [];
-/** ເງື່ອນໄຂໃບທີ່ເຫັນໄດ້ — scope "mine" = ສະເພາະທີ່ກ່ຽວກັບຕົນເອງ ເຖິງຈະເປັນລະດັບສູງສຸດ */
+/** ?team_id= → ເງື່ອນໄຂ (none = ບໍ່ມີທີມ); ບໍ່ສົ່ງ / ບໍ່ຖືກ = ບໍ່ກັ່ນ */
+const teamWhere = (value) => {
+    if (value === "none")
+        return { team_id: null };
+    const id = Number(value);
+    return Number.isInteger(id) && id > 0 ? { team_id: id } : null;
+};
+/** ເງື່ອນໄຂໃບທີ່ເຫັນໄດ້ — scope "mine" = ສະເພາະທີ່ກ່ຽວກັບຕົນເອງ ເຖິງຈະເຫັນທັງໝົດໄດ້ */
 const visibleWhere = async (viewer, scope) => {
-    if (viewer.top && scope !== "mine")
+    if (viewer.shared && scope !== "mine")
         return {};
     const ors = [{ createdbyid: viewer.userId }];
     if (viewer.employeeId) {
@@ -199,7 +226,7 @@ const loadVisible = async (req, viewer, t) => {
     return row;
 };
 // ── ສະແດງຜົນ ─────────────────────────────────────────────────────────────────────────
-const employeeAttrs = ["_uuid", "emp_code", "first_name", "last_name", "profile", "work_status"];
+exports.employeeAttrs = ["_uuid", "emp_code", "first_name", "last_name", "profile", "work_status"];
 const personOf = (e) => (e ? {
     employee_id: Number(e._uuid),
     emp_code: e.emp_code ?? "",
@@ -208,18 +235,21 @@ const personOf = (e) => (e ? {
     profile_url: (0, hrHelpers_1.profileUrl)(e.profile),
     work_status: e.work_status ?? null,
 } : null);
+exports.personOf = personOf;
 exports.partnerInclude = { model: partner_1.default, as: "partner", attributes: ["_uuid", "partner_code", "name", "phone", "email", "address", "contact_person", "tax_number"] };
-exports.ownerInclude = { model: employee_1.default, as: "owner", attributes: employeeAttrs };
-exports.followerInclude = { model: crm_1.CrmFollower, as: "followers", separate: true, attributes: ["quote_id", "employee_id"], include: [{ model: employee_1.default, as: "employee", attributes: employeeAttrs }] };
+exports.ownerInclude = { model: employee_1.default, as: "owner", attributes: exports.employeeAttrs };
+exports.followerInclude = { model: crm_1.CrmFollower, as: "followers", separate: true, attributes: ["quote_id", "employee_id"], include: [{ model: employee_1.default, as: "employee", attributes: exports.employeeAttrs }] };
 const presentQuote = (row, viewer, last) => {
-    const { followers = [], owner, activities, ...r } = row.get({ plain: true });
+    const { followers = [], owner, activities, stages, team, ...r } = row.get({ plain: true });
     const today = (0, workCalendar_1.todayLao)();
     const open = [exports.QUOTE_FOLLOWING, exports.QUOTE_ON_HOLD].includes(Number(r.status));
     return {
         ...r,
-        owner: personOf(owner),
-        followers: followers.map((f) => personOf(f.employee) ?? { employee_id: Number(f.employee_id) }),
+        owner: (0, exports.personOf)(owner),
+        team: team ?? null,
+        followers: followers.map((f) => (0, exports.personOf)(f.employee) ?? { employee_id: Number(f.employee_id) }),
         ...(activities ? { activities } : {}),
+        ...(stages ? { stages: (0, crmStages_1.presentStages)(stages) } : {}),
         last_activity: last ?? null,
         due: open && !!r.next_follow_up && String(r.next_follow_up) <= today,
         overdue: open && !!r.next_follow_up && String(r.next_follow_up) < today,
@@ -250,10 +280,10 @@ exports.activitiesInclude = {
     ],
 };
 // ── ລາຍການ / ລາຍລະອຽດ ───────────────────────────────────────────────────────────────
-/** GET /crm/quote/fetch?scope=mine|all&status=&partner_id= */
+/** GET /crm/quote/fetch?scope=mine|all&status=&partner_id=&team_id=<id|none> */
 const getQuotes = async (req, res) => {
     try {
-        const viewer = await viewerOf(req);
+        const viewer = await (0, exports.viewerOf)(req);
         const ands = [await visibleWhere(viewer, req.query.scope)];
         const status = Number(req.query.status);
         if (status > 0)
@@ -261,13 +291,16 @@ const getQuotes = async (req, res) => {
         const partnerId = Number(req.query.partner_id);
         if (partnerId > 0)
             ands.push({ partner_id: partnerId });
+        const team = teamWhere(req.query.team_id);
+        if (team)
+            ands.push(team);
         const rows = await crm_1.default.findAll({
             where: { [sequelize_1.Op.and]: ands },
-            include: [exports.partnerInclude, exports.ownerInclude, exports.followerInclude],
+            include: [exports.partnerInclude, exports.ownerInclude, exports.followerInclude, crmTeams_1.teamInclude],
             order: [["quote_date", "DESC"], ["_uuid", "DESC"]],
         });
         const last = await (0, exports.lastActivities)(rows.map((r) => r._uuid));
-        res.status(200).json({ data: rows.map((r) => (0, exports.presentQuote)(r, viewer, last.get(r._uuid))), top: viewer.top });
+        res.status(200).json({ data: rows.map((r) => (0, exports.presentQuote)(r, viewer, last.get(r._uuid))), top: viewer.top, shared: viewer.shared });
     }
     catch (error) {
         (0, exports.fail)(res, error, "Error getting quotations");
@@ -277,12 +310,12 @@ exports.getQuotes = getQuotes;
 /** GET /crm/quote/:id */
 const getQuote = async (req, res) => {
     try {
-        const viewer = await viewerOf(req);
+        const viewer = await (0, exports.viewerOf)(req);
         const found = await loadVisible(req, viewer);
         const row = await crm_1.default.findByPk(found._uuid, {
             include: [
-                exports.partnerInclude, exports.ownerInclude, exports.followerInclude,
-                exports.activitiesInclude,
+                exports.partnerInclude, exports.ownerInclude, exports.followerInclude, crmTeams_1.teamInclude,
+                exports.activitiesInclude, crmStages_1.stagesInclude,
                 { association: "creator", attributes: ["user_uuid", "user_name"] },
                 { association: "currency" },
             ],
@@ -297,7 +330,7 @@ exports.getQuote = getQuote;
 /** GET /crm/quote/:id/file — ເນື້ອໃນ Excel (ກວດສິດເຫັນຄືລາຍລະອຽດ) */
 const downloadQuoteFile = async (req, res) => {
     try {
-        const row = await loadVisible(req, await viewerOf(req));
+        const row = await loadVisible(req, await (0, exports.viewerOf)(req));
         const filePath = row.file_name ? path_1.default.join(exports.CRM_FILE_DIR, path_1.default.basename(row.file_name)) : null;
         if (!filePath || !fs_1.default.existsSync(filePath))
             throw new CrmError("ໃບນີ້ຍັງບໍ່ມີໄຟລ໌ Excel", 404);
@@ -320,7 +353,7 @@ const readQuote = async (body, t, current) => {
     if (!samePartner && (Number(partner.status) !== 1 || !CUSTOMER_TYPES.includes(Number(partner.partner_type)))) {
         throw new CrmError("ລູກຄ້ານີ້ຖືກປິດ ຫຼື ບໍ່ແມ່ນລູກຄ້າ");
     }
-    const title = text(body.title, 255);
+    const title = (0, exports.text)(body.title, 255);
     if (!title)
         throw new CrmError("ກະລຸນາໃສ່ຫົວຂໍ້ຂອງເອກະສານ");
     const quoteDate = (0, bansiHelpers_1.toDateOnly)(body.quote_date) ?? (0, workCalendar_1.todayLao)();
@@ -344,25 +377,38 @@ const readQuote = async (body, t, current) => {
         if (Number(owner.work_status) !== exports.WORKING)
             throw new CrmError("ພະນັກງານທີ່ຮັບຜິດຊອບລາອອກແລ້ວ");
     }
+    // ທີມ: ບໍ່ສົ່ງ = ຄືເດີມ (ໃບໃໝ່ = undefined → ທີມຂອງຜູ້ຮັບຜິດຊອບ); ທີມທີ່ປິດແລ້ວ ເລືອກໃໝ່ບໍ່ໄດ້ ແຕ່ຮັກສາຂອງເດີມໄວ້ໄດ້
+    let teamId = current ? current.team_id ?? null : undefined;
+    if (body.team_id !== undefined) {
+        teamId = Number(body.team_id) > 0 ? Number(body.team_id) : null;
+        if (teamId && teamId !== Number(current?.team_id)) {
+            const team = await crm_1.CrmTeam.findByPk(teamId, { attributes: ["status"], transaction: t, raw: true });
+            if (!team)
+                throw new CrmError("ບໍ່ພົບທີມທີ່ເລືອກ");
+            if (Number(team.status) !== crmTeams_1.TEAM_ACTIVE)
+                throw new CrmError("ທີມນີ້ປິດແລ້ວ — ເລືອກທີມອື່ນ");
+        }
+    }
     return {
         partner_id: partnerId,
-        contact_name: text(body.contact_name, 150),
-        contact_phone: text(body.contact_phone, 50),
-        contact_email: text(body.contact_email, 150),
+        contact_name: (0, exports.text)(body.contact_name, 150),
+        contact_phone: (0, exports.text)(body.contact_phone, 50),
+        contact_email: (0, exports.text)(body.contact_email, 150),
         title,
         quote_date: quoteDate,
         valid_until: validUntil,
         doc_type: docType,
         currency_id: currencyId,
         total: round(total, await (0, currencies_1.currencyDecimals)(currencyId)),
-        note: text(body.note, 5000),
+        note: (0, exports.text)(body.note, 5000),
         owner_id: ownerId,
+        team_id: teamId,
     };
 };
 const followerIdsOf = async (quoteId, t) => (await crm_1.CrmFollower.findAll({ where: { quote_id: quoteId }, attributes: ["employee_id"], transaction: t, raw: true })).map((f) => Number(f.employee_id));
 /** ຜູ້ຕິດຕາມ = ພະນັກງານທີ່ມີຢູ່ແທ້ (ບໍ່ລວມເຈົ້າຂອງ); ຄົນທີ່ເພີ່ມໃໝ່ຕ້ອງຍັງເຮັດວຽກ — ຄົນເດີມທີ່ລາອອກແລ້ວ ຢູ່ຕໍ່ໄດ້ */
 const readFollowers = async (value, ownerId, t, existing = []) => {
-    const ids = idList(value).filter((id) => id !== ownerId);
+    const ids = (0, exports.idList)(value).filter((id) => id !== ownerId);
     if (ids.length > MAX_FOLLOWERS)
         throw new CrmError(`ຜູ້ຕິດຕາມໄດ້ບໍ່ເກີນ ${MAX_FOLLOWERS} ຄົນ`);
     if (!ids.length)
@@ -411,7 +457,7 @@ const createQuote = async (req, res) => {
     let viewer;
     let body;
     try {
-        viewer = await viewerOf(req);
+        viewer = await (0, exports.viewerOf)(req);
         body = bodyOf(req);
     }
     catch (error) {
@@ -422,20 +468,25 @@ const createQuote = async (req, res) => {
     const t = await database_1.default.transaction();
     try {
         const fields = await readQuote(body, t);
-        // ບໍ່ເລືອກເຈົ້າຂອງ = ຜູ້ສ້າງ (ຖ້າຜູກກັບພະນັກງານ)
+        // ບໍ່ເລືອກເຈົ້າຂອງ = ຜູ້ສ້າງ (ຖ້າຜູກກັບພະນັກງານ); ບໍ່ເລືອກທີມ = ທີມຂອງເຈົ້າຂອງ
         const ownerId = fields.owner_id ?? viewer.employeeId;
+        const teamId = fields.team_id === undefined ? await (0, crmTeams_1.defaultTeamOf)(ownerId, t) : fields.team_id;
+        const now = new Date();
         const row = await crm_1.default.create({
             ...fields,
             ...fileFields(file, viewer.userId),
             owner_id: ownerId,
+            team_id: teamId,
             quote_no: await (0, docNumberingController_1.docNumberOf)("QUOTE", "QT", crm_1.default, "quote_no", fields.quote_date, t),
             status: exports.QUOTE_DRAFT,
+            status_at: now,
             createdbyid: viewer.userId,
             updatedbyid: viewer.userId,
         }, { transaction: t });
         const followers = await readFollowers(body.follower_ids, ownerId, t);
         await setFollowers(row._uuid, followers, t);
-        await logActivity(row._uuid, { userId: viewer.userId }, { kind: "create", status: exports.QUOTE_DRAFT }, t);
+        await logActivity(row._uuid, { userId: viewer.userId }, { kind: "create", status: exports.QUOTE_DRAFT }, t, now);
+        await (0, crmStages_1.moveStage)(row._uuid, null, exports.QUOTE_DRAFT, { userId: viewer.userId }, t, { at: now });
         await t.commit();
         await (0, exports.quietly)(async () => {
             if (ownerId)
@@ -457,7 +508,7 @@ const updateQuote = async (req, res) => {
     let viewer;
     let body;
     try {
-        viewer = await viewerOf(req);
+        viewer = await (0, exports.viewerOf)(req);
         body = bodyOf(req);
     }
     catch (error) {
@@ -503,13 +554,14 @@ exports.updateQuote = updateQuote;
 const deleteQuote = async (req, res) => {
     const t = await database_1.default.transaction();
     try {
-        const viewer = await viewerOf(req);
+        const viewer = await (0, exports.viewerOf)(req);
         const row = await loadVisible(req, viewer, t);
         if (Number(row.status) !== exports.QUOTE_DRAFT)
             throw new CrmError("ລຶບໄດ້ສະເພາະຮ່າງ — ໃບທີ່ສົ່ງແລ້ວໃຫ້ກົດ ຍົກເລີກ");
         await Promise.all([
             crm_1.CrmFollower.destroy({ where: { quote_id: row._uuid }, transaction: t }),
             crm_1.CrmActivity.destroy({ where: { quote_id: row._uuid }, transaction: t }),
+            crm_1.CrmStageLog.destroy({ where: { quote_id: row._uuid }, transaction: t }),
         ]);
         await row.destroy({ transaction: t });
         await t.commit();
@@ -542,7 +594,7 @@ const applyStatus = async (row, body, author, t) => {
     if (!action.from.includes(Number(row.status))) {
         throw new CrmError(`ໃບນີ້ຢູ່ສະຖານະ "${exports.STATUS_TEXT[Number(row.status)] ?? row.status}" ແລ້ວ — ເຮັດແບບນີ້ບໍ່ໄດ້`);
     }
-    const reason = text(body?.reason, 500);
+    const reason = (0, exports.text)(body?.reason, 500);
     const followUp = (0, bansiHelpers_1.toDateOnly)(body?.next_follow_up);
     const today = (0, workCalendar_1.todayLao)();
     if (followUp && followUp < today)
@@ -552,6 +604,7 @@ const applyStatus = async (row, body, author, t) => {
     if (action.to === exports.QUOTE_FOLLOWING && !followUp)
         throw new CrmError("ກະລຸນາເລືອກມື້ນັດຕິດຕາມ");
     const now = new Date();
+    const from = Number(row.status);
     const open = action.to === exports.QUOTE_FOLLOWING || action.to === exports.QUOTE_ON_HOLD;
     await row.update({
         status: action.to,
@@ -563,6 +616,7 @@ const applyStatus = async (row, body, author, t) => {
         updatedAt: now,
     }, { transaction: t });
     await logActivity(row._uuid, author, { kind: body.action === "send" ? "send" : "status", status: action.to, note: reason, next_follow_up: open ? followUp : null }, t, now);
+    await (0, crmStages_1.moveStage)(row._uuid, from, action.to, author, t, { at: now, note: reason });
     return action.to;
 };
 exports.applyStatus = applyStatus;
@@ -570,7 +624,7 @@ exports.applyStatus = applyStatus;
 const changeQuoteStatus = async (req, res) => {
     let viewer;
     try {
-        viewer = await viewerOf(req);
+        viewer = await (0, exports.viewerOf)(req);
     }
     catch (error) {
         (0, exports.fail)(res, error, "Error changing quotation status");
@@ -600,7 +654,7 @@ const recordActivity = async (row, body, author, t) => {
         throw new CrmError("ກະລຸນາເລືອກປະເພດການຕິດຕາມ");
     if (!exports.OPEN_STATUSES.includes(Number(row.status)))
         throw new CrmError("ໃບທີ່ປິດແລ້ວ — ເປີດຕິດຕາມຄືນກ່ອນ");
-    const note = text(body?.note, 2000);
+    const note = (0, exports.text)(body?.note, 2000);
     const outcome = OUTCOMES.includes(Number(body?.outcome)) ? Number(body.outcome) : null;
     if (!note && !outcome)
         throw new CrmError("ກະລຸນາບັນທຶກຜົນການຕິດຕາມ");
@@ -615,8 +669,9 @@ const recordActivity = async (row, body, author, t) => {
     // ບັນທຶກຍ້ອນຫຼັງ (ເກົ່າກວ່າອັນລ່າສຸດ) ບໍ່ດຶງ "ຕິດຕາມລ່າສຸດ" ຖອຍຫຼັງ
     if (!row.last_activity_at || happened.isAfter(row.last_activity_at))
         patch.last_activity_at = happened.toDate();
-    // ຮ່າງ + ຕິດຕາມແລ້ວ = ສົ່ງໃຫ້ລູກຄ້າແລ້ວ (ກຳລັງຕິດຕາມ)
-    if (Number(row.status) === exports.QUOTE_DRAFT && followUp)
+    // ຮ່າງ + ຕິດຕາມແລ້ວ = ສົ່ງໃຫ້ລູກຄ້າແລ້ວ (ກຳລັງຕິດຕາມ) — ເສັ້ນທາງຈື່ວ່າການຕິດຕາມອັນນີ້ພາຍ້າຍ (ລຶບມັນ = ຖອນ)
+    const autoSend = Number(row.status) === exports.QUOTE_DRAFT && !!followUp;
+    if (autoSend)
         Object.assign(patch, { status: exports.QUOTE_FOLLOWING, status_at: new Date(), sent_at: row.sent_at ?? new Date() });
     // ມື້ນັດໃໝ່ ແທນມື້ນັດເກົ່າ; ບໍ່ໃສ່ = ມື້ນັດທີ່ຜ່ານມາແລ້ວໝົດໄປ (ຕິດຕາມແລ້ວ)
     if (followUp)
@@ -624,6 +679,8 @@ const recordActivity = async (row, body, author, t) => {
     else if (row.next_follow_up && String(row.next_follow_up) <= (0, workCalendar_1.todayLao)() && Number(row.status) !== exports.QUOTE_ON_HOLD)
         patch.next_follow_up = null;
     await row.update(patch, { transaction: t });
+    if (autoSend)
+        await (0, crmStages_1.moveStage)(row._uuid, exports.QUOTE_DRAFT, exports.QUOTE_FOLLOWING, author, t, { at: patch.status_at, activityId: activity._uuid });
     return activity;
 };
 exports.recordActivity = recordActivity;
@@ -631,7 +688,7 @@ exports.recordActivity = recordActivity;
 const addActivity = async (req, res) => {
     let viewer;
     try {
-        viewer = await viewerOf(req);
+        viewer = await (0, exports.viewerOf)(req);
     }
     catch (error) {
         (0, exports.fail)(res, error, "Error saving follow-up");
@@ -659,7 +716,7 @@ exports.addActivity = addActivity;
 const updateActivity = async (req, res) => {
     const t = await database_1.default.transaction();
     try {
-        const viewer = await viewerOf(req);
+        const viewer = await (0, exports.viewerOf)(req);
         const activity = await crm_1.CrmActivity.findByPk(Number((0, bansiHelpers_1.decodeId)(req)), { transaction: t });
         if (!activity || !exports.USER_KINDS.includes(activity.kind))
             throw new CrmError("ບໍ່ພົບການຕິດຕາມ", 404);
@@ -673,7 +730,7 @@ const updateActivity = async (req, res) => {
         const kind = String(req.body?.kind ?? activity.kind);
         if (!exports.USER_KINDS.includes(kind))
             throw new CrmError("ກະລຸນາເລືອກປະເພດການຕິດຕາມ");
-        const note = text(req.body?.note, 2000);
+        const note = (0, exports.text)(req.body?.note, 2000);
         const outcome = OUTCOMES.includes(Number(req.body?.outcome)) ? Number(req.body.outcome) : null;
         if (!note && !outcome)
             throw new CrmError("ກະລຸນາບັນທຶກຜົນການຕິດຕາມ");
@@ -692,22 +749,31 @@ const updateActivity = async (req, res) => {
             where: { quote_id: quote._uuid, kind: { [sequelize_1.Op.in]: exports.USER_KINDS } }, order: [["happened_at", "DESC"], ["_uuid", "DESC"]], transaction: t,
         });
         const patch = { last_activity_at: newest?.happened_at ?? null };
+        let stage = null;
         if (followUp !== oldNext) {
             if (followUp) {
                 patch.next_follow_up = followUp;
-                if (Number(quote.status) === exports.QUOTE_DRAFT)
+                if (Number(quote.status) === exports.QUOTE_DRAFT) {
                     Object.assign(patch, { status: exports.QUOTE_FOLLOWING, status_at: new Date(), sent_at: quote.sent_at ?? new Date() });
+                    stage = "send";
+                }
             }
             else {
                 const before = await crm_1.CrmActivity.findOne({ where: { quote_id: quote._uuid, _uuid: { [sequelize_1.Op.lt]: activity._uuid } }, order: [["_uuid", "DESC"]], transaction: t });
                 const base = before?.next_follow_up ? String(before.next_follow_up) : null;
                 patch.next_follow_up = base && (base > (0, workCalendar_1.todayLao)() || Number(quote.status) === exports.QUOTE_ON_HOLD) ? base : null;
                 // ຮ່າງ → ກຳລັງຕິດຕາມ ເພາະມື້ນັດຂອງອັນນີ້ → ກັບເປັນຮ່າງ
-                if (before?.kind === "create" && Number(quote.status) === exports.QUOTE_FOLLOWING)
+                if (before?.kind === "create" && Number(quote.status) === exports.QUOTE_FOLLOWING) {
                     Object.assign(patch, { status: exports.QUOTE_DRAFT, sent_at: null, status_at: before.happened_at });
+                    stage = "undo";
+                }
             }
         }
         await quote.update(patch, { transaction: t });
+        if (stage === "send")
+            await (0, crmStages_1.moveStage)(quote._uuid, exports.QUOTE_DRAFT, exports.QUOTE_FOLLOWING, { userId: viewer.userId }, t, { at: patch.status_at, activityId: activity._uuid });
+        if (stage === "undo")
+            await (0, crmStages_1.undoAutoMove)(quote._uuid, activity._uuid, t);
         await t.commit();
         res.status(200).json({ data: { _uuid: activity._uuid } });
     }
@@ -724,7 +790,7 @@ exports.updateActivity = updateActivity;
 const deleteActivity = async (req, res) => {
     const t = await database_1.default.transaction();
     try {
-        const viewer = await viewerOf(req);
+        const viewer = await (0, exports.viewerOf)(req);
         const activity = await crm_1.CrmActivity.findByPk(Number((0, bansiHelpers_1.decodeId)(req)), { transaction: t });
         if (!activity || !exports.USER_KINDS.includes(activity.kind))
             throw new CrmError("ບໍ່ພົບການຕິດຕາມ", 404);
@@ -744,9 +810,11 @@ const deleteActivity = async (req, res) => {
         if (!later && exports.OPEN_STATUSES.includes(Number(quote.status))) {
             const before = await crm_1.CrmActivity.findOne({ where: { quote_id: quote._uuid, _uuid: { [sequelize_1.Op.lt]: activity._uuid } }, order: [["_uuid", "DESC"]], transaction: t });
             patch.next_follow_up = before?.next_follow_up ?? null;
-            // ຮ່າງ → ກຳລັງຕິດຕາມ ເພາະການຕິດຕາມອັນນີ້ → ກັບເປັນຮ່າງ
-            if (before?.kind === "create" && Number(quote.status) === exports.QUOTE_FOLLOWING)
+            // ຮ່າງ → ກຳລັງຕິດຕາມ ເພາະການຕິດຕາມອັນນີ້ → ກັບເປັນຮ່າງ (ເສັ້ນທາງຖອນຊ່ວງ "ກຳລັງຕິດຕາມ" ນັ້ນອອກ)
+            if (before?.kind === "create" && Number(quote.status) === exports.QUOTE_FOLLOWING) {
                 Object.assign(patch, { status: exports.QUOTE_DRAFT, sent_at: null, status_at: before.happened_at });
+                await (0, crmStages_1.undoAutoMove)(quote._uuid, activity._uuid, t);
+            }
         }
         await quote.update(patch, { transaction: t });
         await t.commit();
@@ -762,7 +830,7 @@ exports.deleteActivity = deleteActivity;
 const updateFollowers = async (req, res) => {
     let viewer;
     try {
-        viewer = await viewerOf(req);
+        viewer = await (0, exports.viewerOf)(req);
     }
     catch (error) {
         (0, exports.fail)(res, error, "Error updating followers");
@@ -784,22 +852,31 @@ const updateFollowers = async (req, res) => {
 };
 exports.updateFollowers = updateFollowers;
 // ── ພາບລວມ ───────────────────────────────────────────────────────────────────────────
-/** GET /crm/summary?scope=mine|all — ຍອດຕາມສະຖານະ (ແຍກສະກຸນ), ຕ້ອງຕິດຕາມ, ອັດຕາປິດໄດ້ 12 ເດືອນ, ຕາມພະນັກງານ */
+/**
+ * GET /crm/summary?scope=mine|all&team_id= — ຍອດຕາມສະຖານະ (ແຍກສະກຸນ), ຕ້ອງຕິດຕາມ, ອັດຕາປິດໄດ້ 12 ເດືອນ, ຕາມພະນັກງານ, ຕາມທີມ,
+ * ເວລາສະເລ່ຍທີ່ໃບຢູ່ແຕ່ລະຂັ້ນ (ຊ່ວງທີ່ອອກແລ້ວ 12 ເດືອນ) ແລະ ສະເລ່ຍຈາກສ້າງ → ປິດໄດ້
+ */
 const getCrmSummary = async (req, res) => {
     try {
-        const viewer = await viewerOf(req);
+        const viewer = await (0, exports.viewerOf)(req);
+        const ands = [await visibleWhere(viewer, req.query.scope)];
+        const teamFilter = teamWhere(req.query.team_id);
+        if (teamFilter)
+            ands.push(teamFilter);
         const rows = await crm_1.default.findAll({
-            where: await visibleWhere(viewer, req.query.scope),
-            attributes: ["_uuid", "quote_no", "title", "partner_id", "status", "total", "currency_id", "next_follow_up", "owner_id", "status_at", "quote_date", "createdbyid"],
-            include: [exports.partnerInclude, exports.ownerInclude, exports.followerInclude],
+            where: { [sequelize_1.Op.and]: ands },
+            attributes: ["_uuid", "quote_no", "title", "partner_id", "status", "total", "currency_id", "next_follow_up", "owner_id", "team_id", "status_at", "quote_date", "createdbyid", "createdAt"],
+            include: [exports.partnerInclude, exports.ownerInclude, exports.followerInclude, crmTeams_1.teamInclude],
             order: [["next_follow_up", "ASC"], ["_uuid", "DESC"]],
         });
         const today = (0, workCalendar_1.todayLao)();
         const yearAgo = (0, moment_1.default)(today).subtract(12, "months").format("YYYY-MM-DD");
         const byStatus = {};
         const owners = new Map();
+        const teams = new Map();
         let won = 0;
         let lost = 0;
+        let wonSeconds = 0;
         const wonTotals = {};
         for (const r of rows) {
             const status = Number(r.status);
@@ -808,22 +885,36 @@ const getCrmSummary = async (req, res) => {
             const currency = String(r.currency_id ?? "");
             slot.totals[currency] = (slot.totals[currency] ?? 0) + Number(r.total);
             const closedRecently = r.status_at && (0, moment_1.default)(r.status_at).format("YYYY-MM-DD") >= yearAgo;
+            const isOpen = exports.OPEN_STATUSES.includes(status);
             if (status === exports.QUOTE_WON && closedRecently) {
                 won += 1;
                 wonTotals[currency] = (wonTotals[currency] ?? 0) + Number(r.total);
+                wonSeconds += Math.max(0, (0, moment_1.default)(r.status_at).diff((0, moment_1.default)(r.createdAt), "seconds"));
             }
             if (status === exports.QUOTE_LOST && closedRecently)
                 lost += 1;
             const key = Number(r.owner_id) || 0;
-            const owner = owners.get(key) ?? { owner: personOf(r.owner), open: 0, won: 0, lost: 0 };
-            if ([exports.QUOTE_DRAFT, exports.QUOTE_FOLLOWING, exports.QUOTE_ON_HOLD].includes(status))
+            const owner = owners.get(key) ?? { owner: (0, exports.personOf)(r.owner), open: 0, won: 0, lost: 0 };
+            if (isOpen)
                 owner.open += 1;
             if (status === exports.QUOTE_WON && closedRecently)
                 owner.won += 1;
             if (status === exports.QUOTE_LOST && closedRecently)
                 owner.lost += 1;
             owners.set(key, owner);
+            const teamKey = Number(r.team_id) || 0;
+            const team = teams.get(teamKey) ?? { team: r.team ?? null, open: 0, won: 0, lost: 0, open_totals: {} };
+            if (isOpen) {
+                team.open += 1;
+                team.open_totals[currency] = (team.open_totals[currency] ?? 0) + Number(r.total);
+            }
+            if (status === exports.QUOTE_WON && closedRecently)
+                team.won += 1;
+            if (status === exports.QUOTE_LOST && closedRecently)
+                team.lost += 1;
+            teams.set(teamKey, team);
         }
+        const stageSeconds = await (0, crmStages_1.averageStageSeconds)(rows.map((r) => r._uuid), (0, moment_1.default)(yearAgo).toDate());
         const due = rows
             .filter((r) => [exports.QUOTE_FOLLOWING, exports.QUOTE_ON_HOLD].includes(Number(r.status)) && r.next_follow_up && String(r.next_follow_up) <= (0, moment_1.default)(today).add(7, "days").format("YYYY-MM-DD"))
             .map((r) => (0, exports.presentQuote)(r, viewer));
@@ -836,7 +927,11 @@ const getCrmSummary = async (req, res) => {
                 lost_12m: lost,
                 due,
                 owners: [...owners.values()].sort((a, b) => b.open + b.won - (a.open + a.won)),
+                teams: [...teams.values()].sort((a, b) => (a.team ? 0 : 1) - (b.team ? 0 : 1) || b.open + b.won - (a.open + a.won)),
+                stage_seconds: stageSeconds,
+                avg_won_seconds: won ? Math.round(wonSeconds / won) : null,
                 top: viewer.top,
+                shared: viewer.shared,
             },
         });
     }

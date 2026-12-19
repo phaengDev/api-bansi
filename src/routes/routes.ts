@@ -206,6 +206,7 @@ import {
   updateActivity, updateFollowers, updateQuote,
 } from "../controllers/crm/crmController";
 import { addMyQuoteActivity, changeMyQuoteStatus, getMyQuote, getMyQuoteFileLink, getMyQuotes, openCrmFile } from "../controllers/crm/crmAppController";
+import { createTeam, deleteTeam, getTeams, updateTeam } from "../controllers/crm/crmTeamController";
 
 const router = Router();
 
@@ -410,7 +411,7 @@ router.post("/bank-rec/open", openBankRec);
 router.post("/bank-rec/save", requirePermission("creates", "updates"), saveBankRec);
 router.delete("/bank-rec/:id", requirePermission("deletes"), deleteBankRec);
 // ຊັບສົມບັດຄົງທີ່ — ທະບຽນ, ຄ່າຫຼຸ້ຍຫ້ຽນລາຍເດືອນ, ຈຳໜ່າຍ, ຕາຕະລາງ
-// ================= CRM — ໃບສະເໜີລາຄາ ແລະ ການຕິດຕາມ (ເຫັນສະເພາະໃບຂອງຕົນ / ທີ່ຕິດຕາມ; ລະດັບສູງສຸດເຫັນທັງໝົດ)
+// ================= CRM — ໃບສະເໜີລາຄາ ແລະ ການຕິດຕາມ (ຜູ້ມີເມນູ CRM ເຫັນທຸກໃບ; ຄົນອື່ນເຫັນສະເພາະໃບຂອງຕົນ / ທີ່ຕິດຕາມ)
 router.get("/crm/summary", getCrmSummary);
 // app ພະນັກງານ: ໃບທີ່ຮັບຜິດຊອບ / ຕິດຕາມ — ເບິ່ງ, ບັນທຶກການຕິດຕາມ / ຄອມເມັນ, ປິດ (ບໍ່ສ້າງ / ແກ້ໄຂ)
 router.get("/crm/me/quotes", getMyQuotes);
@@ -431,6 +432,11 @@ router.get("/crm/quote/:id/file", downloadQuoteFile);
 router.get("/crm/quote/:id", getQuote);
 router.put("/crm/quote/:id", requirePermission("updates"), crmFileUpload, updateQuote);
 router.delete("/crm/quote/:id", requirePermission("deletes"), deleteQuote);
+// ທີມຂາຍ — ຜູ້ມີເມນູ CRM ສ້າງ / ແກ້ / ປິດ / ລຶບ ເອງໄດ້ (ກວດໃນ crmTeamController)
+router.get("/crm/team/fetch", getTeams);
+router.post("/crm/team/create", requirePermission("creates"), createTeam);
+router.put("/crm/team/:id", requirePermission("updates"), updateTeam);
+router.delete("/crm/team/:id", requirePermission("deletes"), deleteTeam);
 // ================= ລະບົບສິນເຊື່ອ (sql/credit_system.sql) — ຜະລິດຕະພັນ, ລູກຄ້າ, ຫຼັກຊັບ, ຄຳຮ້ອງ → ອະນຸມັດ → ປ່ອຍກູ້, ສັນຍາ
 router.get("/credit/product", getProducts);
 router.post("/credit/product", requirePermission("creates"), createProduct);
