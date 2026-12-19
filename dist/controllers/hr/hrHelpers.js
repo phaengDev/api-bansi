@@ -3,13 +3,14 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.originalNameOf = exports.removeQuietly = exports.companyDocUpload = exports.COMPANY_DOC_DIR = exports.leaveFileUpload = exports.LEAVE_FILE_DIR = exports.meetingFileUpload = exports.MEETING_FILE_DIR = exports.taskFileUpload = exports.TASK_FILE_DIR = exports.creditDocUpload = exports.CREDIT_DOC_DIR = exports.documentUpload = exports.receiptUpload = exports.RECEIPT_DIR = exports.uniformPhotoUpload = exports.companyLogoUpload = exports.profileUpload = exports.asJson = exports.storageIn = exports.MAX_FILE = exports.companyLogoUrl = exports.profileUrl = exports.districtInclude = exports.phoneDigits = exports.APP_PHONE = exports.DEFAULT_APP_PASSWORD = exports.DOCUMENT_DIR = exports.COMPANY_FOLDER = exports.PROFILE_FOLDER = void 0;
+exports.originalNameOf = exports.removeQuietly = exports.companyDocUpload = exports.COMPANY_DOC_DIR = exports.leaveFileUpload = exports.LEAVE_FILE_DIR = exports.meetingFileUpload = exports.MEETING_FILE_DIR = exports.taskFileUpload = exports.TASK_FILE_DIR = exports.creditDocUpload = exports.CREDIT_DOC_DIR = exports.documentUpload = exports.receiptUpload = exports.RECEIPT_DIR = exports.uniformPhotoUpload = exports.partnerLogoUpload = exports.companyLogoUpload = exports.profileUpload = exports.asJson = exports.storageIn = exports.MAX_FILE = exports.companyLogoUrl = exports.profileUrl = exports.districtInclude = exports.phoneDigits = exports.APP_PHONE = exports.DEFAULT_APP_PASSWORD = exports.DOCUMENT_DIR = exports.COMPANY_FOLDER = exports.PROFILE_FOLDER = void 0;
 const path_1 = __importDefault(require("path"));
 const fs_1 = __importDefault(require("fs"));
 const multer_1 = __importDefault(require("multer"));
 const utils_1 = require("../../utils");
 const province_1 = __importDefault(require("../../models/province"));
 const district_1 = __importDefault(require("../../models/district"));
+const partner_1 = require("../../models/partner");
 /** ຮູບພະນັກງານ — uploads/employee (ເປີດຜ່ານ /image ຄືໂລໂກ້ທະນາຄານ) */
 exports.PROFILE_FOLDER = "employee";
 /** ໂລໂກ້ບໍລິສັດ — uploads/company */
@@ -64,6 +65,8 @@ const imageUpload = (folder, field) => (0, exports.asJson)((0, multer_1.default)
 exports.profileUpload = imageUpload(exports.PROFILE_FOLDER, "profile");
 /** ໂລໂກ້ບໍລິສັດ field "logo" */
 exports.companyLogoUpload = imageUpload(exports.COMPANY_FOLDER, "logo");
+/** ໂລໂກ້ຄູ່ຄ້າ (ລູກຄ້າ / ຜູ້ສະໜອງ) field "logo" */
+exports.partnerLogoUpload = imageUpload(partner_1.PARTNER_FOLDER, "logo");
 /** ຮູບເສື້ອເຄື່ອງແບບ field "photo" */
 exports.uniformPhotoUpload = imageUpload(exports.COMPANY_FOLDER, "photo");
 /** ຮູບໃບບິນຂອງລາຍຮັບ-ລາຍຈ່າຍສ່ວນຕົວ — ນອກ uploads ຄືເອກະສານ (ບໍ່ມີ URL ສາທາລະນະ), ເປີດຜ່ານ API ຂອງເຈົ້າຂອງເທົ່ານັ້ນ */

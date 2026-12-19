@@ -5,6 +5,7 @@ import { Request, Response, NextFunction, RequestHandler } from "express";
 import { url } from "../../utils";
 import Province from "../../models/province";
 import District from "../../models/district";
+import { PARTNER_FOLDER } from "../../models/partner";
 
 /** ຮູບພະນັກງານ — uploads/employee (ເປີດຜ່ານ /image ຄືໂລໂກ້ທະນາຄານ) */
 export const PROFILE_FOLDER = "employee";
@@ -69,6 +70,8 @@ const imageUpload = (folder: string, field: string) => asJson(
 export const profileUpload = imageUpload(PROFILE_FOLDER, "profile");
 /** ໂລໂກ້ບໍລິສັດ field "logo" */
 export const companyLogoUpload = imageUpload(COMPANY_FOLDER, "logo");
+/** ໂລໂກ້ຄູ່ຄ້າ (ລູກຄ້າ / ຜູ້ສະໜອງ) field "logo" */
+export const partnerLogoUpload = imageUpload(PARTNER_FOLDER, "logo");
 /** ຮູບເສື້ອເຄື່ອງແບບ field "photo" */
 export const uniformPhotoUpload = imageUpload(COMPANY_FOLDER, "photo");
 

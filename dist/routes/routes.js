@@ -109,6 +109,10 @@ const weatherController_1 = require("../controllers/hr/weatherController");
 const translateController_1 = require("../controllers/hr/translateController");
 const crmController_1 = require("../controllers/crm/crmController");
 const crmAppController_1 = require("../controllers/crm/crmAppController");
+const crmFileController_1 = require("../controllers/crm/crmFileController");
+const crmFiles_1 = require("../controllers/crm/crmFiles");
+const crmDocTypeController_1 = require("../controllers/crm/crmDocTypeController");
+const crmProjectController_1 = require("../controllers/crm/crmProjectController");
 const crmTeamController_1 = require("../controllers/crm/crmTeamController");
 const router = (0, express_1.Router)();
 // ================= public — ທຸກ route ທີ່ຢູ່ເທິງ router.use(verifyToken) ບໍ່ຕ້ອງ login
@@ -144,7 +148,7 @@ router.post("/app-release/publish", appReleaseController_1.requireReleaseKey, ap
 router.get("/task/file/open/:token", taskController_1.openTaskFile);
 // ໃບລາທີ່ແນບກັບຄຳຂໍລາພັກ — ລິ້ງເຊັນຊົ່ວຄາວ (ອອກໂດຍ GET /leave/me/file/:id/link)
 router.get("/leave/file/open/:token", leaveController_1.openLeaveFile);
-// ໄຟລ໌ Excel ຂອງໃບສະເໜີລາຄາ (CRM) ທີ່ app ພະນັກງານເປີດ — ລິ້ງເຊັນຊົ່ວຄາວ (ອອກໂດຍ GET /crm/me/quote/:id/file)
+// ໄຟລ໌ຂອງໃບສະເໜີລາຄາ (CRM) ທີ່ app ພະນັກງານເປີດ — ລິ້ງເຊັນຊົ່ວຄາວ (ອອກໂດຍ GET /crm/me/quote/:id/file)
 router.get("/crm/file/open/:token", crmAppController_1.openCrmFile);
 router.get("/user/type", userController_1.getTypeUser);
 router.get("/currency", currencyController_1.getcurrency);
@@ -310,7 +314,7 @@ router.post("/crm/me/quote/:id/activity", crmAppController_1.addMyQuoteActivity)
 router.put("/crm/me/quote/:id/status", crmAppController_1.changeMyQuoteStatus);
 router.get("/crm/me/quote/:id/file", crmAppController_1.getMyQuoteFileLink);
 router.get("/crm/quote/fetch", crmController_1.getQuotes);
-router.post("/crm/quote/create", (0, permission_1.requirePermission)("creates"), crmController_1.crmFileUpload, crmController_1.createQuote);
+router.post("/crm/quote/create", (0, permission_1.requirePermission)("creates"), crmFiles_1.crmFilesUpload, crmController_1.createQuote);
 router.put("/crm/quote/:id/status", (0, permission_1.requirePermission)("updates"), crmController_1.changeQuoteStatus);
 router.put("/crm/quote/:id/followers", (0, permission_1.requirePermission)("updates"), crmController_1.updateFollowers);
 router.post("/crm/quote/:id/activity", (0, permission_1.requirePermission)("creates", "updates"), crmController_1.addActivity);
@@ -318,10 +322,21 @@ router.post("/crm/quote/:id/activity", (0, permission_1.requirePermission)("crea
 router.put("/crm/activity/:id", (0, permission_1.requirePermission)("creates", "updates"), crmController_1.updateActivity);
 // ລຶບການຕິດຕາມຂອງຕົນເອງ = ສິດບັນທຶກ; ຂອງຄົນອື່ນ = ສິດລຶບ (ກວດໃນ deleteActivity)
 router.delete("/crm/activity/:id", (0, permission_1.requirePermission)("creates", "updates", "deletes"), crmController_1.deleteActivity);
-router.get("/crm/quote/:id/file", crmController_1.downloadQuoteFile);
+// ໄຟລ໌ທີ່ສົ່ງໃຫ້ລູກຄ້າ (ລຶບ: ຂອງຕົນເອງ ຫຼື ມີສິດລຶບ — ກວດໃນ crmFileController)
+router.post("/crm/quote/:id/files", (0, permission_1.requirePermission)("creates", "updates"), crmFiles_1.crmFilesUpload, crmFileController_1.addQuoteFiles);
+router.get("/crm/file/:id", crmFileController_1.downloadCrmFile);
+router.delete("/crm/file/:id", (0, permission_1.requirePermission)("creates", "updates", "deletes"), crmFileController_1.deleteCrmFile);
 router.get("/crm/quote/:id", crmController_1.getQuote);
-router.put("/crm/quote/:id", (0, permission_1.requirePermission)("updates"), crmController_1.crmFileUpload, crmController_1.updateQuote);
+router.put("/crm/quote/:id", (0, permission_1.requirePermission)("updates"), crmController_1.updateQuote);
 router.delete("/crm/quote/:id", (0, permission_1.requirePermission)("deletes"), crmController_1.deleteQuote);
+// ໂປຣເຈັກ + ຂັ້ນຕອນຂອງແຕ່ລະໂປຣເຈັກ, ປະເພດເອກະສານ — ຜູ້ມີເມນູ CRM ຕັ້ງເອງໄດ້ (ກວດໃນ controller)
+router.get("/crm/project/fetch", crmProjectController_1.getProjects);
+router.post("/crm/project/create", (0, permission_1.requirePermission)("creates"), crmProjectController_1.createProject);
+router.post("/crm/project/:id/stage", (0, permission_1.requirePermission)("creates", "updates"), crmProjectController_1.addStage);
+router.put("/crm/project/:id", (0, permission_1.requirePermission)("updates"), crmProjectController_1.updateProject);
+router.delete("/crm/project/:id", (0, permission_1.requirePermission)("deletes"), crmProjectController_1.deleteProject);
+router.get("/crm/doc-type/fetch", crmDocTypeController_1.getDocTypes);
+router.put("/crm/doc-type/save", (0, permission_1.requirePermission)("creates", "updates"), crmDocTypeController_1.saveDocTypes);
 // ທີມຂາຍ — ຜູ້ມີເມນູ CRM ສ້າງ / ແກ້ / ປິດ / ລຶບ ເອງໄດ້ (ກວດໃນ crmTeamController)
 router.get("/crm/team/fetch", crmTeamController_1.getTeams);
 router.post("/crm/team/create", (0, permission_1.requirePermission)("creates"), crmTeamController_1.createTeam);
@@ -451,8 +466,8 @@ router.post("/gl/balances", journalController_1.getGlBalances);
 router.post("/gl/ledger", journalController_1.getGlLedger);
 // ========= ລູກໜີ້ (kind 1) / ເຈົ້າໜີ້ (kind 2)
 router.get("/partner/fetch", arapController_1.getPartners);
-router.post("/partner/create", (0, permission_1.requirePermission)("creates"), arapController_1.createPartner);
-router.put("/partner/:id", (0, permission_1.requirePermission)("updates"), arapController_1.updatePartner);
+router.post("/partner/create", (0, permission_1.requirePermission)("creates"), hrHelpers_1.partnerLogoUpload, arapController_1.createPartner);
+router.put("/partner/:id", (0, permission_1.requirePermission)("updates"), hrHelpers_1.partnerLogoUpload, arapController_1.updatePartner);
 // ໃບແຈ້ງໜີ້ / ໃບບິນ — ແກ້ໄຂ/ຍົກເລີກໄດ້ສະເພາະໃບທີ່ຍັງບໍ່ໄດ້ຕັດໜີ້ (ສິດ ເພີ່ມ / ແກ້ໄຂ / ລຶບ ຂອງຜູ້ໃຊ້)
 router.post("/partner-doc/fetch", arapController_1.getPartnerDocs);
 router.post("/partner-doc/create", (0, permission_1.requirePermission)("creates"), arapController_1.createPartnerDoc);

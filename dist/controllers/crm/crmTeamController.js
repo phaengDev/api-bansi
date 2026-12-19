@@ -57,13 +57,6 @@ const crmTeams_1 = require("./crmTeams");
  */
 const MAX_MEMBERS = 100;
 const COLOR = /^#[0-9a-f]{6}$/i;
-/** ຈັດການທີມໄດ້ສະເພາະຜູ້ທີ່ເຫັນທຸກໃບ (ມີເມນູ CRM) */
-const managerOf = async (req) => {
-    const viewer = await (0, crmController_1.viewerOf)(req);
-    if (!viewer.shared)
-        throw new crmController_1.CrmError("ສະເພາະຜູ້ທີ່ມີເມນູ CRM", 403);
-    return viewer;
-};
 const leaderInclude = { model: employee_1.default, as: "leader", attributes: crmController_1.employeeAttrs };
 const membersInclude = {
     model: crm_1.CrmTeamMember, as: "members", separate: true, attributes: ["team_id", "employee_id"],
@@ -175,7 +168,7 @@ const setMembers = async (teamId, ids, t) => {
 const createTeam = async (req, res) => {
     const t = await database_1.default.transaction();
     try {
-        const viewer = await managerOf(req);
+        const viewer = await (0, crmController_1.managerOf)(req);
         const { fields, members } = await readTeam(req.body, t);
         const row = await crm_1.CrmTeam.create({ ...fields, status: crmTeams_1.TEAM_ACTIVE, createdbyid: viewer.userId, updatedbyid: viewer.userId }, { transaction: t });
         await setMembers(row._uuid, members, t);
@@ -199,7 +192,7 @@ const loadTeam = async (req, t) => {
 const updateTeam = async (req, res) => {
     const t = await database_1.default.transaction();
     try {
-        const viewer = await managerOf(req);
+        const viewer = await (0, crmController_1.managerOf)(req);
         const row = await loadTeam(req, t);
         const { fields, members } = await readTeam(req.body, t, row, await memberIdsOf(row._uuid, t));
         await row.update({ ...fields, updatedbyid: viewer.userId, updatedAt: new Date() }, { transaction: t });
@@ -217,7 +210,7 @@ exports.updateTeam = updateTeam;
 const deleteTeam = async (req, res) => {
     const t = await database_1.default.transaction();
     try {
-        await managerOf(req);
+        await (0, crmController_1.managerOf)(req);
         const row = await loadTeam(req, t);
         const used = await crm_1.default.count({ where: { team_id: row._uuid }, transaction: t });
         if (used)

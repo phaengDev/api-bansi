@@ -41,7 +41,6 @@ const sequelize_1 = require("sequelize");
 const crypto_1 = require("crypto");
 const jsonwebtoken_1 = __importDefault(require("jsonwebtoken"));
 const path_1 = __importDefault(require("path"));
-const fs_1 = __importDefault(require("fs"));
 const database_1 = __importDefault(require("../../config/database"));
 const jwtConfig_1 = require("../../config/jwtConfig");
 const crm_1 = __importStar(require("../../models/crm"));
@@ -51,15 +50,15 @@ const bansiHelpers_1 = require("../bansi/bansiHelpers");
 const attendanceController_1 = require("../hr/attendanceController");
 const workCalendar_1 = require("../hr/workCalendar");
 const crmController_1 = require("./crmController");
+const crmFiles_1 = require("./crmFiles");
 const crmStages_1 = require("./crmStages");
-const crmTeams_1 = require("./crmTeams");
 /**
  * CRM ໃນ app ພະນັກງານ — ເບິ່ງ, ບັນທຶກການຕິດຕາມ / ຄອມເມັນ ແລະ ປິດໃບ (ບໍ່ສ້າງ ແລະ ບໍ່ແກ້ໄຂໃບ — ເຮັດໃນເວັບ):
  * - GET  /crm/me/quotes                     ໃບທີ່ກ່ຽວກັບຕົນເອງທັງໝົດ (ຮັບຜິດຊອບ, ຕິດຕາມ, ສ້າງຈາກບັນຊີເວັບທີ່ຜູກໄວ້)
  * - GET  /crm/me/quote/:id                  ລາຍລະອຽດ + ຜູ້ຕິດຕາມ + ປະຫວັດ + ເສັ້ນທາງ (ຢູ່ແຕ່ລະຂັ້ນດົນປານໃດ)
  * - POST /crm/me/quote/:id/activity         ບັນທຶກການຕິດຕາມ { kind, note?, outcome?, next_follow_up? } — kind "note" = ຄອມເມັນ
  * - PUT  /crm/me/quote/:id/status           ປິດໃບ { action: won | lost, reason? } — ສະເພາະຜູ້ຮັບຜິດຊອບ / ຜູ້ສ້າງ
- * - GET  /crm/me/quote/:id/file             ລິ້ງເປີດໄຟລ໌ Excel ຂອງໃບ (ອາຍຸ 10 ນາທີ) → GET /crm/file/open/:token (ບໍ່ຕ້ອງ login)
+ * - GET  /crm/me/quote/:id/file             ລິ້ງເປີດໄຟລ໌ຫຼ້າສຸດທີ່ສົ່ງໃຫ້ລູກຄ້າ (ອາຍຸ 10 ນາທີ) → GET /crm/file/open/:token (ບໍ່ຕ້ອງ login)
  * ກົດເກນດຽວກັບເວັບ (recordActivity / applyStatus ຂອງ crmController). ການຕິດຕາມຈາກ app ເກັບ employee_id ຂອງຜູ້ບັນທຶກ
  * (+ user_id ຂອງບັນຊີເວັບທີ່ຜູກໄວ້ ຖ້າມີ — ເວັບຈຶ່ງເຫັນເປັນຂອງຄົນດຽວກັນ)
  */
@@ -110,10 +109,10 @@ const loadMine = async (req, viewer, t) => {
 /** ປິດໃບໄດ້: ຜູ້ຮັບຜິດຊອບ ຫຼື ຜູ້ສ້າງ (ຜູ້ຕິດຕາມ ບັນທຶກການຕິດຕາມ / ຄອມເມັນໄດ້ ແຕ່ປິດບໍ່ໄດ້) */
 const canClose = (row, viewer) => crmController_1.OPEN_STATUSES.includes(Number(row.status))
     && (Number(row.owner_id) === viewer.employeeId || viewer.userIds.includes(Number(row.createdbyid)));
-const present = (row, viewer, last) => ({
+const present = (row, viewer, files, last) => ({
     ...(0, crmController_1.presentQuote)(row, viewer, last),
     can_close: canClose(row, viewer),
-    has_file: !!row.file_name,
+    has_file: !!files.get(row._uuid),
 });
 /** GET /crm/me/quotes — ທຸກສະຖານະ (app ແຍກແຖບເອງ); ກາຍມື້ນັດ / ມື້ນັດໃກ້ສຸດ ຢູ່ເທິງ */
 const getMyQuotes = async (req, res) => {
@@ -121,11 +120,12 @@ const getMyQuotes = async (req, res) => {
         const viewer = await appViewerOf(req);
         const rows = await crm_1.default.findAll({
             where: await visibleWhere(viewer),
-            include: [crmController_1.partnerInclude, crmController_1.ownerInclude, crmController_1.followerInclude, crmTeams_1.teamInclude, { association: "currency" }],
+            include: [...(0, crmController_1.quoteIncludes)(), { association: "currency" }],
             order: [["quote_date", "DESC"], ["_uuid", "DESC"]],
         });
-        const last = await (0, crmController_1.lastActivities)(rows.map((r) => r._uuid));
-        res.status(200).json({ today: (0, workCalendar_1.todayLao)(), data: rows.map((r) => present(r, viewer, last.get(r._uuid))) });
+        const ids = rows.map((r) => r._uuid);
+        const [last, files] = await Promise.all([(0, crmController_1.lastActivities)(ids), (0, crmFiles_1.crmFileCounts)(ids)]);
+        res.status(200).json({ today: (0, workCalendar_1.todayLao)(), data: rows.map((r) => present(r, viewer, files, last.get(r._uuid))) });
     }
     catch (error) {
         (0, crmController_1.fail)(res, error, "Error getting my quotations");
@@ -139,12 +139,12 @@ const getMyQuote = async (req, res) => {
         const found = await loadMine(req, viewer);
         const row = await crm_1.default.findByPk(found._uuid, {
             include: [
-                crmController_1.partnerInclude, crmController_1.ownerInclude, crmController_1.followerInclude, crmTeams_1.teamInclude, crmController_1.activitiesInclude, crmStages_1.stagesInclude,
+                ...(0, crmController_1.quoteIncludes)(), crmController_1.activitiesInclude, crmStages_1.stagesInclude,
                 { association: "creator", attributes: ["user_uuid", "user_name"] },
                 { association: "currency" },
             ],
         });
-        res.status(200).json({ today: (0, workCalendar_1.todayLao)(), data: present(row, viewer) });
+        res.status(200).json({ today: (0, workCalendar_1.todayLao)(), data: present(row, viewer, await (0, crmFiles_1.crmFileCounts)([found._uuid])) });
     }
     catch (error) {
         (0, crmController_1.fail)(res, error, "Error getting my quotation");
@@ -203,14 +203,14 @@ const changeMyQuoteStatus = async (req, res) => {
     }
 };
 exports.changeMyQuoteStatus = changeMyQuoteStatus;
-/** GET /crm/me/quote/:id/file — ລິ້ງເຊັນຊົ່ວຄາວ (ແອັບເປີດໃນ browser / ແອັບ Excel ຂອງເຄື່ອງ) */
+/** GET /crm/me/quote/:id/file — ລິ້ງເຊັນຊົ່ວຄາວ ຂອງໄຟລ໌ຫຼ້າສຸດ (ເປີດໃນ browser / ແອັບຂອງເຄື່ອງ) */
 const getMyQuoteFileLink = async (req, res) => {
     try {
         const row = await loadMine(req, await appViewerOf(req));
-        if (!row.file_name)
-            throw new crmController_1.CrmError("ໃບນີ້ຍັງບໍ່ມີໄຟລ໌ Excel", 404);
-        const name = `${row.quote_no} ${row.title}`.replace(/[\\/:*?"<>|\r\n]+/g, " ").trim().slice(0, 120);
-        const token = jsonwebtoken_1.default.sign({ f: path_1.default.basename(row.file_name), n: name }, fileLinkSecret(), { algorithm: "HS256", expiresIn: FILE_LINK_TTL });
+        const file = await (0, crmFiles_1.latestCrmFile)(row._uuid);
+        if (!file)
+            throw new crmController_1.CrmError("ໃບນີ້ຍັງບໍ່ມີໄຟລ໌", 404);
+        const token = jsonwebtoken_1.default.sign({ f: path_1.default.basename(file.file_name), n: file.original_name }, fileLinkSecret(), { algorithm: "HS256", expiresIn: FILE_LINK_TTL });
         res.status(200).json({ url: `/crm/file/open/${token}` });
     }
     catch (error) {
@@ -229,12 +229,12 @@ const openCrmFile = async (req, res) => {
             res.status(401).json({ message: "ລິ້ງໝົດອາຍຸແລ້ວ — ກົດເປີດໄຟລ໌ໃນແອັບອີກຄັ້ງ" });
             return;
         }
-        const filePath = path_1.default.join(crmController_1.CRM_FILE_DIR, path_1.default.basename(String(claims.f ?? "")));
-        if (!claims.f || !fs_1.default.existsSync(filePath)) {
+        const filePath = (0, crmFiles_1.crmFilePath)(claims.f);
+        if (!filePath) {
             res.status(404).json({ message: "ບໍ່ພົບໄຟລ໌" });
             return;
         }
-        res.download(filePath, `${String(claims.n ?? "quotation")}.xlsx`);
+        res.download(filePath, String(claims.n ?? path_1.default.basename(filePath)));
     }
     catch (error) {
         (0, bansiHelpers_1.sendError)(res, error, "Error opening quotation file");

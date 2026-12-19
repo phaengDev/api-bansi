@@ -40,7 +40,8 @@ exports.cancelPartnerPayment = exports.createPartnerPayment = exports.getPartner
 const sequelize_1 = require("sequelize");
 const moment_1 = __importDefault(require("moment"));
 const database_1 = __importDefault(require("../../config/database"));
-const partner_1 = __importDefault(require("../../models/partner"));
+const partner_1 = __importStar(require("../../models/partner"));
+const uploadFile_1 = require("../../utils/uploadFile");
 const partnerDoc_1 = __importStar(require("../../models/partnerDoc"));
 const partnerPayment_1 = __importStar(require("../../models/partnerPayment"));
 const chartAccount_1 = __importDefault(require("../../models/chartAccount"));
@@ -178,33 +179,55 @@ const preparePartner = async (body, existing) => {
         status: Number(merged.status) === 0 ? 0 : 1,
     };
 };
-/** POST /partner/create */
+/** ໂລໂກ້ທີ່ຫາກໍ່ອັບໂຫຼດ (partnerLogoUpload) — ບັນທຶກບໍ່ສຳເລັດ = ລຶບໄຟລ໌ຖິ້ມ */
+const uploadedLogo = (req) => req.file?.filename;
+const discardLogo = (req) => {
+    if (req.file)
+        (0, uploadFile_1.deleteFile)(partner_1.PARTNER_FOLDER, req.file.filename);
+};
+/** POST /partner/create — JSON ຫຼື multipart (+ ໂລໂກ້ field "logo") */
 const createPartner = async (req, res) => {
     try {
-        if (!(await arapReady()))
+        if (!(await arapReady())) {
+            discardLogo(req);
             return notReady(res);
-        const row = await partner_1.default.create(await preparePartner((0, bansiHelpers_1.pickFields)(req.body, PARTNER_FIELDS)));
+        }
+        const row = await partner_1.default.create({ ...(await preparePartner((0, bansiHelpers_1.pickFields)(req.body, PARTNER_FIELDS))), logo: uploadedLogo(req) ?? null });
         res.status(200).json({ message: "Successfully created partner", data: row });
     }
     catch (error) {
+        discardLogo(req);
         fail(res, error, "Error creating partner");
     }
 };
 exports.createPartner = createPartner;
-/** PUT /partner/:id (base64) */
+/** PUT /partner/:id (base64) — JSON ຫຼື multipart; ໂລໂກ້ໃໝ່ field "logo", remove_logo=1 = ລຶບໂລໂກ້, ບໍ່ສົ່ງ = ຄືເດີມ */
 const updatePartner = async (req, res) => {
     try {
-        if (!(await arapReady()))
+        if (!(await arapReady())) {
+            discardLogo(req);
             return notReady(res);
+        }
         const row = await partner_1.default.findByPk((0, bansiHelpers_1.decodeId)(req));
         if (!row) {
+            discardLogo(req);
             res.status(404).json({ message: "ບໍ່ພົບຄູ່ຄ້າ" });
             return;
         }
-        await row.update({ ...(await preparePartner((0, bansiHelpers_1.pickFields)(req.body, PARTNER_FIELDS), row)), updatedAt: new Date() });
+        const uploaded = uploadedLogo(req);
+        const changesLogo = !!uploaded || Number(req.body?.remove_logo) === 1;
+        const oldLogo = changesLogo ? row.logo : null;
+        await row.update({
+            ...(await preparePartner((0, bansiHelpers_1.pickFields)(req.body, PARTNER_FIELDS), row)),
+            ...(changesLogo ? { logo: uploaded ?? null } : {}),
+            updatedAt: new Date(),
+        });
+        if (oldLogo)
+            (0, uploadFile_1.deleteFile)(partner_1.PARTNER_FOLDER, oldLogo);
         res.status(200).json({ message: "Successfully updated partner", data: row });
     }
     catch (error) {
+        discardLogo(req);
         fail(res, error, "Error updating partner");
     }
 };

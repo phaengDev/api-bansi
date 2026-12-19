@@ -7,7 +7,7 @@ import Employee from "../../models/employee";
 import { decodeId } from "../bansi/bansiHelpers";
 import { todayLao } from "../hr/workCalendar";
 import { companySql } from "../../utils/tenant";
-import { CrmError, employeeAttrs, fail, idList, OPEN_STATUSES, personOf, QUOTE_WON, rollback, text, viewerOf, WORKING } from "./crmController";
+import { CrmError, employeeAttrs, fail, idList, managerOf, OPEN_STATUSES, personOf, QUOTE_WON, rollback, text, viewerOf, WORKING } from "./crmController";
 import { TEAM_ACTIVE, TEAM_CLOSED } from "./crmTeams";
 
 /**
@@ -21,13 +21,6 @@ import { TEAM_ACTIVE, TEAM_CLOSED } from "./crmTeams";
 
 const MAX_MEMBERS = 100;
 const COLOR = /^#[0-9a-f]{6}$/i;
-
-/** ຈັດການທີມໄດ້ສະເພາະຜູ້ທີ່ເຫັນທຸກໃບ (ມີເມນູ CRM) */
-const managerOf = async (req: Request) => {
-  const viewer = await viewerOf(req);
-  if (!viewer.shared) throw new CrmError("ສະເພາະຜູ້ທີ່ມີເມນູ CRM", 403);
-  return viewer;
-};
 
 const leaderInclude = { model: Employee, as: "leader", attributes: employeeAttrs };
 const membersInclude: any = {

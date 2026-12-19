@@ -3,7 +3,6 @@ import { Op, Transaction, WhereOptions } from "sequelize";
 import { createHmac } from "crypto";
 import jwt from "jsonwebtoken";
 import path from "path";
-import fs from "fs";
 import sequelize from "../../config/database";
 import { adminJwtConfig } from "../../config/jwtConfig";
 import CrmQuote, { CrmFollower } from "../../models/crm";
@@ -13,11 +12,11 @@ import { decodeId, sendError } from "../bansi/bansiHelpers";
 import { selfEmployee } from "../hr/attendanceController";
 import { todayLao } from "../hr/workCalendar";
 import {
-  activitiesInclude, applyStatus, Author, CRM_FILE_DIR, CrmError, fail, followerInclude, lastActivities, OPEN_STATUSES,
-  ownerInclude, partnerInclude, presentQuote, recordActivity, rollback, Viewer,
+  activitiesInclude, applyStatus, Author, CrmError, fail, lastActivities, OPEN_STATUSES,
+  presentQuote, quoteIncludes, recordActivity, rollback, Viewer,
 } from "./crmController";
+import { crmFileCounts, crmFilePath, latestCrmFile } from "./crmFiles";
 import { stagesInclude } from "./crmStages";
-import { teamInclude } from "./crmTeams";
 
 /**
  * CRM ໃນ app ພະນັກງານ — ເບິ່ງ, ບັນທຶກການຕິດຕາມ / ຄອມເມັນ ແລະ ປິດໃບ (ບໍ່ສ້າງ ແລະ ບໍ່ແກ້ໄຂໃບ — ເຮັດໃນເວັບ):
@@ -25,7 +24,7 @@ import { teamInclude } from "./crmTeams";
  * - GET  /crm/me/quote/:id                  ລາຍລະອຽດ + ຜູ້ຕິດຕາມ + ປະຫວັດ + ເສັ້ນທາງ (ຢູ່ແຕ່ລະຂັ້ນດົນປານໃດ)
  * - POST /crm/me/quote/:id/activity         ບັນທຶກການຕິດຕາມ { kind, note?, outcome?, next_follow_up? } — kind "note" = ຄອມເມັນ
  * - PUT  /crm/me/quote/:id/status           ປິດໃບ { action: won | lost, reason? } — ສະເພາະຜູ້ຮັບຜິດຊອບ / ຜູ້ສ້າງ
- * - GET  /crm/me/quote/:id/file             ລິ້ງເປີດໄຟລ໌ Excel ຂອງໃບ (ອາຍຸ 10 ນາທີ) → GET /crm/file/open/:token (ບໍ່ຕ້ອງ login)
+ * - GET  /crm/me/quote/:id/file             ລິ້ງເປີດໄຟລ໌ຫຼ້າສຸດທີ່ສົ່ງໃຫ້ລູກຄ້າ (ອາຍຸ 10 ນາທີ) → GET /crm/file/open/:token (ບໍ່ຕ້ອງ login)
  * ກົດເກນດຽວກັບເວັບ (recordActivity / applyStatus ຂອງ crmController). ການຕິດຕາມຈາກ app ເກັບ employee_id ຂອງຜູ້ບັນທຶກ
  * (+ user_id ຂອງບັນຊີເວັບທີ່ຜູກໄວ້ ຖ້າມີ — ເວັບຈຶ່ງເຫັນເປັນຂອງຄົນດຽວກັນ)
  */
@@ -82,10 +81,10 @@ const canClose = (row: CrmQuote, viewer: AppViewer) =>
   OPEN_STATUSES.includes(Number(row.status))
   && (Number(row.owner_id) === viewer.employeeId || viewer.userIds.includes(Number(row.createdbyid)));
 
-const present = (row: CrmQuote, viewer: AppViewer, last?: any) => ({
+const present = (row: CrmQuote, viewer: AppViewer, files: Map<number, number>, last?: any) => ({
   ...presentQuote(row, viewer, last),
   can_close: canClose(row, viewer),
-  has_file: !!row.file_name,
+  has_file: !!files.get(row._uuid),
 });
 
 /** GET /crm/me/quotes — ທຸກສະຖານະ (app ແຍກແຖບເອງ); ກາຍມື້ນັດ / ມື້ນັດໃກ້ສຸດ ຢູ່ເທິງ */
@@ -94,11 +93,12 @@ export const getMyQuotes = async (req: Request, res: Response) => {
     const viewer = await appViewerOf(req);
     const rows = await CrmQuote.findAll({
       where: await visibleWhere(viewer),
-      include: [partnerInclude, ownerInclude, followerInclude, teamInclude, { association: "currency" }],
+      include: [...quoteIncludes(), { association: "currency" }],
       order: [["quote_date", "DESC"], ["_uuid", "DESC"]],
     });
-    const last = await lastActivities(rows.map((r) => r._uuid));
-    res.status(200).json({ today: todayLao(), data: rows.map((r) => present(r, viewer, last.get(r._uuid))) });
+    const ids = rows.map((r) => r._uuid);
+    const [last, files] = await Promise.all([lastActivities(ids), crmFileCounts(ids)]);
+    res.status(200).json({ today: todayLao(), data: rows.map((r) => present(r, viewer, files, last.get(r._uuid))) });
   } catch (error) {
     fail(res, error, "Error getting my quotations");
   }
@@ -111,12 +111,12 @@ export const getMyQuote = async (req: Request<{ id: string }>, res: Response) =>
     const found = await loadMine(req, viewer);
     const row = await CrmQuote.findByPk(found._uuid, {
       include: [
-        partnerInclude, ownerInclude, followerInclude, teamInclude, activitiesInclude, stagesInclude,
+        ...quoteIncludes(), activitiesInclude, stagesInclude,
         { association: "creator", attributes: ["user_uuid", "user_name"] },
         { association: "currency" },
       ],
     });
-    res.status(200).json({ today: todayLao(), data: present(row!, viewer) });
+    res.status(200).json({ today: todayLao(), data: present(row!, viewer, await crmFileCounts([found._uuid])) });
   } catch (error) {
     fail(res, error, "Error getting my quotation");
   }
@@ -168,13 +168,13 @@ export const changeMyQuoteStatus = async (req: Request<{ id: string }>, res: Res
   }
 };
 
-/** GET /crm/me/quote/:id/file — ລິ້ງເຊັນຊົ່ວຄາວ (ແອັບເປີດໃນ browser / ແອັບ Excel ຂອງເຄື່ອງ) */
+/** GET /crm/me/quote/:id/file — ລິ້ງເຊັນຊົ່ວຄາວ ຂອງໄຟລ໌ຫຼ້າສຸດ (ເປີດໃນ browser / ແອັບຂອງເຄື່ອງ) */
 export const getMyQuoteFileLink = async (req: Request<{ id: string }>, res: Response) => {
   try {
     const row = await loadMine(req, await appViewerOf(req));
-    if (!row.file_name) throw new CrmError("ໃບນີ້ຍັງບໍ່ມີໄຟລ໌ Excel", 404);
-    const name = `${row.quote_no} ${row.title}`.replace(/[\\/:*?"<>|\r\n]+/g, " ").trim().slice(0, 120);
-    const token = jwt.sign({ f: path.basename(row.file_name), n: name }, fileLinkSecret(), { algorithm: "HS256", expiresIn: FILE_LINK_TTL });
+    const file = await latestCrmFile(row._uuid);
+    if (!file) throw new CrmError("ໃບນີ້ຍັງບໍ່ມີໄຟລ໌", 404);
+    const token = jwt.sign({ f: path.basename(file.file_name), n: file.original_name }, fileLinkSecret(), { algorithm: "HS256", expiresIn: FILE_LINK_TTL });
     res.status(200).json({ url: `/crm/file/open/${token}` });
   } catch (error) {
     fail(res, error, "Error creating quotation file link");
@@ -191,12 +191,12 @@ export const openCrmFile = async (req: Request<{ token: string }>, res: Response
       res.status(401).json({ message: "ລິ້ງໝົດອາຍຸແລ້ວ — ກົດເປີດໄຟລ໌ໃນແອັບອີກຄັ້ງ" });
       return;
     }
-    const filePath = path.join(CRM_FILE_DIR, path.basename(String(claims.f ?? "")));
-    if (!claims.f || !fs.existsSync(filePath)) {
+    const filePath = crmFilePath(claims.f);
+    if (!filePath) {
       res.status(404).json({ message: "ບໍ່ພົບໄຟລ໌" });
       return;
     }
-    res.download(filePath, `${String(claims.n ?? "quotation")}.xlsx`);
+    res.download(filePath, String(claims.n ?? path.basename(filePath)));
   } catch (error) {
     sendError(res, error, "Error opening quotation file");
   }

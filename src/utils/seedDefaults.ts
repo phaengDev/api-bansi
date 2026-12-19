@@ -3,6 +3,9 @@ import { ensureTreasuryAccountCodes } from "../controllers/bansi/treasuryAcountC
 import { seedHrOptions } from "../controllers/hr/hrOptionController";
 import { seedSkills } from "../controllers/hr/skillController";
 import { seedWelfareItems } from "../controllers/hr/welfareSeed";
+import { backfillDocTypes } from "../controllers/crm/crmDocTypes";
+import { backfillProjects } from "../controllers/crm/crmProjects";
+import { backfillCrmFiles } from "../controllers/crm/crmFiles";
 import { backfillStageLogs } from "../controllers/crm/crmStages";
 import moment from "moment";
 import sequelize from "../config/database";
@@ -264,6 +267,9 @@ const INDEXES: [string, string, string[], boolean][] = [
   ["tbl_crm_activity", "idx_crm_activity_quote", ["quote_id", "happened_at"], false],
   // CRM: ເສັ້ນທາງຂອງໃບ ແລະ ທີມຂາຍ (2026-12-19)
   ["tbl_crm_stage_log", "idx_crm_stage_log_quote", ["quote_id", "left_at"], false],
+  ["tbl_crm_stage", "idx_crm_stage_project", ["project_id", "sort_order"], false],
+  ["tbl_crm_quote", "idx_crm_quote_stage", ["project_id", "stage_id"], false],
+  ["tbl_crm_quote_file", "idx_crm_quote_file_quote", ["quote_id", "createdAt"], false],
   ["tbl_crm_team_member", "uq_crm_team_member", ["team_id", "employee_id"], true],
   ["tbl_crm_team_member", "idx_crm_team_member_employee", ["employee_id"], false],
   ["tbl_crm_quote", "idx_crm_quote_team", ["team_id", "status"], false],
@@ -440,4 +446,11 @@ export const seedCompanyDefaults = async () => {
   // CRM: ໃບທີ່ສ້າງກ່ອນມີເສັ້ນທາງ (tbl_crm_stage_log) → ສ້າງຈາກປະຫວັດການຕິດຕາມ (ເທື່ອດຽວຕໍ່ໃບ)
   const backfilled = await backfillStageLogs();
   if (backfilled) console.log(`🌱 tbl_crm_stage_log: ${backfilled} quotes`);
+  // CRM: ໂປຣເຈັກທົ່ວໄປ + ຂັ້ນຕອນ, ປະເພດເອກະສານ ຂອງບໍລິສັດ; ໃບທີ່ມີກ່ອນແລ້ວ → ໂປຣເຈັກທົ່ວໄປ (ຕ້ອງຫຼັງ backfillStageLogs)
+  const inProject = await backfillProjects();
+  if (inProject) console.log(`🌱 tbl_crm_project: ${inProject} quotes → default project`);
+  await backfillDocTypes();
+  // CRM: ໄຟລ໌ Excel ຂອງລຸ້ນເກົ່າ (tbl_crm_quote.file_name) → ລາຍການໄຟລ໌ຂອງໃບ
+  const oldFiles = await backfillCrmFiles();
+  if (oldFiles) console.log(`🌱 tbl_crm_quote_file: ${oldFiles} files`);
 };

@@ -6,11 +6,15 @@ import { companySql } from "../../utils/tenant";
 /**
  * ເສັ້ນທາງຂອງໃບສະເໜີລາຄາ (tbl_crm_stage_log) — ທຸກບ່ອນທີ່ປ່ຽນສະຖານະຂອງໃບ ຕ້ອງຜ່ານ moveStage:
  * ປິດຊ່ວງປັດຈຸບັນ (left_at) ແລ້ວເປີດຊ່ວງໃໝ່ → ຮູ້ວ່າໃບຢູ່ແຕ່ລະຂັ້ນດົນປານໃດ, ໃຜຍ້າຍ, ເພາະຫຍັງ ຈົນປິດ (ໄດ້ / ຍົກເລີກ).
+ * ຂັ້ນ = ຂັ້ນຕອນຂອງໂປຣເຈັກ (stage_id — crmProjects.ts); status = ສະຖານະຫຼັກຂອງຂັ້ນນັ້ນ. ຍ້າຍລະຫວ່າງຂັ້ນທີ່ສະຖານະຫຼັກດຽວກັນ ກໍ່ບັນທຶກຄືກັນ.
  * ການຕິດຕາມທີ່ພາຍ້າຍເອງ (ຮ່າງ + ນັດມື້ = ກຳລັງຕິດຕາມ) ເກັບ activity_id — ລຶບ / ແກ້ການຕິດຕາມນັ້ນຈົນໃບກັບເປັນຮ່າງ = undoAutoMove
  */
 
 /** ຜູ້ຍ້າຍ: ຜູ້ໃຊ້ເວັບ ແລະ/ຫຼື ພະນັກງານຈາກ app */
 export type StageAuthor = { userId: number | null; employeeId?: number | null };
+
+/** ຂັ້ນໜຶ່ງ: ສະຖານະຫຼັກ + ຂັ້ນຕອນຂອງໂປຣເຈັກ */
+export type StagePoint = { status: number; stageId: number | null };
 
 /** ຮ່າງ — ຊ່ວງທຳອິດຂອງທຸກໃບ (ກົງກັບ QUOTE_DRAFT ຂອງ crmController) */
 const DRAFT = 1;
@@ -21,13 +25,13 @@ const currentStage = (quoteId: number, t: Transaction) =>
   CrmStageLog.findOne({ where: { quote_id: quoteId, left_at: null }, order: [["entered_at", "DESC"], ["_uuid", "DESC"]], transaction: t });
 
 /**
- * ຍ້າຍໃບໄປສະຖານະ `to` (from = ສະຖານະກ່ອນຍ້າຍ — ສົ່ງມາເອງ ເພາະ row.update ປ່ຽນ row.status ໄປແລ້ວ).
+ * ຍ້າຍໃບໄປຂັ້ນ `to` (from = ຂັ້ນກ່ອນຍ້າຍ — ສົ່ງມາເອງ ເພາະ row.update ປ່ຽນ row ໄປແລ້ວ).
  * ສ້າງໃບໃໝ່: from = null
  */
 export const moveStage = async (
   quoteId: number,
-  from: number | null,
-  to: number,
+  from: StagePoint | null,
+  to: StagePoint,
   author: StageAuthor,
   t: Transaction,
   opts: { at?: Date; note?: string | null; activityId?: number | null } = {},
@@ -37,8 +41,10 @@ export const moveStage = async (
   if (current) await current.update({ left_at: at, updatedAt: new Date() }, { transaction: t });
   return CrmStageLog.create({
     quote_id: quoteId,
-    status: to,
-    from_status: from,
+    status: to.status,
+    from_status: from?.status ?? null,
+    stage_id: to.stageId,
+    from_stage_id: from?.stageId ?? null,
     entered_at: at,
     left_at: null,
     note: opts.note ?? null,
@@ -49,23 +55,28 @@ export const moveStage = async (
 };
 
 /**
- * ໃບກັບຈາກ ກຳລັງຕິດຕາມ → ຮ່າງ ເພາະການຕິດຕາມ activityId ທີ່ພາຍ້າຍຖືກລຶບ / ລຶບມື້ນັດອອກ: ລຶບຊ່ວງ "ກຳລັງຕິດຕາມ" ນັ້ນ
- * ແລ້ວເປີດຊ່ວງກ່ອນໜ້າ (ຮ່າງ) ຄືນ. ຊ່ວງທີ່ເຕີມໃຫ້ໃບເກົ່າ (activity_id ວ່າງ) ກໍ່ຖອນໄດ້; ຍ້າຍດ້ວຍການຕິດຕາມອື່ນ = ບໍ່ແຕະ
+ * ການຕິດຕາມ activityId ຖືກລຶບ / ລຶບມື້ນັດອອກ: ຖ້າມັນເປັນຜູ້ພາໃບຍ້າຍ ຮ່າງ → ກຳລັງຕິດຕາມ ໃຫ້ລຶບຊ່ວງນັ້ນແລ້ວເປີດຊ່ວງກ່ອນໜ້າຄືນ.
+ * first = ການຕິດຕາມອັນທຳອິດຫຼັງສ້າງໃບ — ຊ່ວງທີ່ເຕີມໃຫ້ໃບເກົ່າ (activity_id ວ່າງ) ຖອນໄດ້ສະເພາະກໍລະນີນີ້.
+ * ຄືນຂັ້ນທີ່ໃບກັບໄປຢູ່ (+ movedAt = ເວລາທີ່ເຄີຍຍ້າຍ); null = ບໍ່ໄດ້ຍ້າຍເພາະອັນນີ້ (ບໍ່ແຕະຫຍັງ)
  */
-export const undoAutoMove = async (quoteId: number, activityId: number, t: Transaction) => {
+export const undoAutoMove = async (quoteId: number, activityId: number, first: boolean, t: Transaction) => {
   const current = await currentStage(quoteId, t);
-  if (!current || Number(current.status) !== FOLLOWING || Number(current.from_status) !== DRAFT) return;
-  if (current.activity_id !== null && Number(current.activity_id) !== activityId) return;
+  if (!current || Number(current.status) !== FOLLOWING || Number(current.from_status) !== DRAFT) return null;
+  if (current.activity_id === null ? !first : Number(current.activity_id) !== activityId) return null;
+  const back = { status: DRAFT, stageId: current.from_stage_id, movedAt: current.entered_at };
   await current.destroy({ transaction: t });
   const previous = await CrmStageLog.findOne({ where: { quote_id: quoteId }, order: [["entered_at", "DESC"], ["_uuid", "DESC"]], transaction: t });
   if (previous) await previous.update({ left_at: null, updatedAt: new Date() }, { transaction: t });
+  return { ...back, enteredAt: previous?.entered_at ?? null };
 };
 
 /** ຊ່ວງທີ່ໃບຢູ່ໃນແຕ່ລະສະຖານະ ເກົ່າ → ໃໝ່ + ຜູ້ຍ້າຍ (ລາຍລະອຽດຂອງໃບ) */
 export const stagesInclude: any = {
   model: CrmStageLog, as: "stages", separate: true, order: [["entered_at", "ASC"], ["_uuid", "ASC"]],
-  attributes: ["_uuid", "quote_id", "status", "from_status", "entered_at", "left_at", "note", "activity_id", "user_id", "employee_id"],
+  attributes: ["_uuid", "quote_id", "status", "from_status", "stage_id", "from_stage_id", "entered_at", "left_at", "note", "activity_id", "user_id", "employee_id"],
   include: [
+    { association: "stage", attributes: ["_uuid", "name", "status", "color"] },
+    { association: "from_stage", attributes: ["_uuid", "name", "status", "color"] },
     { association: "user", attributes: ["user_uuid", "user_name"] },
     { association: "employee", attributes: ["_uuid", "first_name", "last_name"] },
   ],
@@ -81,18 +92,18 @@ export const presentStages = (stages: any[] | undefined, now = Date.now()) =>
 
 /**
  * ຂັ້ນສະເລ່ຍ (ວິນາທີ) ຂອງຊ່ວງທີ່ອອກແລ້ວ ຕັ້ງແຕ່ since — ໃບໃນ quoteIds ເທົ່ານັ້ນ (ພາບລວມ).
- * ຄືນ { [status]: { avg_seconds, count } }
+ * by = ແຍກຕາມສະຖານະຫຼັກ ຫຼື ຂັ້ນຕອນຂອງໂປຣເຈັກ. ຄືນ { [status | stage_id]: { avg_seconds, count } }
  */
-export const averageStageSeconds = async (quoteIds: number[], since: Date) => {
+export const averageStageSeconds = async (quoteIds: number[], since: Date, by: "status" | "stage_id" = "status"): Promise<Record<string, { avg_seconds: number; count: number }>> => {
   if (!quoteIds.length) return {};
-  const rows = await sequelize.query<{ status: number; avg_seconds: number; n: number }>(
-    `SELECT status, AVG(TIMESTAMPDIFF(SECOND, entered_at, left_at)) AS avg_seconds, COUNT(*) AS n
+  const rows = await sequelize.query<{ k: number; avg_seconds: number; n: number }>(
+    `SELECT ${by} AS k, AVG(TIMESTAMPDIFF(SECOND, entered_at, left_at)) AS avg_seconds, COUNT(*) AS n
        FROM tbl_crm_stage_log
       WHERE ${companySql()} AND quote_id IN (:ids) AND left_at IS NOT NULL AND left_at >= :since
-      GROUP BY status`,
+      GROUP BY ${by}`,
     { type: QueryTypes.SELECT, replacements: { ids: quoteIds, since } },
   );
-  return Object.fromEntries(rows.map((r) => [Number(r.status), { avg_seconds: Math.round(Number(r.avg_seconds) || 0), count: Number(r.n) || 0 }]));
+  return Object.fromEntries(rows.map((r) => [Number(r.k), { avg_seconds: Math.round(Number(r.avg_seconds) || 0), count: Number(r.n) || 0 }]));
 };
 
 // ── ໃບເກົ່າທີ່ສ້າງກ່ອນມີເສັ້ນທາງ ───────────────────────────────────────────────────────

@@ -182,7 +182,7 @@ import { createResume, deleteResume, downloadResumeFile, updateResume } from "..
 import {
   approveCorrection, cancelMyCorrection, createMyCorrection, getCorrections, getMyCorrections, rejectCorrection,
 } from "../controllers/hr/correctionController";
-import { companyDocUpload, companyLogoUpload, creditDocUpload, documentUpload, leaveFileUpload, profileUpload, receiptUpload, taskFileUpload, uniformPhotoUpload, meetingFileUpload } from "../controllers/hr/hrHelpers";
+import { companyDocUpload, companyLogoUpload, creditDocUpload, documentUpload, leaveFileUpload, partnerLogoUpload, profileUpload, receiptUpload, taskFileUpload, uniformPhotoUpload, meetingFileUpload } from "../controllers/hr/hrHelpers";
 import {
   approveAdvance, cancelAdvance, cancelMyAdvance, createAdvance, createMyAdvance, deleteAdvanceRepayment, getAdvance, getAdvances, getMyAdvances,
   confirmAdvanceRepayment, rejectAdvanceRepayment,
@@ -202,10 +202,14 @@ import { announce, getMyNotifications, readAllMyNotifications, readMyNotificatio
 import { getMyWeather } from "../controllers/hr/weatherController";
 import { translateMine } from "../controllers/hr/translateController";
 import {
-  addActivity, changeQuoteStatus, createQuote, crmFileUpload, deleteActivity, deleteQuote, downloadQuoteFile, getCrmSummary, getQuote, getQuotes,
+  addActivity, changeQuoteStatus, createQuote, deleteActivity, deleteQuote, getCrmSummary, getQuote, getQuotes,
   updateActivity, updateFollowers, updateQuote,
 } from "../controllers/crm/crmController";
 import { addMyQuoteActivity, changeMyQuoteStatus, getMyQuote, getMyQuoteFileLink, getMyQuotes, openCrmFile } from "../controllers/crm/crmAppController";
+import { addQuoteFiles, deleteCrmFile, downloadCrmFile } from "../controllers/crm/crmFileController";
+import { crmFilesUpload } from "../controllers/crm/crmFiles";
+import { getDocTypes, saveDocTypes } from "../controllers/crm/crmDocTypeController";
+import { addStage, createProject, deleteProject, getProjects, updateProject } from "../controllers/crm/crmProjectController";
 import { createTeam, deleteTeam, getTeams, updateTeam } from "../controllers/crm/crmTeamController";
 
 const router = Router();
@@ -244,7 +248,7 @@ router.post("/app-release/publish", requireReleaseKey, apkUpload, createAppRelea
 router.get("/task/file/open/:token", openTaskFile);
 // ໃບລາທີ່ແນບກັບຄຳຂໍລາພັກ — ລິ້ງເຊັນຊົ່ວຄາວ (ອອກໂດຍ GET /leave/me/file/:id/link)
 router.get("/leave/file/open/:token", openLeaveFile);
-// ໄຟລ໌ Excel ຂອງໃບສະເໜີລາຄາ (CRM) ທີ່ app ພະນັກງານເປີດ — ລິ້ງເຊັນຊົ່ວຄາວ (ອອກໂດຍ GET /crm/me/quote/:id/file)
+// ໄຟລ໌ຂອງໃບສະເໜີລາຄາ (CRM) ທີ່ app ພະນັກງານເປີດ — ລິ້ງເຊັນຊົ່ວຄາວ (ອອກໂດຍ GET /crm/me/quote/:id/file)
 router.get("/crm/file/open/:token", openCrmFile);
 router.get("/user/type", getTypeUser);
 router.get("/currency", getcurrency);
@@ -420,7 +424,7 @@ router.post("/crm/me/quote/:id/activity", addMyQuoteActivity);
 router.put("/crm/me/quote/:id/status", changeMyQuoteStatus);
 router.get("/crm/me/quote/:id/file", getMyQuoteFileLink);
 router.get("/crm/quote/fetch", getQuotes);
-router.post("/crm/quote/create", requirePermission("creates"), crmFileUpload, createQuote);
+router.post("/crm/quote/create", requirePermission("creates"), crmFilesUpload, createQuote);
 router.put("/crm/quote/:id/status", requirePermission("updates"), changeQuoteStatus);
 router.put("/crm/quote/:id/followers", requirePermission("updates"), updateFollowers);
 router.post("/crm/quote/:id/activity", requirePermission("creates", "updates"), addActivity);
@@ -428,10 +432,21 @@ router.post("/crm/quote/:id/activity", requirePermission("creates", "updates"), 
 router.put("/crm/activity/:id", requirePermission("creates", "updates"), updateActivity);
 // ລຶບການຕິດຕາມຂອງຕົນເອງ = ສິດບັນທຶກ; ຂອງຄົນອື່ນ = ສິດລຶບ (ກວດໃນ deleteActivity)
 router.delete("/crm/activity/:id", requirePermission("creates", "updates", "deletes"), deleteActivity);
-router.get("/crm/quote/:id/file", downloadQuoteFile);
+// ໄຟລ໌ທີ່ສົ່ງໃຫ້ລູກຄ້າ (ລຶບ: ຂອງຕົນເອງ ຫຼື ມີສິດລຶບ — ກວດໃນ crmFileController)
+router.post("/crm/quote/:id/files", requirePermission("creates", "updates"), crmFilesUpload, addQuoteFiles);
+router.get("/crm/file/:id", downloadCrmFile);
+router.delete("/crm/file/:id", requirePermission("creates", "updates", "deletes"), deleteCrmFile);
 router.get("/crm/quote/:id", getQuote);
-router.put("/crm/quote/:id", requirePermission("updates"), crmFileUpload, updateQuote);
+router.put("/crm/quote/:id", requirePermission("updates"), updateQuote);
 router.delete("/crm/quote/:id", requirePermission("deletes"), deleteQuote);
+// ໂປຣເຈັກ + ຂັ້ນຕອນຂອງແຕ່ລະໂປຣເຈັກ, ປະເພດເອກະສານ — ຜູ້ມີເມນູ CRM ຕັ້ງເອງໄດ້ (ກວດໃນ controller)
+router.get("/crm/project/fetch", getProjects);
+router.post("/crm/project/create", requirePermission("creates"), createProject);
+router.post("/crm/project/:id/stage", requirePermission("creates", "updates"), addStage);
+router.put("/crm/project/:id", requirePermission("updates"), updateProject);
+router.delete("/crm/project/:id", requirePermission("deletes"), deleteProject);
+router.get("/crm/doc-type/fetch", getDocTypes);
+router.put("/crm/doc-type/save", requirePermission("creates", "updates"), saveDocTypes);
 // ທີມຂາຍ — ຜູ້ມີເມນູ CRM ສ້າງ / ແກ້ / ປິດ / ລຶບ ເອງໄດ້ (ກວດໃນ crmTeamController)
 router.get("/crm/team/fetch", getTeams);
 router.post("/crm/team/create", requirePermission("creates"), createTeam);
@@ -563,8 +578,8 @@ router.post("/gl/balances", getGlBalances);
 router.post("/gl/ledger", getGlLedger);
 // ========= ລູກໜີ້ (kind 1) / ເຈົ້າໜີ້ (kind 2)
 router.get("/partner/fetch", getPartners);
-router.post("/partner/create", requirePermission("creates"), createPartner);
-router.put("/partner/:id", requirePermission("updates"), updatePartner);
+router.post("/partner/create", requirePermission("creates"), partnerLogoUpload, createPartner);
+router.put("/partner/:id", requirePermission("updates"), partnerLogoUpload, updatePartner);
 // ໃບແຈ້ງໜີ້ / ໃບບິນ — ແກ້ໄຂ/ຍົກເລີກໄດ້ສະເພາະໃບທີ່ຍັງບໍ່ໄດ້ຕັດໜີ້ (ສິດ ເພີ່ມ / ແກ້ໄຂ / ລຶບ ຂອງຜູ້ໃຊ້)
 router.post("/partner-doc/fetch", getPartnerDocs);
 router.post("/partner-doc/create", requirePermission("creates"), createPartnerDoc);
