@@ -153,6 +153,7 @@ import {
   returnMyMeeting, saveMeetingMinutes, saveMyMeetingMinutes, setMeetingAttendance, setMyMeetingAttendance, endMeeting, endMyMeeting, startMeeting, startMyMeeting, submitMeeting, submitMyMeeting, updateMeetingNote,
   updateMyMeetingNote, uploadMeetingFiles, uploadMyMeetingFiles,
 } from "../controllers/hr/meetingMinutesController";
+import { getMyMeetingHistory } from "../controllers/hr/meetingHistoryController";
 import { createMeetingRoom, deleteMeetingRoom, getMeetingRooms, saveMeetingSetting, updateMeetingRoom } from "../controllers/hr/meetingRoomController";
 import { createBranch, deleteBranch, getBranchOptions, getBranchScanQr, getBranches, saveBranchScanQr, updateBranch } from "../controllers/hr/branchController";
 import { createShift, deleteShift, getRoster, getShifts, saveRoster, updateShift } from "../controllers/hr/shiftController";
@@ -789,6 +790,7 @@ const meetingMe = requireActivePlan;
 router.get("/meeting/me", getMyMeetings);
 router.get("/meeting/me/pending", getMyPendingMeetings);
 router.get("/meeting/me/options", getMyMeetingOptions);
+router.get("/meeting/me/history", getMyMeetingHistory);
 router.post("/meeting/me", meetingMe, createMyMeeting);
 router.post("/meeting/me/check", checkMyMeeting);
 router.get("/meeting/me/file/:id", downloadMyMeetingFile);
