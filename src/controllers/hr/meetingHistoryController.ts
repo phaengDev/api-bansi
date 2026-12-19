@@ -3,7 +3,8 @@ import {
   ATTEND_ABSENT, ATTEND_LATE, ATTEND_LEAVE, ATTEND_NONE, ATTEND_ON_TIME, MEETING_ACTIVE, MINUTES_APPROVED, Meeting, MeetingAction, MeetingAgenda,
   MeetingNote, MeetingPerson, MeetingRoom,
 } from "../../models/meeting";
-import { MeetingError, asMe, fullName, idsOf, peopleById, rightsOf, stateOf } from "./meetingKit";
+import moment from "moment";
+import { MeetingError, asMe, fullName, idsOf, needsOf, peopleById, rightsOf, stateOf } from "./meetingKit";
 import { clockOf, todayLao } from "./workCalendar";
 
 const NOTE_RESOLUTION = 2;
@@ -11,9 +12,12 @@ const NOTE_RESOLUTION = 2;
 /** MeetingPerson + include "meeting" (model ບໍ່ໄດ້ປະກາດ field ນີ້) */
 type Row = MeetingPerson & { meeting?: Meeting | null };
 
+/** ປີນີ້: ລວມນັດທີ່ຈະມາເຖິງ ລ່ວງໜ້າເທົ່ານີ້ (ຂ້າມປີໄດ້) */
+const AHEAD_DAYS = 90;
+
 /**
- * GET /meeting/me/history?year=YYYY — ປະຫວັດການປະຊຸມຂອງຂ້ອຍ (ໂປຣໄຟລ໌ໃນແອັບ): ນັດທີ່ຖືກເຊີນ ແລະ ຈົບແລ້ວ (ບໍ່ລວມທີ່ຍົກເລີກ),
- * ໃໝ່ສຸດກ່ອນ — ເຂົ້າຮ່ວມບໍ (ການເຂົ້າທີ່ເລຂາໝາຍ, ເວລາມາ, ຄຳຕອບ + ເຫດຜົນ) ແລະ ໄດ້ເຮັດຫຍັງ (ນຳສະເໜີວາລະ, ຄວາມຄິດເຫັນ / ມະຕິ, ວຽກທີ່ໄດ້ຮັບມອບ).
+ * GET /meeting/me/history?year=YYYY — ປະຫວັດການປະຊຸມຂອງຂ້ອຍ (ໂປຣໄຟລ໌ໃນແອັບ): ທຸກນັດທີ່ຖືກເຊີນໃນປີ (ບໍ່ລວມທີ່ຍົກເລີກ) ໃໝ່ສຸດກ່ອນ;
+ * ປີນີ້ລວມນັດທີ່ກຳລັງປະຊຸມ ແລະ ຈະມາເຖິງ (ລ່ວງໜ້າ 90 ມື້) — state ບອກວ່າຈົບແລ້ວບໍ. ຈົບແລ້ວ: ເຂົ້າຮ່ວມບໍ (ການເຂົ້າທີ່ເລຂາໝາຍ, ເວລາມາ, ຄຳຕອບ + ເຫດຜົນ) ແລະ ໄດ້ເຮັດຫຍັງ (ນຳສະເໜີວາລະ, ຄວາມຄິດເຫັນ / ມະຕິ, ວຽກທີ່ໄດ້ຮັບມອບ).
  * ຄວາມຄິດເຫັນ ແລະ ວຽກ ນັບສະເພາະນັດທີ່ບົດບັນທຶກອອກແລ້ວ (ຄືກັບສິດເບິ່ງບົດບັນທຶກ) — ລາຍລະອຽດເຕັມ = GET /meeting/me/:id
  */
 export const getMyMeetingHistory = asMe(async (req, res, viewer) => {
@@ -23,7 +27,7 @@ export const getMyMeetingHistory = asMe(async (req, res, viewer) => {
   const year = Number(req.query.year ?? thisYear);
   if (!Number.isInteger(year) || year < 2000 || year > thisYear) throw new MeetingError("ປີບໍ່ຖືກຕ້ອງ");
   const from = `${year}-01-01`;
-  const to = year === thisYear ? today : `${year}-12-31`;
+  const to = year === thisYear ? moment(today).add(AHEAD_DAYS, "days").format("YYYY-MM-DD") : `${year}-12-31`;
 
   const mine: Row[] = await MeetingPerson.findAll({
     where: { employee_id: me },
@@ -35,7 +39,7 @@ export const getMyMeetingHistory = asMe(async (req, res, viewer) => {
   });
   const now = new Date();
   const rows = mine
-    .filter((p) => p.meeting && stateOf(p.meeting, now) === "ended")
+    .filter((p) => p.meeting)
     .sort((a, b) => `${b.meeting!.meeting_date} ${b.meeting!.start_time}`.localeCompare(`${a.meeting!.meeting_date} ${a.meeting!.start_time}`));
 
   const ids = rows.map((p) => Number(p.meeting_id));
@@ -62,6 +66,7 @@ export const getMyMeetingHistory = asMe(async (req, res, viewer) => {
     const id = Number(m._uuid);
     const rights = rightsOf(m, [me], viewer);
     const chair = people.get(Number(m.chair_id));
+    const needs = needsOf(m, [p], viewer, now).filter((need) => need === "rsvp" || need === "ack");
     return {
       _uuid: id,
       title: m.title,
@@ -77,7 +82,7 @@ export const getMyMeetingHistory = asMe(async (req, res, viewer) => {
       series_id: m.series_id,
       chair_id: m.chair_id,
       chair: chair ? { _uuid: chair._uuid, first_name: chair.first_name, last_name: chair.last_name } : null,
-      state: "ended",
+      state: stateOf(m, now),
       minutes_status: Number(m.minutes_status),
       my_role: rights.chair ? "chair" : rights.secretary ? "secretary" : "member",
       my_rsvp: Number(p.rsvp),
@@ -91,15 +96,18 @@ export const getMyMeetingHistory = asMe(async (req, res, viewer) => {
       opinions: opinionsBy.get(id) ?? 0,
       resolutions: resolutionsBy.get(id) ?? 0,
       tasks: tasksBy.get(id) ?? 0,
-      needs: rights.minutes && Number(m.minutes_status) === MINUTES_APPROVED && !p.acknowledged_at ? ["ack"] : [],
+      needs,
     };
   });
-  const count = (...values: number[]) => rows.filter((p) => values.includes(Number(p.attendance))).length;
+  // ສະຫຼຸບການເຂົ້າ ນັບແຕ່ນັດທີ່ເລີ່ມແລ້ວ (ກຳລັງປະຊຸມ / ຈົບແລ້ວ)
+  const started = rows.filter((p) => ["live", "ended"].includes(stateOf(p.meeting!, now)));
+  const count = (...values: number[]) => started.filter((p) => values.includes(Number(p.attendance))).length;
   res.status(200).json({
     data,
     year,
     summary: {
-      total: rows.length,
+      total: started.length,
+      upcoming: rows.length - started.length,
       on_time: count(ATTEND_ON_TIME),
       late: count(ATTEND_LATE),
       absent: count(ATTEND_ABSENT),
