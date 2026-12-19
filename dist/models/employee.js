@@ -117,6 +117,8 @@ Employee.init({
     description: sequelize_1.DataTypes.STRING(500),
     password: sequelize_1.DataTypes.STRING(255),
     createdbyid: sequelize_1.DataTypes.INTEGER,
+    /** ນຳເຂົ້າຈາກ Excel ເມື່ອໃດ — null = ເພີ່ມທາງຟອມ (ໜ້າລາຍການສະແດງປ້າຍ Excel ໃຫ້ HR ຮູ້ວ່າຄົນໃດຕ້ອງເຕີມຂໍ້ມູນ) */
+    imported_at: sequelize_1.DataTypes.DATE,
     status: {
         type: sequelize_1.DataTypes.TINYINT,
         allowNull: false,

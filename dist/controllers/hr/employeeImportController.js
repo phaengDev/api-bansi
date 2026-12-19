@@ -336,6 +336,7 @@ const runEmployeeImport = async (req, res) => {
                 app_password: appPassword,
                 must_change_password: 1,
                 createdbyid: actor,
+                imported_at: now,
                 createdAt: now,
                 updatedAt: now,
             }));

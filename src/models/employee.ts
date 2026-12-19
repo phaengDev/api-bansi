@@ -85,6 +85,8 @@ class Employee extends Model {
   public password!: string;
   public status!: number;
   public createdbyid!: number | null;
+  /** ເວລານຳເຂົ້າຈາກ Excel (POST /employee/import) — null = ເພີ່ມທາງຟອມ */
+  public imported_at!: Date | null;
   public createdAt!: Date;
   public updatedAt!: Date;
 }
@@ -184,6 +186,8 @@ Employee.init(
     description: DataTypes.STRING(500),
     password: DataTypes.STRING(255),
     createdbyid: DataTypes.INTEGER,
+    /** ນຳເຂົ້າຈາກ Excel ເມື່ອໃດ — null = ເພີ່ມທາງຟອມ (ໜ້າລາຍການສະແດງປ້າຍ Excel ໃຫ້ HR ຮູ້ວ່າຄົນໃດຕ້ອງເຕີມຂໍ້ມູນ) */
+    imported_at: DataTypes.DATE,
     status: {
       type: DataTypes.TINYINT,
       allowNull: false,
