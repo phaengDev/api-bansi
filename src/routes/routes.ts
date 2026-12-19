@@ -5,7 +5,7 @@ import { createCompany, listCompanies, setCompanyStatus, updateCompanyInfo } fro
 import { cancelPayment, listPayments, recordPayment } from "../controllers/platformBilling";
 import { createPackage, getMyPlan, listPackages, setCompanyPlan, updatePackage } from "../controllers/planController";
 import { createAdmin, listAdmins, platformLogin, platformLoginWithOffice, platformMe, requirePlatformAdmin, updateAdmin } from "../controllers/platformAuth";
-import { appExpiredGuard, moduleGate } from "../middleware/planAccess";
+import { appExpiredGuard, moduleGate, requireActivePlan } from "../middleware/planAccess";
 import { requirePermission } from "../middleware/permission";
 import { hideSalaryFields, requireSalaryAccess } from "../middleware/salaryAccess";
 import { AUDIT } from "../middleware/auditRoutes";
@@ -143,6 +143,17 @@ import { getMyWorkHistory } from "../controllers/hr/historyController";
 import { getMyColleagues } from "../controllers/hr/teamController";
 import { autoAssignBosses, getMyOrg, getOrgChart, setBoss } from "../controllers/hr/orgController";
 import { createPosition, deletePosition, getPositionOption, getPositions, updatePosition } from "../controllers/hr/positionController";
+import {
+  acknowledgeMyMeeting, answerMyMeeting, cancelMeeting, cancelMyMeeting, checkMeeting, checkMyMeeting, createMeeting, createMyMeeting, getMeeting, getMeetingOptions,
+  getMeetings, getMyMeeting, getMyMeetingOptions, getMyMeetings, getMyPendingMeetings, updateMeeting, updateMyMeeting,
+} from "../controllers/hr/meetingController";
+import {
+  addMeetingAction, addMeetingNote, addMyMeetingAction, addMyMeetingNote, approveMeeting, approveMyMeeting, deleteMeetingAction, deleteMeetingFile, deleteMeetingNote,
+  deleteMyMeetingAction, deleteMyMeetingFile, deleteMyMeetingNote, downloadMeetingFile, downloadMyMeetingFile, reopenMeeting, reopenMyMeeting, returnMeeting,
+  returnMyMeeting, saveMeetingMinutes, saveMyMeetingMinutes, setMeetingAttendance, setMyMeetingAttendance, endMeeting, endMyMeeting, startMeeting, startMyMeeting, submitMeeting, submitMyMeeting, updateMeetingNote,
+  updateMyMeetingNote, uploadMeetingFiles, uploadMyMeetingFiles,
+} from "../controllers/hr/meetingMinutesController";
+import { createMeetingRoom, deleteMeetingRoom, getMeetingRooms, saveMeetingSetting, updateMeetingRoom } from "../controllers/hr/meetingRoomController";
 import { createBranch, deleteBranch, getBranchOptions, getBranchScanQr, getBranches, saveBranchScanQr, updateBranch } from "../controllers/hr/branchController";
 import { createShift, deleteShift, getRoster, getShifts, saveRoster, updateShift } from "../controllers/hr/shiftController";
 import {
@@ -170,7 +181,7 @@ import { createResume, deleteResume, downloadResumeFile, updateResume } from "..
 import {
   approveCorrection, cancelMyCorrection, createMyCorrection, getCorrections, getMyCorrections, rejectCorrection,
 } from "../controllers/hr/correctionController";
-import { companyDocUpload, companyLogoUpload, creditDocUpload, documentUpload, leaveFileUpload, profileUpload, receiptUpload, taskFileUpload, uniformPhotoUpload } from "../controllers/hr/hrHelpers";
+import { companyDocUpload, companyLogoUpload, creditDocUpload, documentUpload, leaveFileUpload, profileUpload, receiptUpload, taskFileUpload, uniformPhotoUpload, meetingFileUpload } from "../controllers/hr/hrHelpers";
 import {
   approveAdvance, cancelAdvance, cancelMyAdvance, createAdvance, createMyAdvance, deleteAdvanceRepayment, getAdvance, getAdvances, getMyAdvances,
   confirmAdvanceRepayment, rejectAdvanceRepayment,
@@ -769,6 +780,66 @@ router.put("/appraisal/:id/confirm", appraisalMenu, requirePermission("updates")
 router.put("/appraisal/:id/return", appraisalMenu, requirePermission("updates"), returnAppraisal);
 router.put("/appraisal/:id/unconfirm", appraisalMenu, requirePermission("updates"), unconfirmAppraisal);
 router.put("/appraisal/:id", appraisalMenu, requirePermission("updates"), saveAppraisalHr);
+// ການປະຊຸມ — /meeting/me… ພະນັກງານ (ສະເພາະປະຊຸມທີ່ກ່ຽວກັບຕົນ; ປະທານ / ເລຂາ / ຜູ້ນັດ ຈັດການໄດ້),
+// /meeting… HR ທີ່ມີເມນູ "ການປະຊຸມ" (ປະຊຸມລັບເຫັນແຕ່ເວລາ ແລະ ການເຂົ້າ). ສິດຂອງແຕ່ລະປະຊຸມ ກວດໃນ meetingKit
+const meetingMenu = requireMenu("/hr/meetings", "ທ່ານບໍ່ມີສິດເຂົ້າເມນູ ການປະຊຸມ");
+const meetingCreate = [meetingMenu, requirePermission("creates")];
+const meetingEdit = [meetingMenu, requirePermission("updates")];
+const meetingMe = requireActivePlan;
+router.get("/meeting/me", getMyMeetings);
+router.get("/meeting/me/pending", getMyPendingMeetings);
+router.get("/meeting/me/options", getMyMeetingOptions);
+router.post("/meeting/me", meetingMe, createMyMeeting);
+router.post("/meeting/me/check", checkMyMeeting);
+router.get("/meeting/me/file/:id", downloadMyMeetingFile);
+router.delete("/meeting/me/file/:id", meetingMe, deleteMyMeetingFile);
+router.get("/meeting/me/:id", getMyMeeting);
+router.put("/meeting/me/:id", meetingMe, updateMyMeeting);
+router.put("/meeting/me/:id/cancel", meetingMe, cancelMyMeeting);
+router.put("/meeting/me/:id/rsvp", meetingMe, answerMyMeeting);
+router.put("/meeting/me/:id/ack", meetingMe, acknowledgeMyMeeting);
+router.put("/meeting/me/:id/start", meetingMe, startMyMeeting);
+router.put("/meeting/me/:id/end", meetingMe, endMyMeeting);
+router.put("/meeting/me/:id/attendance", meetingMe, setMyMeetingAttendance);
+router.put("/meeting/me/:id/minutes", meetingMe, saveMyMeetingMinutes);
+router.post("/meeting/me/:id/note", meetingMe, addMyMeetingNote);
+router.put("/meeting/me/:id/note/:noteId", meetingMe, updateMyMeetingNote);
+router.delete("/meeting/me/:id/note/:noteId", meetingMe, deleteMyMeetingNote);
+router.post("/meeting/me/:id/action", meetingMe, addMyMeetingAction);
+router.delete("/meeting/me/:id/action/:actionId", meetingMe, deleteMyMeetingAction);
+router.put("/meeting/me/:id/submit", meetingMe, submitMyMeeting);
+router.put("/meeting/me/:id/approve", meetingMe, approveMyMeeting);
+router.put("/meeting/me/:id/return", meetingMe, returnMyMeeting);
+router.put("/meeting/me/:id/reopen", meetingMe, reopenMyMeeting);
+router.post("/meeting/me/:id/file", meetingMe, meetingFileUpload, uploadMyMeetingFiles);
+router.get("/meeting/fetch", meetingMenu, getMeetings);
+router.get("/meeting/options", meetingMenu, getMeetingOptions);
+router.post("/meeting/create", meetingCreate, createMeeting);
+router.post("/meeting/check", meetingMenu, checkMeeting);
+router.get("/meeting/room", meetingMenu, getMeetingRooms);
+router.post("/meeting/room", meetingCreate, createMeetingRoom);
+router.put("/meeting/room/:id", meetingEdit, updateMeetingRoom);
+router.delete("/meeting/room/:id", meetingMenu, requirePermission("deletes"), deleteMeetingRoom);
+router.put("/meeting/setting", meetingEdit, saveMeetingSetting);
+router.get("/meeting/file/:id", meetingMenu, downloadMeetingFile);
+router.delete("/meeting/file/:id", meetingEdit, deleteMeetingFile);
+router.get("/meeting/:id", meetingMenu, getMeeting);
+router.put("/meeting/:id", meetingEdit, updateMeeting);
+router.put("/meeting/:id/cancel", meetingEdit, cancelMeeting);
+router.put("/meeting/:id/start", meetingEdit, startMeeting);
+router.put("/meeting/:id/end", meetingEdit, endMeeting);
+router.put("/meeting/:id/attendance", meetingEdit, setMeetingAttendance);
+router.put("/meeting/:id/minutes", meetingEdit, saveMeetingMinutes);
+router.post("/meeting/:id/note", meetingEdit, addMeetingNote);
+router.put("/meeting/:id/note/:noteId", meetingEdit, updateMeetingNote);
+router.delete("/meeting/:id/note/:noteId", meetingEdit, deleteMeetingNote);
+router.post("/meeting/:id/action", meetingEdit, addMeetingAction);
+router.delete("/meeting/:id/action/:actionId", meetingEdit, deleteMeetingAction);
+router.put("/meeting/:id/submit", meetingEdit, submitMeeting);
+router.put("/meeting/:id/approve", meetingEdit, approveMeeting);
+router.put("/meeting/:id/return", meetingEdit, returnMeeting);
+router.put("/meeting/:id/reopen", meetingEdit, reopenMeeting);
+router.post("/meeting/:id/file", meetingEdit, meetingFileUpload, uploadMeetingFiles);
 // ວັນພັກລັດຖະການ (ນອກຈາກວັນພັກປະຈຳອາທິດ) — ບໍ່ນັບເປັນມື້ເຮັດວຽກ
 // ວັນພັກຂອງປີ + ຈຳນວນວັນພັກແຕ່ລະປີ ສຳລັບ app ມືຖື
 router.get("/holiday/me", getMyHolidays);

@@ -205,7 +205,7 @@ const reply = async (req: Request, res: Response, id: number, message: string) =
 };
 
 /** ແຈ້ງຜູ້ຮັບຜິດຊອບວ່າໄດ້ຮັບມອບໝາຍວຽກ — ເດັ້ງຂຶ້ນຈໍມືຖື; from = ຊື່ຫົວໜ້າທີ່ມອບໝາຍຈາກ app */
-const notifyAssigned = async (task: Task, employeeIds: number[], actor: number | null, from?: string) => {
+export const notifyAssigned = async (task: Task, employeeIds: number[], actor: number | null, from?: string) => {
   if (!employeeIds.length) return;
   const priority = quadrantText(task);
   await notify(employeeIds.map((employee_id) => ({
@@ -510,6 +510,28 @@ export const createTask = async (req: Request, res: Response) => {
     await t.rollback();
     sendError(res, error, "Error creating task");
   }
+};
+
+/**
+ * ສ້າງວຽກໃຫ້ສ່ວນອື່ນຂອງລະບົບ (ວຽກທີ່ມອບໝາຍໃນການປະຊຸມ) — body ຄືກັບ POST /task/create, ຢູ່ໃນ transaction ຂອງຜູ້ເອີ້ນ.
+ * ຫຼັງ commit ໃຫ້ຜູ້ເອີ້ນແຈ້ງຜູ້ຮັບຜິດຊອບດ້ວຍ notifyAssigned(task, added, …)
+ */
+export const createLinkedTask = async (body: any, by: { user_id: number | null; employee_id: number | null }, t: Transaction) => {
+  const input = await parseTask(body);
+  if ("error" in input) return input;
+  const task = await Task.create({
+    ...input.values, ...input.flags, status: TASK_PENDING,
+    createdbyid: by.user_id, updatedbyid: by.user_id, assigned_by_employee_id: by.employee_id,
+  }, { transaction: t });
+  const added = await syncAssignees(task._uuid, input.assigneeIds, input.leadId, t);
+  await logTask(task._uuid, "create", by.employee_id ? { employee_id: by.employee_id } : { user_id: by.user_id }, {}, t);
+  return { task, added, leadId: input.leadId, assigneeIds: input.assigneeIds };
+};
+
+/** ເອົາວຽກທີ່ສ້າງຈາກສ່ວນອື່ນອອກ — ເກັບເຂົ້າຄັງ (ບໍ່ລຶບ: HR ຍັງເປີດເບິ່ງໄດ້) */
+export const archiveLinkedTask = async (taskId: number, by: { user_id: number | null; employee_id: number | null }, t: Transaction) => {
+  const [moved] = await Task.update({ archived: 1, updatedAt: new Date() } as any, { where: { _uuid: taskId, archived: 0 }, transaction: t });
+  if (moved) await logTask(taskId, "archive", by.employee_id ? { employee_id: by.employee_id } : { user_id: by.user_id }, {}, t);
 };
 
 /** PUT /task/:id — ຄືກັບ create (+ status ໄດ້); ຄົນທີ່ເພີ່ມເຂົ້າມາໃໝ່ໄດ້ຮັບແຈ້ງເຕືອນ */
@@ -1172,7 +1194,7 @@ export const deleteMyTaskComment = async (req: Request<{ id: string }>, res: Res
  * ລູກທີມທັງໝົດຂອງພະນັກງານຕາມໂຄງຮ່າງ (ຫົວໜ້າສາຍງານ) — ລູກທີມໂດຍກົງ (depth 1) + ລູກທີມຂອງລູກທີມ…,
  * ສະເພາະຄົນທີ່ເຮັດວຽກຢູ່; ລຽງ ໃກ້ກ່ອນ → ຕຳແໜ່ງສູງກ່ອນ → ຊື່
  */
-const teamOf = async (employeeId: number) => {
+export const teamOf = async (employeeId: number) => {
   const org = await buildOrg();
   const kids = new Map<number, number[]>();
   for (const p of org.people) {

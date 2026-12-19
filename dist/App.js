@@ -16,6 +16,7 @@ const movementController_1 = require("./controllers/hr/movementController");
 const resignationController_1 = require("./controllers/hr/resignationController");
 const crmController_1 = require("./controllers/crm/crmController");
 const arapReminder_1 = require("./controllers/bansi/arapReminder");
+const meetingReminder_1 = require("./controllers/hr/meetingReminder");
 const os_1 = require("os");
 const PORT = process.env.PORT || 8888;
 const getPositiveNumber = (value, fallback) => {
@@ -77,6 +78,8 @@ async function startServer() {
     (0, crmController_1.scheduleCrmReminders)();
     // ລູກໜີ້ / ເຈົ້າໜີ້ ເກີນກຳນົດ / ຄົບມື້ນີ້ / ໃກ້ຄົບ → ແຈ້ງຜູ້ໃຊ້ເວັບທີ່ມີເມນູນັ້ນ (ທຸກມື້ 08:00, ສະເພາະເວັບ)
     (0, arapReminder_1.scheduleArApReminders)();
+    // ການປະຊຸມ: ເຕືອນຜູ້ເຂົ້າຮ່ວມ 1 ມື້ ແລະ 30 ນາທີ ກ່ອນເລີ່ມ (ເດັ້ງຂຶ້ນຈໍມືຖື)
+    (0, meetingReminder_1.scheduleMeetingReminders)();
     server_1.default.listen(PORT, () => {
         console.log(`🚀 Server running at:`);
         console.log(`   Local:   http://localhost:${PORT}`);

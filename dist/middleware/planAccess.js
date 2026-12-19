@@ -3,7 +3,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.seatLimitMessage = exports.seatsLeft = exports.companyExpired = exports.appExpiredGuard = exports.moduleGate = void 0;
+exports.seatLimitMessage = exports.seatsLeft = exports.requireActivePlan = exports.companyExpired = exports.appExpiredGuard = exports.moduleGate = void 0;
 const userModel_1 = __importDefault(require("../models/userModel"));
 const employee_1 = __importDefault(require("../models/employee"));
 const plans_1 = require("../utils/plans");
@@ -58,6 +58,21 @@ exports.appExpiredGuard = appExpiredGuard;
 /** ບໍລິສັດຂອງ request ໝົດອາຍຸແລ້ວບໍ (requirePermission ໃຊ້ປິດການຂຽນ) */
 const companyExpired = async (req) => !!req.companyId && (0, plans_1.isExpired)(await (0, plans_1.planOf)(req.companyId));
 exports.companyExpired = companyExpired;
+/** route ທີ່ຂຽນຂໍ້ມູນແຕ່ບໍ່ຜ່ານ requirePermission (ພະນັກງານເຮັດເອງຜ່ານ /…/me ຢູ່ໜ້າເວັບ) — ໝົດອາຍຸ = 402 */
+const requireActivePlan = async (req, res, next) => {
+    try {
+        if (await (0, exports.companyExpired)(req)) {
+            res.status(402).json({ code: "PLAN_EXPIRED", message: plans_1.EXPIRED_MESSAGE });
+            return;
+        }
+        next();
+    }
+    catch (error) {
+        console.error("requireActivePlan", error);
+        res.status(500).json({ message: "Error checking company plan" });
+    }
+};
+exports.requireActivePlan = requireActivePlan;
 /** ບ່ອນທີ່ຍັງເຫຼືອຕາມແພັກເກດ — null = ບໍ່ຈຳກັດ (ນຳເຂົ້າພະນັກງານຈາກ Excel ກວດທັງໄຟລ໌ເທື່ອດຽວ) */
 const seatsLeft = async (req, seat) => {
     if (!req.companyId)

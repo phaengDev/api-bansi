@@ -109,6 +109,28 @@ const activeCriteria = async (): Promise<RoundCriterion[]> => {
   return rows.map((c) => ({ id: c._uuid, name: c.name, description: c.description, kind: c.kind, weight: Number(c.weight) }));
 };
 
+/**
+ * ເກນຂອງຮອບໃໝ່: ບໍ່ສົ່ງ criteria = ທຸກເກນທີ່ໃຊ້ງານ ຕາມ % ຂອງບໍລິສັດ; ສົ່ງ [{ id, weight }] = ເລືອກບາງເກນ ແລະ / ຫຼື ປ່ຽນ %
+ * ສະເພາະຮອບນີ້ (ເກນຂອງບໍລິສັດບໍ່ປ່ຽນ). ລຳດັບຕາມເກນຂອງບໍລິສັດ, ລວມຕ້ອງ 100 %. ຄືນ string = ຂໍ້ຄວາມຜິດພາດ
+ */
+const roundCriteria = (company: RoundCriterion[], input: unknown): RoundCriterion[] | string => {
+  if (input === undefined || input === null) {
+    return company.reduce((s, c) => s + c.weight, 0) === 100 ? company : "ນ້ຳໜັກຂອງເກນລວມບໍ່ເທົ່າ 100 % — ແກ້ເກນກ່ອນ";
+  }
+  if (!Array.isArray(input) || !input.length) return "ກະລຸນາເລືອກເກນຢ່າງໜ້ອຍ 1 ອັນ";
+  const weights = new Map<number, number>();
+  for (const item of input) {
+    const id = Number(item?.id);
+    const weight = Number(item?.weight);
+    // ເກນຂອງບໍລິສັດອື່ນ / ທີ່ປິດໄປແລ້ວ ບໍ່ຢູ່ໃນ company
+    if (!company.some((c) => c.id === id) || weights.has(id)) return "ບໍ່ພົບເກນບາງອັນ — ກະລຸນາໂຫຼດໜ້າໃໝ່";
+    if (!Number.isInteger(weight) || weight < 1 || weight > 100) return "ນ້ຳໜັກຂອງແຕ່ລະເກນຕ້ອງເປັນ 1–100 %";
+    weights.set(id, weight);
+  }
+  const picked = company.filter((c) => weights.has(c.id)).map((c) => ({ ...c, weight: weights.get(c.id)! }));
+  return picked.reduce((s, c) => s + c.weight, 0) === 100 ? picked : "ນ້ຳໜັກຂອງເກນທີ່ເລືອກ ຕ້ອງລວມ 100 %";
+};
+
 /** GET /appraisal/criteria — ເກນຂອງບໍລິສັດ (ສ້າງຊຸດເລີ່ມຕົ້ນເອງຄັ້ງທຳອິດ) */
 export const getCriteria = async (_req: Request, res: Response) => {
   try {
@@ -266,7 +288,7 @@ const staffFor = async (end: string, departmentIds: number[], employeeIds: numbe
 
 const idList = (value: unknown) => (Array.isArray(value) ? [...new Set(value.map(Number).filter((n) => Number.isInteger(n) && n > 0))] : []);
 
-/** POST /appraisal/round { name, start_date, end_date, due_date?, note?, department_ids?, employee_ids? } */
+/** POST /appraisal/round { name, start_date, end_date, due_date?, note?, department_ids?, employee_ids?, criteria?: [{ id, weight }] } */
 export const createRound = async (req: Request, res: Response) => {
   try {
     const name = text(req.body?.name, 120);
@@ -285,9 +307,9 @@ export const createRound = async (req: Request, res: Response) => {
       res.status(400).json({ message: "ກຳນົດສົ່ງຕ້ອງບໍ່ກ່ອນວັນເລີ່ມ" });
       return;
     }
-    const criteria = await activeCriteria();
-    if (criteria.reduce((s, c) => s + c.weight, 0) !== 100) {
-      res.status(400).json({ message: "ນ້ຳໜັກຂອງເກນລວມບໍ່ເທົ່າ 100 % — ແກ້ເກນກ່ອນ" });
+    const criteria = roundCriteria(await activeCriteria(), req.body?.criteria);
+    if (typeof criteria === "string") {
+      res.status(400).json({ message: criteria });
       return;
     }
     const staff = await staffFor(end, idList(req.body?.department_ids), idList(req.body?.employee_ids));

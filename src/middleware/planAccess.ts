@@ -52,6 +52,20 @@ export const appExpiredGuard = async (req: Request, res: Response, next: NextFun
 /** ບໍລິສັດຂອງ request ໝົດອາຍຸແລ້ວບໍ (requirePermission ໃຊ້ປິດການຂຽນ) */
 export const companyExpired = async (req: Request) => !!req.companyId && isExpired(await planOf(req.companyId));
 
+/** route ທີ່ຂຽນຂໍ້ມູນແຕ່ບໍ່ຜ່ານ requirePermission (ພະນັກງານເຮັດເອງຜ່ານ /…/me ຢູ່ໜ້າເວັບ) — ໝົດອາຍຸ = 402 */
+export const requireActivePlan = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    if (await companyExpired(req)) {
+      res.status(402).json({ code: "PLAN_EXPIRED", message: EXPIRED_MESSAGE });
+      return;
+    }
+    next();
+  } catch (error) {
+    console.error("requireActivePlan", error);
+    res.status(500).json({ message: "Error checking company plan" });
+  }
+};
+
 type Seat = "users" | "employees";
 
 /** ບ່ອນທີ່ຍັງເຫຼືອຕາມແພັກເກດ — null = ບໍ່ຈຳກັດ (ນຳເຂົ້າພະນັກງານຈາກ Excel ກວດທັງໄຟລ໌ເທື່ອດຽວ) */

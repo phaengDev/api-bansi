@@ -51,6 +51,7 @@ const COMPANY_INDEXES: [string, string, string[]][] = [
   ["tbl_account_movement", "idx_account_movement_company_date", ["company_id", "movement_date"]],
   ["tbl_partner_doc", "idx_partner_doc_company_due", ["company_id", "doc_kind", "status", "due_date"]],
   ["tbl_notification", "idx_notification_company_created", ["company_id", "createdAt"]],
+  ["tbl_meeting", "idx_meeting_company_date", ["company_id", "meeting_date"]],
   ["tbl_crm_quote", "idx_crm_quote_company_follow", ["company_id", "status", "next_follow_up"]],
 ];
 

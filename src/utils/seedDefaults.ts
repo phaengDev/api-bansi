@@ -244,6 +244,17 @@ const INDEXES: [string, string, string[], boolean][] = [
   ["tbl_resignation", "idx_resignation_status_day", ["status", "last_day"], false],
   ["tbl_appraisal", "idx_appraisal_reviewer_status", ["reviewer_employee_id", "status"], false],
   ["tbl_appraisal", "idx_appraisal_employee", ["employee_id", "status"], false],
+  // ການປະຊຸມ (controllers/hr/meetingController.ts)
+  ["tbl_meeting", "idx_meeting_room_date", ["room_id", "meeting_date"], false],
+  ["tbl_meeting", "idx_meeting_series", ["series_id", "meeting_date"], false],
+  ["tbl_meeting_person", "uq_meeting_person", ["meeting_id", "employee_id"], true],
+  ["tbl_meeting_person", "idx_meeting_person_employee", ["employee_id"], false],
+  ["tbl_meeting_guest", "idx_meeting_guest_meeting", ["meeting_id"], false],
+  ["tbl_meeting_agenda", "idx_meeting_agenda_meeting", ["meeting_id"], false],
+  ["tbl_meeting_note", "idx_meeting_note_meeting", ["meeting_id"], false],
+  ["tbl_meeting_action", "idx_meeting_action_meeting", ["meeting_id"], false],
+  ["tbl_meeting_file", "idx_meeting_file_meeting", ["meeting_id"], false],
+  ["tbl_meeting_log", "idx_meeting_log_meeting", ["meeting_id"], false],
   ["tbl_payroll_line", "idx_payroll_line_employee", ["employee_id"], false],
   ["tbl_notification", "idx_notification_employee", ["employee_id", "createdAt"], false],
   ["tbl_task", "idx_task_assigned_by", ["assigned_by_employee_id"], false],
@@ -363,6 +374,8 @@ const ACCOUNT_MENUS = [
   { name_la: "ການລາອອກ", name_en: "Resignations", name_cn: "离职", icons: "fa-solid fa-door-open", path: "/hr/resignations" },
   // ການປະເມີນຜົນງານ (2026-12-18) — ຮອບປະເມີນ, AI ວິເຄາະຂໍ້ມູນຈິງ, ຫົວໜ້າໃຫ້ຄະແນນ → HR ຢືນຢັນ
   { name_la: "ປະເມີນຜົນງານ", name_en: "Performance appraisal", name_cn: "绩效考核", icons: "fa-solid fa-ranking-star", path: "/hr/appraisals" },
+  // ການປະຊຸມ (2026-12-19) — ນັດປະຊຸມ, ຫ້ອງປະຊຸມ, ການເຂົ້າ, ບົດບັນທຶກ → ປະທານອະນຸມັດ, ວຽກເຂົ້າກະດານມອບໝາຍວຽກ
+  { name_la: "ການປະຊຸມ", name_en: "Meetings", name_cn: "会议", icons: "fa-solid fa-people-arrows", path: "/hr/meetings" },
 ];
 
 /**

@@ -157,6 +157,8 @@ export const AI_SOURCES: AiSource[] = [
     about: "Welfare benefits (house rent, children's school fees, spouse allowance, fuel, phone, meals…): the system-wide item list and each working employee's monthly amount per item (amounts keyed by item _uuid; missing = not received). Paid automatically in the monthly payroll." },
   { key: "tasks", label: "ວຽກທີ່ມອບໝາຍ", module: "hr", menus: ["/hr/tasks"], method: "POST", path: "/task/fetch",
     about: "Assigned tasks with status (1 pending, 2 doing, 3 done), priority, assignees, due date, checklist progress, plus a summary (total, pending, doing, done, overdue). params: archived? (1 = archived only)." },
+  { key: "meetings", label: "ການປະຊຸມ", module: "hr", menus: ["/hr/meetings"], method: "GET", path: "/meeting/fetch",
+    about: "Every meeting of the company in a date range (default: last 30 to next 60 days, at most 1 year): title, date, time, room / place, chair, state (upcoming, due = planned time reached but nobody pressed open yet, live = opened and not closed, ended, cancelled), actual_start / actual_end (real times it was opened / closed; may be before or after the planned start_time / end_time), how many accepted / declined / have not answered, attended / late / absent / on leave, and minutes_status (1 draft, 2 waiting for the chair, 3 approved). Private meetings the user is not part of show only the time and attendance. The minutes text is not included: open the meetings window for it. params: from?, to? (YYYY-MM-DD)." },
   { key: "movements", label: "ການເຄື່ອນໄຫວພະນັກງານ", module: "hr", menus: ["/hr/movements"], method: "GET", path: "/movement/fetch",
     about: "Employee movements (promotion, transfer, salary change …) with status and effective date. params: status?, employee_id?." },
   { key: "system_users", label: "ຜູ້ໃຊ້ລະບົບ", module: "hr", menus: ["/hr"], method: "POST", path: "/user/fetch",
@@ -199,6 +201,8 @@ export const AI_SOURCES: AiSource[] = [
     about: "The user's own leave requests of a year, approved days, and days left per leave type (linked accounts only). params: year?." },
   { key: "my_payslips", label: "ເງິນເດືອນຂອງຂ້ອຍ", module: "hr", menus: null, method: "GET", path: "/payroll/me",
     about: "The user's own paid payslips, newest first (linked accounts only). Each payslip's allowance_items lists every allowance type and welfare benefit (welfare_id) with its own amount: list them one by one. params: year?." },
+  { key: "my_meetings", label: "ປະຊຸມຂອງຂ້ອຍ", module: "hr", menus: null, method: "GET", path: "/meeting/me",
+    about: "Meetings the user chairs, takes minutes for, created or is invited to (linked accounts only), with needs = what is waiting for the user (rsvp answer the invitation, start open the meeting, minutes write the minutes, approve approve them, ack confirm having read them). params: from?, to? (YYYY-MM-DD)." },
   { key: "my_tasks", label: "ວຽກຂອງຂ້ອຍ", module: "hr", menus: null, method: "GET", path: "/task/me",
     about: "Tasks assigned to the user (open first) with checklist items (linked accounts only)." },
 ];

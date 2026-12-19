@@ -104,6 +104,10 @@ export const creditDocUpload = documentsIn(CREDIT_DOC_DIR, DOCUMENT_TYPES, "ອ�
 export const TASK_FILE_DIR = path.join(__dirname, "..", "..", "private", "task-files");
 export const taskFileUpload = documentsIn(TASK_FILE_DIR, /\.(jpe?g|png|webp|pdf|docx?|xlsx?|pptx?)$/i, "ອະນຸຍາດສະເພາະຮູບ, PDF, Word, Excel, PowerPoint");
 
+/** ເອກະສານຂອງການປະຊຸມ (ບໍ່ຢູ່ໃຕ້ /image) — ຊະນິດດຽວກັບເອກະສານຂອງວຽກ */
+export const MEETING_FILE_DIR = path.join(__dirname, "..", "..", "private", "meeting-files");
+export const meetingFileUpload = documentsIn(MEETING_FILE_DIR, /\.(jpe?g|png|webp|pdf|docx?|xlsx?|pptx?)$/i, "ອະນຸຍາດສະເພາະຮູບ, PDF, Word, Excel, PowerPoint");
+
 /** ໃບລາຂອງຄຳຂໍລາພັກ (ສະແກນ / ຖ່າຍຮູບ / PDF) — ນອກ uploads ຄືເອກະສານ; field "files" ສູງສຸດ 5 ໄຟລ໌.
  *  multer ຂ້າມ request ທີ່ບໍ່ແມ່ນ multipart (app ລຸ້ນເກົ່າສົ່ງ JSON ໄດ້ຄືເກົ່າ) */
 export const LEAVE_FILE_DIR = path.join(__dirname, "..", "..", "private", "leave-files");

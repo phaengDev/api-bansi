@@ -3,7 +3,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.deleteMyAssignedTask = exports.updateMyAssignedTaskStatus = exports.createMyAssignedTask = exports.getMyAssignedTasks = exports.deleteMyTaskComment = exports.createMyTaskComment = exports.getMyTaskComments = exports.getMyTaskFileLink = exports.updateMyTaskItem = exports.updateMyTaskProgress = exports.getMyTasks = exports.deleteTaskComment = exports.createTaskComment = exports.openTaskFile = exports.deleteTaskFile = exports.downloadTaskFile = exports.uploadTaskFiles = exports.updateTaskItem = exports.bulkTasks = exports.toggleTaskStar = exports.updateTaskStatus = exports.updateTask = exports.createTask = exports.getTask = exports.getTasks = exports.deleteTaskProject = exports.updateTaskProject = exports.createTaskProject = exports.getTaskProjects = exports.TASK_DONE = exports.TASK_DOING = exports.TASK_PENDING = void 0;
+exports.deleteMyAssignedTask = exports.updateMyAssignedTaskStatus = exports.createMyAssignedTask = exports.getMyAssignedTasks = exports.teamOf = exports.deleteMyTaskComment = exports.createMyTaskComment = exports.getMyTaskComments = exports.getMyTaskFileLink = exports.updateMyTaskItem = exports.updateMyTaskProgress = exports.getMyTasks = exports.deleteTaskComment = exports.createTaskComment = exports.openTaskFile = exports.deleteTaskFile = exports.downloadTaskFile = exports.uploadTaskFiles = exports.updateTaskItem = exports.bulkTasks = exports.toggleTaskStar = exports.updateTaskStatus = exports.updateTask = exports.archiveLinkedTask = exports.createLinkedTask = exports.createTask = exports.getTask = exports.getTasks = exports.deleteTaskProject = exports.updateTaskProject = exports.createTaskProject = exports.getTaskProjects = exports.notifyAssigned = exports.TASK_DONE = exports.TASK_DOING = exports.TASK_PENDING = void 0;
 const crypto_1 = require("crypto");
 const path_1 = __importDefault(require("path"));
 const fs_1 = __importDefault(require("fs"));
@@ -206,6 +206,7 @@ const notifyAssigned = async (task, employeeIds, actor, from) => {
         push: true,
     })));
 };
+exports.notifyAssigned = notifyAssigned;
 // ================= ໂປຣເຈັກ
 /** GET /task/project/fetch — ທຸກໂປຣເຈັກ (ລວມທີ່ປິດ) + ຈຳນວນວຽກທີ່ໃຊ້ */
 const getTaskProjects = async (_req, res) => {
@@ -491,7 +492,7 @@ const createTask = async (req, res) => {
         await syncItems(row._uuid, input.items, t);
         await logTask(row._uuid, "create", byUser(req), {}, t);
         await t.commit();
-        await notifyAssigned(row, added, actor);
+        await (0, exports.notifyAssigned)(row, added, actor);
         await reply(req, res, row._uuid, `ມອບໝາຍວຽກແລ້ວ — ແຈ້ງເຕືອນ ${added.length} ຄົນ`);
     }
     catch (error) {
@@ -500,6 +501,30 @@ const createTask = async (req, res) => {
     }
 };
 exports.createTask = createTask;
+/**
+ * ສ້າງວຽກໃຫ້ສ່ວນອື່ນຂອງລະບົບ (ວຽກທີ່ມອບໝາຍໃນການປະຊຸມ) — body ຄືກັບ POST /task/create, ຢູ່ໃນ transaction ຂອງຜູ້ເອີ້ນ.
+ * ຫຼັງ commit ໃຫ້ຜູ້ເອີ້ນແຈ້ງຜູ້ຮັບຜິດຊອບດ້ວຍ notifyAssigned(task, added, …)
+ */
+const createLinkedTask = async (body, by, t) => {
+    const input = await parseTask(body);
+    if ("error" in input)
+        return input;
+    const task = await task_1.default.create({
+        ...input.values, ...input.flags, status: exports.TASK_PENDING,
+        createdbyid: by.user_id, updatedbyid: by.user_id, assigned_by_employee_id: by.employee_id,
+    }, { transaction: t });
+    const added = await syncAssignees(task._uuid, input.assigneeIds, input.leadId, t);
+    await logTask(task._uuid, "create", by.employee_id ? { employee_id: by.employee_id } : { user_id: by.user_id }, {}, t);
+    return { task, added, leadId: input.leadId, assigneeIds: input.assigneeIds };
+};
+exports.createLinkedTask = createLinkedTask;
+/** ເອົາວຽກທີ່ສ້າງຈາກສ່ວນອື່ນອອກ — ເກັບເຂົ້າຄັງ (ບໍ່ລຶບ: HR ຍັງເປີດເບິ່ງໄດ້) */
+const archiveLinkedTask = async (taskId, by, t) => {
+    const [moved] = await task_1.default.update({ archived: 1, updatedAt: new Date() }, { where: { _uuid: taskId, archived: 0 }, transaction: t });
+    if (moved)
+        await logTask(taskId, "archive", by.employee_id ? { employee_id: by.employee_id } : { user_id: by.user_id }, {}, t);
+};
+exports.archiveLinkedTask = archiveLinkedTask;
 /** PUT /task/:id — ຄືກັບ create (+ status ໄດ້); ຄົນທີ່ເພີ່ມເຂົ້າມາໃໝ່ໄດ້ຮັບແຈ້ງເຕືອນ */
 const updateTask = async (req, res) => {
     const t = await task_1.default.sequelize.transaction();
@@ -539,7 +564,7 @@ const updateTask = async (req, res) => {
         if (fields.length)
             await logTask(row._uuid, "update", byUser(req), { fields, status: statusChanged ? status : undefined }, t);
         await t.commit();
-        await notifyAssigned(row, added, actor);
+        await (0, exports.notifyAssigned)(row, added, actor);
         await reply(req, res, row._uuid, added.length ? `ບັນທຶກແລ້ວ — ແຈ້ງເຕືອນຄົນທີ່ເພີ່ມໃໝ່ ${added.length} ຄົນ` : "Successfully updated task");
     }
     catch (error) {
@@ -1224,6 +1249,7 @@ const teamOf = async (employeeId) => {
     }))
         .sort((a, b) => a.depth - b.depth || (a.level ?? 99) - (b.level ?? 99) || a.first_name.localeCompare(b.first_name));
 };
+exports.teamOf = teamOf;
 /** ວຽກທີ່ຫົວໜ້າຄົນນີ້ມອບໝາຍຈາກ app (ຍັງບໍ່ເກັບເຂົ້າຄັງ) */
 const assignedTask = (employeeId, taskId) => task_1.default.findOne({ where: { _uuid: taskId, archived: 0, assigned_by_employee_id: employeeId } });
 const fullName = (e) => [e.first_name, e.last_name].filter(Boolean).join(" ");
@@ -1242,7 +1268,7 @@ const getMyAssignedTasks = async (req, res) => {
         }
         const me = self.employee._uuid;
         const [team, rows] = await Promise.all([
-            teamOf(me),
+            (0, exports.teamOf)(me),
             task_1.default.findAll({
                 where: { assigned_by_employee_id: me, archived: 0 },
                 include: [projectInclude, assigneeInclude, { model: taskParts_1.TaskItem, as: "items" }, fileInclude, commentCountInclude],
@@ -1279,7 +1305,7 @@ const createMyAssignedTask = async (req, res) => {
             res.status(400).json({ message: input.error });
             return;
         }
-        const team = new Set((await teamOf(me)).map((p) => p._uuid));
+        const team = new Set((await (0, exports.teamOf)(me)).map((p) => p._uuid));
         if (input.assigneeIds.some((id) => !team.has(id))) {
             await t.rollback();
             res.status(403).json({ message: "ມອບໝາຍໄດ້ສະເພາະລູກທີມຂອງເຈົ້າ (ຕາມໂຄງຮ່າງ)" });
@@ -1290,7 +1316,7 @@ const createMyAssignedTask = async (req, res) => {
         await syncItems(row._uuid, input.items, t);
         await logTask(row._uuid, "create", { employee_id: me }, {}, t);
         await t.commit();
-        await notifyAssigned(row, added, null, fullName(self.employee));
+        await (0, exports.notifyAssigned)(row, added, null, fullName(self.employee));
         res.status(200).json({ message: `ມອບໝາຍວຽກແລ້ວ — ແຈ້ງເຕືອນ ${added.length} ຄົນ`, data: await presentForApp(row._uuid) });
     }
     catch (error) {
