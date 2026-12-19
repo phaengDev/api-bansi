@@ -220,15 +220,22 @@ const personRef = (e: any) => (e ? {
   position: e.position?.position_name ?? null,
 } : null);
 
-const countsOf = (rows: { status: number; ai_at: unknown }[]) => ({
-  total: rows.length,
-  waiting: rows.filter((r) => Number(r.status) === APPRAISAL_WAITING).length,
-  submitted: rows.filter((r) => Number(r.status) === APPRAISAL_SUBMITTED).length,
-  confirmed: rows.filter((r) => Number(r.status) === APPRAISAL_CONFIRMED).length,
-  analyzed: rows.filter((r) => !!r.ai_at).length,
-});
+type CountRow = { status: number; ai_at: unknown; excluded_at?: unknown };
 
-const roundOut = (round: AppraisalRound, rows: { status: number; ai_at: unknown }[]) => ({
+/** ຈຳນວນຕາມສະຖານະ — ຄົນທີ່ໝາຍ "ບໍ່ປະເມີນ" ບໍ່ນັບ (ນັບແຍກໃນ excluded) */
+const countsOf = (all: CountRow[]) => {
+  const rows = all.filter((r) => !r.excluded_at);
+  return {
+    total: rows.length,
+    waiting: rows.filter((r) => Number(r.status) === APPRAISAL_WAITING).length,
+    submitted: rows.filter((r) => Number(r.status) === APPRAISAL_SUBMITTED).length,
+    confirmed: rows.filter((r) => Number(r.status) === APPRAISAL_CONFIRMED).length,
+    analyzed: rows.filter((r) => !!r.ai_at).length,
+    excluded: all.length - rows.length,
+  };
+};
+
+const roundOut = (round: AppraisalRound, rows: CountRow[]) => ({
   _uuid: round._uuid,
   name: round.name,
   start_date: round.start_date,
@@ -246,7 +253,7 @@ export const getRounds = async (_req: Request, res: Response) => {
   try {
     const rounds = await AppraisalRound.findAll({ where: { status: { [Op.ne]: ROUND_DELETED } }, order: [["start_date", "DESC"], ["_uuid", "DESC"]] });
     const rows: any[] = rounds.length
-      ? await Appraisal.findAll({ where: { round_id: { [Op.in]: rounds.map((r) => r._uuid) } }, attributes: ["round_id", "status", "ai_at"], raw: true })
+      ? await Appraisal.findAll({ where: { round_id: { [Op.in]: rounds.map((r) => r._uuid) } }, attributes: ["round_id", "status", "ai_at", "excluded_at"], raw: true })
       : [];
     res.status(200).json({ data: rounds.map((r) => roundOut(r, rows.filter((a) => Number(a.round_id) === r._uuid))), ai: appraisalAiEnabled(), grades: GRADES });
   } catch (error) {
@@ -373,7 +380,7 @@ export const updateRound = async (req: Request<{ id: string }>, res: Response) =
       patch.closedAt = status === ROUND_CLOSED ? new Date() : null;
     }
     await round.update(patch);
-    const rows: any[] = await Appraisal.findAll({ where: { round_id: round._uuid }, attributes: ["status", "ai_at"], raw: true });
+    const rows: any[] = await Appraisal.findAll({ where: { round_id: round._uuid }, attributes: ["status", "ai_at", "excluded_at"], raw: true });
     res.status(200).json({ message: "ບັນທຶກແລ້ວ", data: roundOut(round, rows) });
   } catch (error) {
     sendError(res, error, "Error updating appraisal round");
@@ -409,16 +416,25 @@ export const addRoundPeople = async (req: Request<{ id: string }>, res: Response
       return;
     }
     const ids = idList(req.body?.employee_ids);
-    const existing = new Set((await Appraisal.findAll({ where: { round_id: round._uuid }, attributes: ["employee_id"], raw: true })).map((r: any) => Number(r.employee_id)));
+    const inRound: any[] = await Appraisal.findAll({ where: { round_id: round._uuid }, attributes: ["_uuid", "employee_id", "reviewer_employee_id", "excluded_at"], raw: true });
+    const existing = new Set(inRound.map((r) => Number(r.employee_id)));
+    // ຄົນທີ່ໝາຍ "ບໍ່ປະເມີນ" ໄວ້ ແລະ ຖືກເລືອກອີກ = ເອົາກັບຄືນ (ຄະແນນເກົ່າຍັງຢູ່)
+    const restore = inRound.filter((r) => r.excluded_at && ids.includes(Number(r.employee_id)));
     const staff = (await staffFor(String(round.end_date), [], ids.length ? ids : [0])).filter((e) => !existing.has(e._uuid));
-    if (!staff.length) {
+    if (!staff.length && !restore.length) {
       res.status(400).json({ message: "ບໍ່ມີຄົນໃໝ່ທີ່ເພີ່ມໄດ້" });
       return;
     }
     const reviewers = await reviewersOf(staff as any);
-    await Appraisal.bulkCreate(staff.map((e) => ({ round_id: round._uuid, employee_id: e._uuid, reviewer_employee_id: reviewers.get(e._uuid) ?? null, status: APPRAISAL_WAITING })));
-    void notifyReviewers(round, [...reviewers.values()]);
-    res.status(200).json({ message: `ເພີ່ມແລ້ວ ${staff.length} ຄົນ`, added: staff.length });
+    if (restore.length) {
+      await Appraisal.update({ excluded_at: null, exclude_reason: null, excludedbyid: null }, { where: { _uuid: { [Op.in]: restore.map((r) => Number(r._uuid)) } } });
+    }
+    if (staff.length) {
+      await Appraisal.bulkCreate(staff.map((e) => ({ round_id: round._uuid, employee_id: e._uuid, reviewer_employee_id: reviewers.get(e._uuid) ?? null, status: APPRAISAL_WAITING })));
+    }
+    void notifyReviewers(round, [...reviewers.values(), ...restore.map((r) => (r.reviewer_employee_id ? Number(r.reviewer_employee_id) : null))]);
+    const message = [staff.length ? `ເພີ່ມແລ້ວ ${staff.length} ຄົນ` : "", restore.length ? `ເອົາກັບຄືນ ${restore.length} ຄົນ` : ""].filter(Boolean).join(" · ");
+    res.status(200).json({ message, added: staff.length, restored: restore.length });
   } catch (error) {
     sendError(res, error, "Error adding appraisal people");
   }
@@ -436,6 +452,8 @@ const listRow = (a: any) => ({
   confirmed_at: a.confirmed_at,
   acknowledged_at: a.acknowledged_at,
   return_note: a.return_note,
+  excluded_at: a.excluded_at ?? null,
+  exclude_reason: a.exclude_reason ?? null,
 });
 
 const listInclude = () => [
@@ -478,7 +496,7 @@ const metricsOf = async (row: Appraisal, round: AppraisalRound): Promise<Metrics
 };
 
 const canEdit = (row: Appraisal, round: AppraisalRound, actor: Actor) => {
-  if (Number(round.status) !== ROUND_OPEN) return false;
+  if (Number(round.status) !== ROUND_OPEN || row.excluded_at) return false;
   if (actor.kind === "hr") return Number(row.status) !== APPRAISAL_CONFIRMED;
   return Number(row.status) === APPRAISAL_WAITING && Number(row.reviewer_employee_id) === actor.employeeId;
 };
@@ -487,6 +505,8 @@ const detailOut = async (row: Appraisal, round: AppraisalRound, actor: Actor) =>
   const metrics = await metricsOf(row, round);
   const criteria = criteriaOf(round).map((c) => ({ ...c, data_score: metrics ? dataScoreOf(c.kind, metrics) : null }));
   const editable = canEdit(row, round, actor);
+  const hrOpen = actor.kind === "hr" && Number(round.status) === ROUND_OPEN;
+  const excluded = !!row.excluded_at;
   return {
     ...listRow(row),
     round: { _uuid: round._uuid, name: round.name, start_date: round.start_date, end_date: round.end_date, due_date: round.due_date, status: round.status },
@@ -503,9 +523,12 @@ const detailOut = async (row: Appraisal, round: AppraisalRound, actor: Actor) =>
       edit: editable,
       analyze: editable && appraisalAiEnabled(),
       submit: editable && Number(row.status) === APPRAISAL_WAITING,
-      confirm: actor.kind === "hr" && Number(round.status) === ROUND_OPEN && Number(row.status) !== APPRAISAL_CONFIRMED,
-      return: actor.kind === "hr" && Number(round.status) === ROUND_OPEN && Number(row.status) === APPRAISAL_SUBMITTED && !!row.reviewer_employee_id,
-      unconfirm: actor.kind === "hr" && Number(round.status) === ROUND_OPEN && Number(row.status) === APPRAISAL_CONFIRMED,
+      confirm: hrOpen && !excluded && Number(row.status) !== APPRAISAL_CONFIRMED,
+      return: hrOpen && !excluded && Number(row.status) === APPRAISAL_SUBMITTED && !!row.reviewer_employee_id,
+      unconfirm: hrOpen && !excluded && Number(row.status) === APPRAISAL_CONFIRMED,
+      /** ໝາຍ "ບໍ່ປະເມີນ" — ຍັງບໍ່ຢືນຢັນ (ຢືນຢັນແລ້ວ ຍົກເລີກການຢືນຢັນກ່ອນ) */
+      exclude: hrOpen && !excluded && Number(row.status) !== APPRAISAL_CONFIRMED,
+      include: hrOpen && excluded,
     },
     grades: GRADES,
   };
@@ -521,7 +544,7 @@ const reviewerAccess = async (req: Request<{ id: string }>, res: Response) => {
     return null;
   }
   const found = await loadAppraisal(Number(decodeId(req)));
-  if (!found || Number(found.row.reviewer_employee_id) !== self.employee._uuid) {
+  if (!found || Number(found.row.reviewer_employee_id) !== self.employee._uuid || found.row.excluded_at) {
     res.status(404).json({ message: "ບໍ່ພົບການປະເມີນນີ້" });
     return null;
   }
@@ -633,8 +656,8 @@ export const confirmAppraisal = async (req: Request<{ id: string }>, res: Respon
     const found = await hrAccess(req, res);
     if (!found) return;
     const { row, round } = found;
-    if (Number(round.status) !== ROUND_OPEN || Number(row.status) === APPRAISAL_CONFIRMED) {
-      res.status(400).json({ message: "ຢືນຢັນບໍ່ໄດ້ (ຮອບປິດແລ້ວ ຫຼື ຢືນຢັນແລ້ວ)" });
+    if (Number(round.status) !== ROUND_OPEN || Number(row.status) === APPRAISAL_CONFIRMED || row.excluded_at) {
+      res.status(400).json({ message: "ຢືນຢັນບໍ່ໄດ້ (ຮອບປິດແລ້ວ, ຢືນຢັນແລ້ວ ຫຼື ໝາຍບໍ່ປະເມີນ)" });
       return;
     }
     const criteria = criteriaOf(round);
@@ -688,7 +711,7 @@ export const returnAppraisal = async (req: Request<{ id: string }>, res: Respons
       res.status(400).json({ message: "ກະລຸນາບອກເຫດຜົນທີ່ສົ່ງຄືນ" });
       return;
     }
-    if (Number(round.status) !== ROUND_OPEN || Number(row.status) !== APPRAISAL_SUBMITTED || !row.reviewer_employee_id) {
+    if (Number(round.status) !== ROUND_OPEN || Number(row.status) !== APPRAISAL_SUBMITTED || !row.reviewer_employee_id || row.excluded_at) {
       res.status(400).json({ message: "ສົ່ງຄືນໄດ້ສະເພາະທີ່ຫົວໜ້າສົ່ງມາ ແລະ ຍັງບໍ່ຢືນຢັນ" });
       return;
     }
@@ -724,6 +747,67 @@ export const unconfirmAppraisal = async (req: Request<{ id: string }>, res: Resp
   }
 };
 
+/**
+ * PUT /appraisal/:id/exclude { reason } — ໝາຍ "ບໍ່ປະເມີນ" (ເຊັ່ນ ລາເກີດລູກ, ຫາກໍເຂົ້າວຽກ): ຍັງຢູ່ໃນຮອບ ແຕ່ບໍ່ນັບ,
+ * ຫົວໜ້າບໍ່ເຫັນອີກ (ແຈ້ງບອກໃນລາຍການແຈ້ງເຕືອນ). ຄະແນນທີ່ມີຢູ່ເກັບໄວ້. ຢືນຢັນແລ້ວ = ຍົກເລີກການຢືນຢັນກ່ອນ
+ */
+export const excludeAppraisal = async (req: Request<{ id: string }>, res: Response) => {
+  try {
+    const found = await hrAccess(req, res);
+    if (!found) return;
+    const { row, round } = found;
+    const reason = text(req.body?.reason, 255);
+    if (!reason) {
+      res.status(400).json({ message: "ກະລຸນາບອກເຫດຜົນທີ່ບໍ່ປະເມີນ" });
+      return;
+    }
+    if (Number(round.status) !== ROUND_OPEN) {
+      res.status(400).json({ message: "ຮອບນີ້ປິດແລ້ວ" });
+      return;
+    }
+    if (row.excluded_at) {
+      res.status(400).json({ message: "ຄົນນີ້ໝາຍບໍ່ປະເມີນແລ້ວ" });
+      return;
+    }
+    if (Number(row.status) === APPRAISAL_CONFIRMED) {
+      res.status(400).json({ message: "ຜົນຂອງຄົນນີ້ຢືນຢັນແລ້ວ — ຍົກເລີກການຢືນຢັນກ່ອນ" });
+      return;
+    }
+    await row.update({ excluded_at: new Date(), exclude_reason: reason, excludedbyid: Number(actorOf(req)) || null });
+    if (row.reviewer_employee_id) {
+      await notify([{
+        employee_id: Number(row.reviewer_employee_id),
+        type: "appraisal",
+        title: `ບໍ່ຕ້ອງປະເມີນ: ${fullName((row as any).employee)}`,
+        body: `HR ເອົາອອກຈາກຮອບ ${round.name}`,
+        ref: `appraisal-team:${round._uuid}`,
+        push: false,
+      }]);
+    }
+    res.status(200).json({ message: "ໝາຍບໍ່ປະເມີນແລ້ວ", data: await detailOut(row, round, found.actor) });
+  } catch (error) {
+    sendError(res, error, "Error excluding appraisal");
+  }
+};
+
+/** PUT /appraisal/:id/include — ເອົາຄົນທີ່ໝາຍ "ບໍ່ປະເມີນ" ກັບມາປະເມີນ (ຮອບຍັງເປີດ) — ສະຖານະ ແລະ ຄະແນນເກົ່າຄືເດີມ */
+export const includeAppraisal = async (req: Request<{ id: string }>, res: Response) => {
+  try {
+    const found = await hrAccess(req, res);
+    if (!found) return;
+    const { row, round } = found;
+    if (Number(round.status) !== ROUND_OPEN || !row.excluded_at) {
+      res.status(400).json({ message: "ເອົາກັບຄືນໄດ້ສະເພາະຄົນທີ່ໝາຍບໍ່ປະເມີນ ໃນຮອບທີ່ເປີດຢູ່" });
+      return;
+    }
+    await row.update({ excluded_at: null, exclude_reason: null, excludedbyid: null });
+    if (row.reviewer_employee_id && Number(row.status) === APPRAISAL_WAITING) void notifyReviewers(round, [Number(row.reviewer_employee_id)]);
+    res.status(200).json({ message: "ເອົາກັບມາປະເມີນແລ້ວ", data: await detailOut(row, round, found.actor) });
+  } catch (error) {
+    sendError(res, error, "Error including appraisal");
+  }
+};
+
 // ================= ຫົວໜ້າ (ຂອງຂ້ອຍ / app): /appraisal/me/team
 
 /** GET /appraisal/me/team — ລູກທີມທີ່ຂ້ອຍປະເມີນ ໃນຮອບທີ່ເປີດຢູ່ */
@@ -735,7 +819,7 @@ export const getMyTeamAppraisals = async (req: Request, res: Response) => {
       return;
     }
     const rows = await Appraisal.findAll({
-      where: { reviewer_employee_id: self.employee._uuid },
+      where: { reviewer_employee_id: self.employee._uuid, excluded_at: null },
       include: [...listInclude(), { model: AppraisalRound, as: "round", where: { status: ROUND_OPEN }, required: true }],
       order: [[{ model: AppraisalRound, as: "round" }, "start_date", "DESC"], [{ model: Employee, as: "employee" }, "emp_code", "ASC"]],
     });
@@ -797,7 +881,7 @@ export const getMyAppraisals = async (req: Request, res: Response) => {
       return;
     }
     const rows = await Appraisal.findAll({
-      where: { employee_id: self.employee._uuid, status: APPRAISAL_CONFIRMED },
+      where: { employee_id: self.employee._uuid, status: APPRAISAL_CONFIRMED, excluded_at: null },
       include: [
         { model: AppraisalRound, as: "round", where: { status: { [Op.ne]: ROUND_DELETED } }, required: true },
         { model: Employee, as: "reviewer", attributes: PERSON_ATTRS, include: personInclude() },
@@ -864,7 +948,7 @@ export const acknowledgeMyAppraisal = async (req: Request<{ id: string }>, res: 
 export const pendingAppraisals = async () => {
   try {
     return await Appraisal.count({
-      where: { status: APPRAISAL_SUBMITTED },
+      where: { status: APPRAISAL_SUBMITTED, excluded_at: null },
       include: [{ model: AppraisalRound, as: "round", where: { status: ROUND_OPEN }, required: true, attributes: [] }],
     });
   } catch {

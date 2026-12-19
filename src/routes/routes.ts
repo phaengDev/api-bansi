@@ -172,9 +172,9 @@ import {
   getResignationSetting, getResignations, previewResignation, rejectResignation, saveResignationSetting, updateResignation,
 } from "../controllers/hr/resignationController";
 import {
-  acknowledgeMyAppraisal, addRoundPeople, analyzeAppraisalHr, analyzeMyTeamAppraisal, confirmAppraisal, createRound, deleteRound, getAppraisal,
+  acknowledgeMyAppraisal, addRoundPeople, analyzeAppraisalHr, analyzeMyTeamAppraisal, confirmAppraisal, createRound, deleteRound, excludeAppraisal, getAppraisal,
   getCriteria, getMyAppraisals, getMyTeamAppraisal, getMyTeamAppraisals, getRound, getRounds, returnAppraisal, saveAppraisalHr, saveCriteria,
-  saveMyTeamAppraisal, unconfirmAppraisal, updateRound,
+  includeAppraisal, saveMyTeamAppraisal, unconfirmAppraisal, updateRound,
 } from "../controllers/hr/appraisalController";
 import { createHrOption, deleteHrOption, getHrOptionList, getHrOptions, updateHrOption } from "../controllers/hr/hrOptionController";
 import { deleteSkill, deleteSkillType, getSkills, saveSkill, saveSkillType, setEmployeeSkills } from "../controllers/hr/skillController";
@@ -780,6 +780,8 @@ router.post("/appraisal/:id/analyze", appraisalMenu, requirePermission("updates"
 router.put("/appraisal/:id/confirm", appraisalMenu, requirePermission("updates"), confirmAppraisal);
 router.put("/appraisal/:id/return", appraisalMenu, requirePermission("updates"), returnAppraisal);
 router.put("/appraisal/:id/unconfirm", appraisalMenu, requirePermission("updates"), unconfirmAppraisal);
+router.put("/appraisal/:id/exclude", appraisalMenu, requirePermission("updates"), excludeAppraisal);
+router.put("/appraisal/:id/include", appraisalMenu, requirePermission("updates"), includeAppraisal);
 router.put("/appraisal/:id", appraisalMenu, requirePermission("updates"), saveAppraisalHr);
 // ການປະຊຸມ — /meeting/me… ພະນັກງານ (ສະເພາະປະຊຸມທີ່ກ່ຽວກັບຕົນ; ປະທານ / ເລຂາ / ຜູ້ນັດ ຈັດການໄດ້),
 // /meeting… HR ທີ່ມີເມນູ "ການປະຊຸມ" (ປະຊຸມລັບເຫັນແຕ່ເວລາ ແລະ ການເຂົ້າ). ສິດຂອງແຕ່ລະປະຊຸມ ກວດໃນ meetingKit

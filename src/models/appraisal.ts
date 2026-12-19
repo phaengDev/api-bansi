@@ -112,6 +112,10 @@ export class Appraisal extends Model {
   public confirmed_at!: Date | null;
   public confirmedbyid!: number | null;
   public acknowledged_at!: Date | null;
+  /** HR ໝາຍ "ບໍ່ປະເມີນ" — ຍັງຢູ່ໃນຮອບ ແຕ່ບໍ່ນັບ ແລະ ຫົວໜ້າບໍ່ເຫັນ; null = ປະເມີນຕາມປົກກະຕິ */
+  public excluded_at!: Date | null;
+  public exclude_reason!: string | null;
+  public excludedbyid!: number | null;
   public updatedAt!: Date;
   public employee?: Employee;
   public reviewer?: Employee | null;
@@ -146,6 +150,10 @@ Appraisal.init(
     confirmedbyid: DataTypes.INTEGER,
     /** ພະນັກງານກົດ "ຮັບຊາບ" ໃນ app */
     acknowledged_at: DataTypes.DATE,
+    /** HR ໝາຍ "ບໍ່ປະເມີນ" (ເຫດຜົນ + ໃຜ) — ຄະແນນທີ່ມີຢູ່ເກັບໄວ້ຄືເດີມ, ເອົາກັບຄືນໄດ້ຕອນຮອບຍັງເປີດ */
+    excluded_at: DataTypes.DATE,
+    exclude_reason: DataTypes.STRING(255),
+    excludedbyid: DataTypes.INTEGER,
     ...stamps(),
   },
   {

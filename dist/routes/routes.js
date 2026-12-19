@@ -667,6 +667,8 @@ router.post("/appraisal/:id/analyze", appraisalMenu, (0, permission_1.requirePer
 router.put("/appraisal/:id/confirm", appraisalMenu, (0, permission_1.requirePermission)("updates"), appraisalController_1.confirmAppraisal);
 router.put("/appraisal/:id/return", appraisalMenu, (0, permission_1.requirePermission)("updates"), appraisalController_1.returnAppraisal);
 router.put("/appraisal/:id/unconfirm", appraisalMenu, (0, permission_1.requirePermission)("updates"), appraisalController_1.unconfirmAppraisal);
+router.put("/appraisal/:id/exclude", appraisalMenu, (0, permission_1.requirePermission)("updates"), appraisalController_1.excludeAppraisal);
+router.put("/appraisal/:id/include", appraisalMenu, (0, permission_1.requirePermission)("updates"), appraisalController_1.includeAppraisal);
 router.put("/appraisal/:id", appraisalMenu, (0, permission_1.requirePermission)("updates"), appraisalController_1.saveAppraisalHr);
 // ການປະຊຸມ — /meeting/me… ພະນັກງານ (ສະເພາະປະຊຸມທີ່ກ່ຽວກັບຕົນ; ປະທານ / ເລຂາ / ຜູ້ນັດ ຈັດການໄດ້),
 // /meeting… HR ທີ່ມີເມນູ "ການປະຊຸມ" (ປະຊຸມລັບເຫັນແຕ່ເວລາ ແລະ ການເຂົ້າ). ສິດຂອງແຕ່ລະປະຊຸມ ກວດໃນ meetingKit

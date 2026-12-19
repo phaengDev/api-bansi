@@ -97,6 +97,10 @@ Appraisal.init({
     confirmedbyid: sequelize_1.DataTypes.INTEGER,
     /** ພະນັກງານກົດ "ຮັບຊາບ" ໃນ app */
     acknowledged_at: sequelize_1.DataTypes.DATE,
+    /** HR ໝາຍ "ບໍ່ປະເມີນ" (ເຫດຜົນ + ໃຜ) — ຄະແນນທີ່ມີຢູ່ເກັບໄວ້ຄືເດີມ, ເອົາກັບຄືນໄດ້ຕອນຮອບຍັງເປີດ */
+    excluded_at: sequelize_1.DataTypes.DATE,
+    exclude_reason: sequelize_1.DataTypes.STRING(255),
+    excludedbyid: sequelize_1.DataTypes.INTEGER,
     ...stamps(),
 }, {
     sequelize: database_1.default, modelName: "Appraisal", tableName: "tbl_appraisal", timestamps: true,
