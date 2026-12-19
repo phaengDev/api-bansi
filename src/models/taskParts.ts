@@ -196,6 +196,7 @@ TaskLog.init(
 
 Task.belongsTo(TaskProject, { foreignKey: "project_id", as: "project", constraints: false });
 Task.hasMany(TaskAssignee, { foreignKey: "task_id", as: "assignees", constraints: false });
+Task.belongsTo(Employee, { foreignKey: "follower_employee_id", as: "follower", constraints: false });
 Task.hasMany(TaskItem, { foreignKey: "task_id", as: "items", constraints: false });
 Task.hasMany(TaskFile, { foreignKey: "task_id", as: "files", constraints: false });
 Task.hasMany(TaskComment, { foreignKey: "task_id", as: "comments", constraints: false });

@@ -25,6 +25,8 @@ class Task extends Model {
   public createdbyid!: number | null;
   /** ຫົວໜ້າທີ່ມອບໝາຍຈາກ app (null = ສ້າງໃນເວັບ) — ຄົນນີ້ປ່ຽນສະຖານະ / ລຶບວຽກໃນ app ໄດ້ */
   public assigned_by_employee_id!: number | null;
+  /** ຜູ້ຕິດຕາມ = ຫົວໜ້າຂັ້ນ 1 ຂອງຫົວໜ້າທີ່ມອບໝາຍຈາກ app (ເລືອກຕອນມອບໝາຍ) — ເບິ່ງ / ຄອມເມັນ / ຮັບແຈ້ງເຕືອນ, ແກ້ໄຂບໍ່ໄດ້ */
+  public follower_employee_id!: number | null;
   public important!: number | null;
   public urgent!: number | null;
   public updatedbyid!: number | null;
@@ -65,6 +67,7 @@ Task.init(
     done_at: DataTypes.DATE,
     createdbyid: DataTypes.INTEGER,
     assigned_by_employee_id: DataTypes.INTEGER,
+    follower_employee_id: DataTypes.INTEGER,
     important: DataTypes.TINYINT,
     urgent: DataTypes.TINYINT,
     updatedbyid: DataTypes.INTEGER,

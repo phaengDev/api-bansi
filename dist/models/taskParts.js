@@ -125,6 +125,7 @@ TaskLog.init({
 }, { sequelize: database_1.default, modelName: "TaskLog", tableName: "tbl_task_log", timestamps: true });
 task_1.default.belongsTo(TaskProject, { foreignKey: "project_id", as: "project", constraints: false });
 task_1.default.hasMany(TaskAssignee, { foreignKey: "task_id", as: "assignees", constraints: false });
+task_1.default.belongsTo(employee_1.default, { foreignKey: "follower_employee_id", as: "follower", constraints: false });
 task_1.default.hasMany(TaskItem, { foreignKey: "task_id", as: "items", constraints: false });
 task_1.default.hasMany(TaskFile, { foreignKey: "task_id", as: "files", constraints: false });
 task_1.default.hasMany(TaskComment, { foreignKey: "task_id", as: "comments", constraints: false });

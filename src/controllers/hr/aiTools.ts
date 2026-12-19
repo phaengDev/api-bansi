@@ -271,7 +271,7 @@ export const aiTools = (req: Request, employeeId: number, today: string, onPlans
     betaTool({
       name: "get_my_tasks",
       description:
-        "Work tasks: tasks assigned to this employee (by whom, status, due date, progress, comments count) and tasks this employee assigned to their team.",
+        "Work tasks: tasks assigned to this employee (by whom, status, due date, progress, comments count), tasks this employee assigned to their team (assigned_by_me.data) and tasks a team member assigned that this employee follows as their boss (assigned_by_me.following).",
       inputSchema: noArgs,
       run: async () => {
         const [mine, byMe] = await Promise.all([fetchSelf(getMyTasks, req), fetchSelf(getMyAssignedTasks, req)]);

@@ -49,6 +49,7 @@ Task.init({
     done_at: sequelize_1.DataTypes.DATE,
     createdbyid: sequelize_1.DataTypes.INTEGER,
     assigned_by_employee_id: sequelize_1.DataTypes.INTEGER,
+    follower_employee_id: sequelize_1.DataTypes.INTEGER,
     important: sequelize_1.DataTypes.TINYINT,
     urgent: sequelize_1.DataTypes.TINYINT,
     updatedbyid: sequelize_1.DataTypes.INTEGER,

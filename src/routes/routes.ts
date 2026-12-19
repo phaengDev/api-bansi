@@ -195,7 +195,7 @@ import {
   bulkTasks, createMyTaskComment, createTask, createTaskComment, createTaskProject, deleteMyTaskComment, deleteTaskComment, deleteTaskFile,
   deleteTaskProject, downloadTaskFile, getMyTaskComments, getMyTaskFileLink, getMyTasks, getTask, getTaskProjects, getTasks, openTaskFile,
   toggleTaskStar, updateMyTaskItem, updateMyTaskProgress, updateTask, updateTaskItem, updateTaskProject, updateTaskStatus, uploadTaskFiles,
-  getMyAssignedTasks, createMyAssignedTask, updateMyAssignedTaskStatus, deleteMyAssignedTask,
+  getMyAssignedTasks, createMyAssignedTask, updateMyAssignedTaskStatus, deleteMyAssignedTask, setMyTaskFollower,
 } from "../controllers/hr/taskController";
 import { getBirthdayWall, getMyBirthdayReplies, getMyBirthdays, getMyBirthdayWishes, replyBirthdayWish, sendBirthdayWish } from "../controllers/hr/birthdayController";
 import { announce, getMyNotifications, readAllMyNotifications, readMyNotification, streamMyNotifications, registerDeviceToken } from "../controllers/hr/notificationController";
@@ -936,6 +936,7 @@ router.delete("/task/me/comment/:id", deleteMyTaskComment);
 router.get("/task/me/assigned", getMyAssignedTasks);
 router.post("/task/me/assigned", createMyAssignedTask);
 router.put("/task/me/assigned/:id/status", updateMyAssignedTaskStatus);
+router.put("/task/me/assigned/:id/follower", setMyTaskFollower);
 router.delete("/task/me/assigned/:id", deleteMyAssignedTask);
 router.get("/task/project/fetch", getTaskProjects);
 router.post("/task/project/create", requirePermission("creates"), createTaskProject);

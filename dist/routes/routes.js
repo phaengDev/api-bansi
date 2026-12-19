@@ -823,6 +823,7 @@ router.delete("/task/me/comment/:id", taskController_1.deleteMyTaskComment);
 router.get("/task/me/assigned", taskController_1.getMyAssignedTasks);
 router.post("/task/me/assigned", taskController_1.createMyAssignedTask);
 router.put("/task/me/assigned/:id/status", taskController_1.updateMyAssignedTaskStatus);
+router.put("/task/me/assigned/:id/follower", taskController_1.setMyTaskFollower);
 router.delete("/task/me/assigned/:id", taskController_1.deleteMyAssignedTask);
 router.get("/task/project/fetch", taskController_1.getTaskProjects);
 router.post("/task/project/create", (0, permission_1.requirePermission)("creates"), taskController_1.createTaskProject);

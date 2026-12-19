@@ -29,6 +29,9 @@ import { activeAccount } from "../../queries/session";
  *   ສ່ວນຂອງຕົນ (ສະຖານະ + %) ແລະ ລາຍງານທາງຄອມເມັນ; ສະຖານະຂອງວຽກ (ລວມ "ສຳເລັດ") ຜູ້ມອບໝາຍເປັນຜູ້ອັບເດດ
  * - ຫົວໜ້າ (app) ມອບໝາຍໃຫ້ລູກທີມຕາມໂຄງຮ່າງ (ລູກທີມໂດຍກົງ + ລູກທີມຂອງລູກທີມ): GET /task/me/assigned (ວຽກທີ່ມອບໝາຍ + ລູກທີມ),
  *   POST /task/me/assigned, PUT /task/me/assigned/:id/status, DELETE /task/me/assigned/:id (ເກັບເຂົ້າຄັງ)
+ * - ຜູ້ຕິດຕາມ: ຫົວໜ້າທີ່ມອບໝາຍເລືອກໃຫ້ຫົວໜ້າຂັ້ນ 1 ຂອງຕົນເອງ (reports_to ຕາມໂຄງຮ່າງ) ຕິດຕາມວຽກ — ຕອນມອບໝາຍ (follow_boss)
+ *   ຫຼື ພາຍຫຼັງ PUT /task/me/assigned/:id/follower { on }. ຜູ້ຕິດຕາມເຫັນວຽກໃນ GET /task/me/assigned → following,
+ *   ອ່ານ / ຂຽນຄອມເມັນ ແລະ ເປີດເອກະສານໄດ້ (ອັບເດດ / ໝາຍລາຍການຍ່ອຍບໍ່ໄດ້); ຮັບແຈ້ງເຕືອນ: ຖືກເພີ່ມ, ຄອມເມັນ, ສະຖານະປ່ຽນ, ທຸກຄົນສຳເລັດ
  * ມອບໝາຍ (ສ້າງ / ເພີ່ມຄົນ) = ແຈ້ງເຕືອນເດັ້ງຂຶ້ນຈໍມືຖືຂອງຜູ້ຮັບຜິດຊອບທັນທີ. ທຸກການປ່ຽນແປງລົງໄທມ໌ໄລນ໌ (tbl_task_log) — ເວັບເບິ່ງໃນ GET /task/:id
  */
 
@@ -57,6 +60,7 @@ const employeeInclude = {
 };
 const projectInclude = { model: TaskProject, as: "project", attributes: ["_uuid", "name", "color", "status"] };
 const assigneeInclude = { model: TaskAssignee, as: "assignees", attributes: ["employee_id", "is_lead", "status", "progress", "active_at"], include: [employeeInclude] };
+const followerInclude = { model: Employee, as: "follower", attributes: ["_uuid", "first_name", "last_name", "profile"] };
 // separate = ຄິວລີແຍກ: ໄຟລ໌ / ຄອມເມັນ join ພ້ອມຜູ້ຮັບຜິດຊອບ + ລາຍການຍ່ອຍ ແຖວຈະຄູນກັນຫຼາຍເກີນ
 const fileInclude: any = { model: TaskFile, as: "files", separate: true, attributes: ["_uuid", "task_id", "original_name", "mime_type", "file_size", "createdAt"], order: [["_uuid", "ASC"]] };
 const fileCountInclude: any = { model: TaskFile, as: "files", separate: true, attributes: ["_uuid", "task_id"] };
@@ -72,11 +76,15 @@ const dayText = (date: string) => moment(date).format("DD/MM/YYYY");
 const isOverdue = (r: { status: unknown; due_date: unknown }, today: string) =>
   !!r.due_date && Number(r.status) !== TASK_DONE && String(r.due_date) < today;
 
-/** ວຽກ → JSON: ຜູ້ຮັບຜິດຊອບ (ຫົວໜ້າວຽກກ່ອນ), ຈຳນວນລາຍການຍ່ອຍ + ເອກະສານ, ດາວ, ເກີນກຳນົດ; withItems = ສົ່ງລາຍການຍ່ອຍ + ເອກະສານທັງໝົດນຳ */
+/**
+ * ວຽກ → JSON: ຜູ້ຮັບຜິດຊອບ (ຫົວໜ້າວຽກກ່ອນ), ຈຳນວນລາຍການຍ່ອຍ + ເອກະສານ, ດາວ, ເກີນກຳນົດ, ຜູ້ຕິດຕາມ (ຄິວລີທີ່ບໍ່ join = null);
+ * withItems = ສົ່ງລາຍການຍ່ອຍ + ເອກະສານທັງໝົດນຳ
+ */
 const present = (row: Task, today: string, starred = false, withItems = false) => {
-  const { assignees = [], items = [], files = [], comments = [], ...r }: any = row.get({ plain: true });
+  const { assignees = [], items = [], files = [], comments = [], follower, ...r }: any = row.get({ plain: true });
   return {
     ...r,
+    follower: follower ? { employee_id: Number(follower._uuid), name: [follower.first_name, follower.last_name].filter(Boolean).join(" "), profile_url: profileUrl(follower.profile) } : null,
     assignees: assignees
       .map((a: any) => ({
         employee_id: a.employee_id,
@@ -124,7 +132,7 @@ const quadrantText = (r: { priority?: unknown; important?: unknown; urgent?: unk
 };
 
 const findFull = (id: number, t?: Transaction) =>
-  Task.findByPk(id, { include: [projectInclude, assigneeInclude, { model: TaskItem, as: "items" }, fileInclude, commentCountInclude], order: itemOrder, transaction: t });
+  Task.findByPk(id, { include: [projectInclude, assigneeInclude, followerInclude, { model: TaskItem, as: "items" }, fileInclude, commentCountInclude], order: itemOrder, transaction: t });
 
 const starredBy = async (userId: number, taskIds?: number[]) => {
   if (!userId) return new Set<number>();
@@ -833,13 +841,15 @@ const recipientsOf = async (taskId: number, raw: unknown) => {
 };
 
 /**
- * ແຈ້ງວ່າມີຄອມເມັນໃໝ່ (ຍົກເວັ້ນຄົນຂຽນ) — to ຫວ່າງ = ຜູ້ຮັບຜິດຊອບທຸກຄົນ + ຫົວໜ້າທີ່ມອບໝາຍຈາກ app;
+ * ແຈ້ງວ່າມີຄອມເມັນໃໝ່ (ຍົກເວັ້ນຄົນຂຽນ) — to ຫວ່າງ = ຜູ້ຮັບຜິດຊອບທຸກຄົນ + ຫົວໜ້າທີ່ມອບໝາຍຈາກ app + ຜູ້ຕິດຕາມ;
  * to ມີ = ສະເພາະຄົນທີ່ຜູ້ມອບໝາຍເລືອກ (ເຊັ່ນ ເລັ່ງວຽກບາງຄົນ). ສົ່ງບໍ່ໄດ້ ບໍ່ໃຫ້ຄອມເມັນລົ້ມ
  */
 const notifyComment = async (task: Task, body: string, authorName: string, authorEmployeeId: number | null, actor: number | null, to: number[] = []) => {
   try {
     const assignees = to.length ? [] : await TaskAssignee.findAll({ where: { task_id: task._uuid }, attributes: ["employee_id"], raw: true });
-    const people = to.length ? to : [...assignees.map((a: any) => Number(a.employee_id)), Number(task.assigned_by_employee_id) || 0];
+    const people = to.length
+      ? to
+      : [...assignees.map((a: any) => Number(a.employee_id)), Number(task.assigned_by_employee_id) || 0, Number(task.follower_employee_id) || 0];
     const ids = [...new Set(people)].filter((id) => id > 0 && id !== authorEmployeeId);
     if (!ids.length) return;
     await notify(ids.map((employee_id) => ({
@@ -911,12 +921,16 @@ export const deleteTaskComment = async (req: Request<{ id: string }>, res: Respo
 
 // ================= ພະນັກງານ (app ມືຖື)
 
-/** ວຽກທີ່ຄົນນີ້ຮັບຜິດຊອບ (ບໍ່ລວມທີ່ເກັບເຂົ້າຄັງ) — null = ບໍ່ແມ່ນວຽກຂອງຄົນນີ້ */
-const myTask = async (employeeId: number, taskId: number) => {
+/**
+ * ວຽກທີ່ຄົນນີ້ຮັບຜິດຊອບ (ບໍ່ລວມທີ່ເກັບເຂົ້າຄັງ) — null = ບໍ່ແມ່ນວຽກຂອງຄົນນີ້.
+ * withFollower = ຜູ້ຕິດຕາມກໍ່ໄດ້ (ອ່ານ / ຂຽນຄອມເມັນ, ເປີດເອກະສານ) — ອັບເດດ / ໝາຍລາຍການຍ່ອຍ ບໍ່ສົ່ງ
+ */
+const myTask = async (employeeId: number, taskId: number, withFollower = false) => {
   const task = await Task.findOne({ where: { _uuid: taskId, archived: 0 } });
   if (!task) return null;
   // ຫົວໜ້າທີ່ມອບໝາຍເອງ ເບິ່ງ / ຄອມເມັນ / ເປີດເອກະສານໄດ້ຄືກັບຜູ້ຮັບຜິດຊອບ
   if (Number(task.assigned_by_employee_id) === employeeId) return task;
+  if (withFollower && Number(task.follower_employee_id) === employeeId) return task;
   const assigned = await TaskAssignee.count({ where: { task_id: taskId, employee_id: employeeId } });
   return assigned ? task : null;
 };
@@ -960,7 +974,7 @@ export const getMyTasks = async (req: Request, res: Response) => {
       ids.length
         ? Task.findAll({
           where: { _uuid: { [Op.in]: ids }, archived: 0 },
-          include: [projectInclude, assigneeInclude, { model: TaskItem, as: "items" }, fileInclude, commentCountInclude],
+          include: [projectInclude, assigneeInclude, followerInclude, { model: TaskItem, as: "items" }, fileInclude, commentCountInclude],
           order: itemOrder,
         })
         : [],
@@ -1034,13 +1048,17 @@ export const updateMyTaskProgress = async (req: Request<{ id: string }>, res: Re
   }
 };
 
-/** ຄົນໜຶ່ງເຮັດສ່ວນຂອງຕົນສຳເລັດ → ແຈ້ງຫົວໜ້າທີ່ມອບໝາຍຈາກ app + ຫົວໜ້າວຽກ (ຍົກເວັ້ນຕົນເອງ); ສົ່ງບໍ່ໄດ້ ບໍ່ໃຫ້ການບັນທຶກລົ້ມ */
+/**
+ * ຄົນໜຶ່ງເຮັດສ່ວນຂອງຕົນສຳເລັດ → ແຈ້ງຫົວໜ້າທີ່ມອບໝາຍຈາກ app + ຫົວໜ້າວຽກ (ຍົກເວັ້ນຕົນເອງ);
+ * ຜູ້ຕິດຕາມ ຮັບສະເພາະຕອນທຸກຄົນສຳເລັດ (ບໍ່ໃຫ້ແຈ້ງເຕືອນຫຼາຍເກີນ). ສົ່ງບໍ່ໄດ້ ບໍ່ໃຫ້ການບັນທຶກລົ້ມ
+ */
 const notifyPartDone = async (task: Task, name: string, me: number) => {
   try {
     const people = await TaskAssignee.findAll({ where: { task_id: task._uuid }, attributes: ["employee_id", "is_lead", "status"], raw: true });
     const done = people.filter((p: any) => Number(p.status) === PERSON_DONE).length;
     const lead = people.find((p: any) => Number(p.is_lead) === 1) as any;
-    const ids = [...new Set([Number(task.assigned_by_employee_id) || 0, Number(lead?.employee_id) || 0])].filter((id) => id > 0 && id !== me);
+    const follower = done === people.length ? Number(task.follower_employee_id) || 0 : 0;
+    const ids = [...new Set([Number(task.assigned_by_employee_id) || 0, Number(lead?.employee_id) || 0, follower])].filter((id) => id > 0 && id !== me);
     if (!ids.length) return;
     await notify(ids.map((employee_id) => ({
       employee_id,
@@ -1106,7 +1124,7 @@ export const getMyTaskFileLink = async (req: Request<{ id: string }>, res: Respo
       return;
     }
     const file = await TaskFile.findByPk(Number(decodeId(req)), { attributes: ["_uuid", "task_id"] });
-    if (!file || !(await myTask(self.employee._uuid, file.task_id))) {
+    if (!file || !(await myTask(self.employee._uuid, file.task_id, true))) {
       res.status(404).json({ message: "ບໍ່ພົບເອກະສານ" });
       return;
     }
@@ -1125,7 +1143,7 @@ export const getMyTaskComments = async (req: Request<{ id: string }>, res: Respo
       res.status(self.code).json({ message: self.message });
       return;
     }
-    const task = await myTask(self.employee._uuid, Number(decodeId(req)));
+    const task = await myTask(self.employee._uuid, Number(decodeId(req)), true);
     if (!task) {
       res.status(404).json({ message: "ບໍ່ພົບວຽກ" });
       return;
@@ -1137,7 +1155,7 @@ export const getMyTaskComments = async (req: Request<{ id: string }>, res: Respo
 };
 
 /**
- * POST /task/me/comment/:id { body, to? } — :id = ວຽກຂອງຕົນເອງ; ແຈ້ງຜູ້ຮັບຜິດຊອບຄົນອື່ນ; ຄືນຄອມເມັນທັງໝົດ.
+ * POST /task/me/comment/:id { body, to? } — :id = ວຽກຂອງຕົນເອງ (ລວມວຽກທີ່ຕິດຕາມ); ແຈ້ງຜູ້ຮັບຜິດຊອບຄົນອື່ນ; ຄືນຄອມເມັນທັງໝົດ.
  * to (ແຈ້ງສະເພາະບາງຄົນ) ໃຊ້ໄດ້ສະເພາະຫົວໜ້າທີ່ມອບໝາຍວຽກນີ້ — ຄົນອື່ນສົ່ງມາ = ບໍ່ສົນໃຈ (ແຈ້ງທຸກຄົນ)
  */
 export const createMyTaskComment = async (req: Request<{ id: string }>, res: Response) => {
@@ -1147,7 +1165,7 @@ export const createMyTaskComment = async (req: Request<{ id: string }>, res: Res
       res.status(self.code).json({ message: self.message });
       return;
     }
-    const task = await myTask(self.employee._uuid, Number(decodeId(req)));
+    const task = await myTask(self.employee._uuid, Number(decodeId(req)), true);
     if (!task) {
       res.status(404).json({ message: "ບໍ່ພົບວຽກ" });
       return;
@@ -1228,6 +1246,37 @@ export const teamOf = async (employeeId: number) => {
     .sort((a, b) => a.depth - b.depth || (a.level ?? 99) - (b.level ?? 99) || a.first_name.localeCompare(b.first_name));
 };
 
+/**
+ * ຫົວໜ້າຂັ້ນ 1 ຂອງພະນັກງານຕາມໂຄງຮ່າງ (reports_to ທີ່ຍັງເຮັດວຽກ — buildOrg ຂ້າມຄົນທີ່ອອກແລ້ວ) — ຄົນທີ່ເລືອກເປັນຜູ້ຕິດຕາມວຽກໄດ້;
+ * null = ບໍ່ມີຫົວໜ້າ
+ */
+const bossOf = async (employeeId: number) => {
+  const org = await buildOrg();
+  const me = org.people.find((p) => p._uuid === employeeId);
+  const boss = me?.reports_to_id ? org.people.find((p) => p._uuid === me.reports_to_id) : null;
+  if (!boss || boss._uuid === employeeId) return null;
+  const position = boss.position_id ? org.positions.find((p) => p._uuid === boss.position_id)?.position_name ?? null : null;
+  return { _uuid: boss._uuid, first_name: boss.first_name, last_name: boss.last_name, profile_url: boss.profile_url, position };
+};
+
+/** ແຈ້ງຫົວໜ້າວ່າຖືກເພີ່ມເປັນຜູ້ຕິດຕາມວຽກ — ເດັ້ງຂຶ້ນຈໍມືຖື; ສົ່ງບໍ່ໄດ້ ບໍ່ໃຫ້ວຽກຫຼັກລົ້ມ */
+const notifyFollower = async (task: Task, followerId: number, from: string) => {
+  try {
+    const people = await TaskAssignee.count({ where: { task_id: task._uuid } });
+    await notify([{
+      employee_id: followerId,
+      type: "task",
+      title: `👁 ${from} ເພີ່ມທ່ານເປັນຜູ້ຕິດຕາມວຽກ`,
+      body: [task.title, `ມອບໃຫ້ ${people} ຄົນ`, task.due_date ? `ກຳນົດສົ່ງ ${dayText(task.due_date)}` : null].filter(Boolean).join("\n"),
+      ref: `task:${task._uuid}`,
+      createdbyid: null,
+      push: true,
+    }]);
+  } catch (error) {
+    console.error("notifyFollower", error);
+  }
+};
+
 /** ວຽກທີ່ຫົວໜ້າຄົນນີ້ມອບໝາຍຈາກ app (ຍັງບໍ່ເກັບເຂົ້າຄັງ) */
 const assignedTask = (employeeId: number, taskId: number) =>
   Task.findOne({ where: { _uuid: taskId, archived: 0, assigned_by_employee_id: employeeId } });
@@ -1240,7 +1289,10 @@ const presentForApp = async (id: number) => {
   return row ? (await withAssigners([present(row, todayLao(), false, true)]))[0] : null;
 };
 
-/** GET /task/me/assigned — ວຽກທີ່ຂ້ອຍມອບໝາຍໃຫ້ລູກທີມ (ຍັງບໍ່ສຳເລັດກ່ອນ) + ລູກທີມທີ່ມອບໝາຍໄດ້ (team ຫວ່າງ = ບໍ່ມີລູກທີມ) */
+/**
+ * GET /task/me/assigned — ວຽກທີ່ຂ້ອຍມອບໝາຍໃຫ້ລູກທີມ (ຍັງບໍ່ສຳເລັດກ່ອນ) + ລູກທີມທີ່ມອບໝາຍໄດ້ (team ຫວ່າງ = ບໍ່ມີລູກທີມ)
+ * + boss = ຫົວໜ້າຂັ້ນ 1 ຂອງຂ້ອຍ (ເລືອກເປັນຜູ້ຕິດຕາມໄດ້; null = ບໍ່ມີ) + following = ວຽກທີ່ລູກທີມມອບໝາຍ ແລະ ໃຫ້ຂ້ອຍຕິດຕາມ
+ */
 export const getMyAssignedTasks = async (req: Request, res: Response) => {
   try {
     const self = await selfEmployee(req);
@@ -1249,27 +1301,29 @@ export const getMyAssignedTasks = async (req: Request, res: Response) => {
       return;
     }
     const me = self.employee._uuid;
-    const [team, rows] = await Promise.all([
+    const include = [projectInclude, assigneeInclude, followerInclude, { model: TaskItem, as: "items" }, fileInclude, commentCountInclude];
+    const [team, boss, rows, followed] = await Promise.all([
       teamOf(me),
-      Task.findAll({
-        where: { assigned_by_employee_id: me, archived: 0 },
-        include: [projectInclude, assigneeInclude, { model: TaskItem, as: "items" }, fileInclude, commentCountInclude],
-        order: itemOrder,
-      }),
+      bossOf(me),
+      Task.findAll({ where: { assigned_by_employee_id: me, archived: 0 }, include, order: itemOrder }),
+      Task.findAll({ where: { follower_employee_id: me, archived: 0 }, include, order: itemOrder }),
     ]);
     const today = todayLao();
-    const data = await withAssigners(rows.map((r) => present(r, today, false, true)));
     const rank = (d: any) => (Number(d.status) === TASK_DONE ? 2 : d.overdue ? 0 : 1);
-    data.sort((a, b) => rank(a) - rank(b) || String(a.due_date ?? "9999").localeCompare(String(b.due_date ?? "9999")) || b._uuid - a._uuid);
-    res.status(200).json({ data, open: data.filter((d) => Number(d.status) !== TASK_DONE).length, team, today });
+    const sorted = <T extends { status: unknown; overdue: boolean; due_date?: unknown; _uuid: number }>(list: T[]) =>
+      list.sort((a, b) => rank(a) - rank(b) || String(a.due_date ?? "9999").localeCompare(String(b.due_date ?? "9999")) || b._uuid - a._uuid);
+    const data = sorted(await withAssigners(rows.map((r) => present(r, today, false, true))));
+    const following = sorted(await withAssigners(followed.map((r) => present(r, today, false, true))));
+    res.status(200).json({ data, open: data.filter((d) => Number(d.status) !== TASK_DONE).length, team, boss, following, today });
   } catch (error) {
     sendError(res, error, "Error getting tasks I assigned");
   }
 };
 
 /**
- * POST /task/me/assigned { title, detail, important, urgent, start_date, due_date, assignee_ids, lead_id, items: [{ title }] } —
- * ມອບໝາຍໃຫ້ລູກທີມຂອງຕົນເອງເທົ່ານັ້ນ (ບໍ່ມີໂປຣເຈັກ); ແຈ້ງເຕືອນຜູ້ຮັບຜິດຊອບທັນທີ
+ * POST /task/me/assigned { title, detail, important, urgent, start_date, due_date, assignee_ids, lead_id, items: [{ title }], follow_boss? } —
+ * ມອບໝາຍໃຫ້ລູກທີມຂອງຕົນເອງເທົ່ານັ້ນ (ບໍ່ມີໂປຣເຈັກ); ແຈ້ງເຕືອນຜູ້ຮັບຜິດຊອບທັນທີ.
+ * follow_boss = ໃຫ້ຫົວໜ້າຂັ້ນ 1 ຂອງຂ້ອຍ (ຕາມໂຄງຮ່າງ ຕອນນີ້) ເປັນຜູ້ຕິດຕາມ — ແຈ້ງເຕືອນຫົວໜ້ານຳ
  */
 export const createMyAssignedTask = async (req: Request, res: Response) => {
   const self = await selfEmployee(req);
@@ -1286,19 +1340,30 @@ export const createMyAssignedTask = async (req: Request, res: Response) => {
       res.status(400).json({ message: input.error });
       return;
     }
-    const team = new Set((await teamOf(me)).map((p) => p._uuid));
+    const [teamList, boss] = await Promise.all([teamOf(me), req.body?.follow_boss === true ? bossOf(me) : null]);
+    const team = new Set(teamList.map((p) => p._uuid));
     if (input.assigneeIds.some((id) => !team.has(id))) {
       await t.rollback();
       res.status(403).json({ message: "ມອບໝາຍໄດ້ສະເພາະລູກທີມຂອງເຈົ້າ (ຕາມໂຄງຮ່າງ)" });
       return;
     }
-    const row = await Task.create({ ...input.values, ...input.flags, status: TASK_PENDING, assigned_by_employee_id: me }, { transaction: t });
+    if (req.body?.follow_boss === true && !boss) {
+      await t.rollback();
+      res.status(400).json({ message: "ບໍ່ພົບຫົວໜ້າຂອງເຈົ້າໃນໂຄງຮ່າງ — ເພີ່ມຜູ້ຕິດຕາມບໍ່ໄດ້" });
+      return;
+    }
+    const row = await Task.create(
+      { ...input.values, ...input.flags, status: TASK_PENDING, assigned_by_employee_id: me, follower_employee_id: boss?._uuid ?? null },
+      { transaction: t }
+    );
     const added = await syncAssignees(row._uuid, input.assigneeIds, input.leadId, t);
     await syncItems(row._uuid, input.items, t);
     await logTask(row._uuid, "create", { employee_id: me }, {}, t);
     await t.commit();
     await notifyAssigned(row, added, null, fullName(self.employee));
-    res.status(200).json({ message: `ມອບໝາຍວຽກແລ້ວ — ແຈ້ງເຕືອນ ${added.length} ຄົນ`, data: await presentForApp(row._uuid) });
+    if (boss) await notifyFollower(row, boss._uuid, fullName(self.employee));
+    const message = `ມອບໝາຍວຽກແລ້ວ — ແຈ້ງເຕືອນ ${added.length} ຄົນ${boss ? ` · ${fullName(boss)} ຕິດຕາມ` : ""}`;
+    res.status(200).json({ message, data: await presentForApp(row._uuid) });
   } catch (error) {
     await t.rollback();
     sendError(res, error, "Error assigning task");
@@ -1328,8 +1393,10 @@ export const updateMyAssignedTaskStatus = async (req: Request<{ id: string }>, r
       await row.update({ ...statusFields(row, status), updatedAt: new Date() });
       await logTask(row._uuid, "update", { employee_id: me }, { fields: ["status"], status });
       const assignees = await TaskAssignee.findAll({ where: { task_id: row._uuid }, attributes: ["employee_id"], raw: true });
-      await notify(assignees.map((a: any) => ({
-        employee_id: Number(a.employee_id),
+      // ຜູ້ຮັບຜິດຊອບ + ຜູ້ຕິດຕາມ (ຫົວໜ້າຂອງຂ້ອຍ)
+      const ids = [...new Set([...assignees.map((a: any) => Number(a.employee_id)), Number(row.follower_employee_id) || 0])].filter((id) => id > 0 && id !== me);
+      await notify(ids.map((employee_id) => ({
+        employee_id,
         type: "task",
         title: status === TASK_DONE ? "✅ ວຽກສຳເລັດແລ້ວ" : `📋 ວຽກ: ${STATUS_TEXT[status]}`,
         body: `${row.title}\n${fullName(self.employee)} ປ່ຽນສະຖານະເປັນ "${STATUS_TEXT[status]}"`,
@@ -1341,6 +1408,41 @@ export const updateMyAssignedTaskStatus = async (req: Request<{ id: string }>, r
     res.status(200).json({ message: `ປ່ຽນສະຖານະເປັນ "${STATUS_TEXT[status]}" ແລ້ວ`, data: await presentForApp(row._uuid) });
   } catch (error) {
     sendError(res, error, "Error updating assigned task status");
+  }
+};
+
+/**
+ * PUT /task/me/assigned/:id/follower { on } — ສະເພາະຫົວໜ້າທີ່ມອບໝາຍ: on = ໃຫ້ຫົວໜ້າຂັ້ນ 1 ຂອງຕົນເອງ (ຕອນນີ້) ຕິດຕາມ (ແຈ້ງເຕືອນຫົວໜ້າ),
+ * off = ເອົາຜູ້ຕິດຕາມອອກ. ຄືນວຽກທີ່ອັບເດດແລ້ວ
+ */
+export const setMyTaskFollower = async (req: Request<{ id: string }>, res: Response) => {
+  try {
+    const self = await selfEmployee(req);
+    if ("code" in self) {
+      res.status(self.code).json({ message: self.message });
+      return;
+    }
+    const me = self.employee._uuid;
+    const row = await assignedTask(me, Number(decodeId(req)));
+    if (!row) {
+      res.status(404).json({ message: "ບໍ່ພົບວຽກທີ່ເຈົ້າມອບໝາຍ" });
+      return;
+    }
+    const on = req.body?.on === true;
+    const boss = on ? await bossOf(me) : null;
+    if (on && !boss) {
+      res.status(400).json({ message: "ບໍ່ພົບຫົວໜ້າຂອງເຈົ້າໃນໂຄງຮ່າງ — ເພີ່ມຜູ້ຕິດຕາມບໍ່ໄດ້" });
+      return;
+    }
+    const next = boss?._uuid ?? null;
+    if (next !== (Number(row.follower_employee_id) || null)) {
+      await row.update({ follower_employee_id: next, updatedAt: new Date() });
+      await logTask(row._uuid, "update", { employee_id: me }, { fields: ["follower"] });
+      if (boss) await notifyFollower(row, boss._uuid, fullName(self.employee));
+    }
+    res.status(200).json({ message: boss ? `${fullName(boss)} ຕິດຕາມວຽກນີ້ແລ້ວ` : "ເອົາຜູ້ຕິດຕາມອອກແລ້ວ", data: await presentForApp(row._uuid) });
+  } catch (error) {
+    sendError(res, error, "Error setting task follower");
   }
 };
 
