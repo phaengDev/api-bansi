@@ -28,7 +28,6 @@ exports.AI_WINDOWS = [
     { id: "creditClassification", path: "/credit/classification", name: "ຈັດຊັ້ນໜີ້ ແລະ ເງິນແຮ" },
     { id: "creditReports", path: "/credit/reports", name: "ລາຍງານສິນເຊື່ອ", tabs: { portfolio: "ພອດໂຟລິໂອ", aging: "ຕາມອາຍຸໜີ້", byProduct: "ຕາມຜະລິດຕະພັນ", byOfficer: "ຕາມພະນັກງານສິນເຊື່ອ", officers: "ຜົນງານພະນັກງານສິນເຊື່ອ", byClass: "ຕາມຊັ້ນໜີ້", classes: "ປະຫວັດຈັດຊັ້ນໜີ້", disbursements: "ການປ່ອຍກູ້", collections: "ການຮັບຊຳລະ", due: "ກຳນົດເກັບເງິນ", autoDebit: "ລາຍການຕັດບັນຊີອັດຕະໂນມັດ", applications: "ຄຳຮ້ອງ ແລະ ການອະນຸມັດ", income: "ລາຍຮັບ ແລະ ກຳໄລ ລາຍເດືອນ", cancelled: "ລາຍການທີ່ຍົກເລີກ", waivers: "ການຍົກເວັ້ນຄ່າປັບ", restructures: "ການປັບໂຄງສ້າງ", writeoffs: "ໜີ້ສູນ", collaterals: "ທະບຽນຫຼັກຊັບ", followups: "ບັນທຶກການຕິດຕາມ" } },
     { id: "creditSettings", path: "/credit/settings", name: "ຕັ້ງຄ່າສິນເຊື່ອ", tabs: { products: "ຜະລິດຕະພັນສິນເຊື່ອ", rules: "ການຈັດຊັ້ນໜີ້" } },
-    { id: "crmOverview", path: "/crm/overview", name: "ພາບລວມ CRM" },
     { id: "crmQuotes", path: "/crm/quotations", name: "ໃບສະເໜີລາຄາ" },
     { id: "employees", path: "/hr/employees", name: "ພະນັກງານ" },
     { id: "movements", path: "/hr/movements", name: "ການເຄື່ອນໄຫວພະນັກງານ" },

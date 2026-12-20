@@ -85,7 +85,7 @@ export const AI_SOURCES: AiSource[] = [
     about: "Work waiting for accounting: payrolls sent by HR to pay, approved salary advances to pay out, repayments to confirm." },
 
   // ---------------- ລູກໜີ້ / ເຈົ້າໜີ້
-  { key: "partners", label: "ລູກຄ້າ ແລະ ຜູ້ສະໜອງ", module: ["accounting", "crm"], menus: ["/account/receivable", "/account/payable", "/account/journal", "/crm/quotations", "/crm/overview"], method: "GET", path: "/partner/fetch",
+  { key: "partners", label: "ລູກຄ້າ ແລະ ຜູ້ສະໜອງ", module: ["accounting", "crm"], menus: ["/account/receivable", "/account/payable", "/account/journal", "/crm/quotations"], method: "GET", path: "/partner/fetch",
     about: "Customers and suppliers (partner_type 1 customer, 2 supplier, 3 both) with outstanding balance in LAK and number of open documents." },
   { key: "invoices_bills", label: "ໃບແຈ້ງໜີ້ / ໃບບິນ", module: "accounting", menus: ["/account/receivable", "/account/payable"], method: "POST", path: "/partner-doc/fetch",
     about: `Customer invoices (kind 1, receivables) or supplier bills (kind 2, payables) with lines, partner, payments applied, currency and remaining amount. params: kind (required: 1 or 2), partner_id?, open_only? (1 = unpaid only), status?, start_date?, end_date?.` },
@@ -187,7 +187,7 @@ export const AI_SOURCES: AiSource[] = [
     about: "Credit products with rate, term, amount limits and rules." },
 
   // ---------------- CRM
-  { key: "crm_summary", label: "ພາບລວມ CRM", module: "crm", menus: ["/crm/overview", "/crm/quotations"], method: "GET", path: "/crm/summary",
+  { key: "crm_summary", label: "ລາຍງານການຂາຍ CRM", module: "crm", menus: ["/crm/quotations"], method: "GET", path: "/crm/summary",
     about: "Quotation totals per status and currency, follow-ups due, 12-month win rate, per salesperson. params: scope? (mine | all)." },
   { key: "crm_quotes", label: "ໃບສະເໜີລາຄາ", module: "crm", menus: ["/crm/quotations"], method: "GET", path: "/crm/quote/fetch",
     about: "Quotations the user can see with status (1 draft, 2 following, 3 won, 4 lost, 5 on hold), customer, amount, next follow-up. params: scope? (mine | all), status?, partner_id?." },

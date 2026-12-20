@@ -380,7 +380,6 @@ const ACCOUNT_MENUS = [
   { name_la: "ຈັດຊັ້ນໜີ້ ແລະ ເງິນແຮ", name_en: "Classification & provisions", name_cn: "分类与拨备", icons: "fa-solid fa-layer-group", path: "/credit/classification" },
   { name_la: "ລາຍງານສິນເຊື່ອ", name_en: "Credit reports", name_cn: "信贷报表", icons: "fa-solid fa-chart-column", path: "/credit/reports" },
   // CRM (2026-12-10) — ໃບສະເໜີລາຄາ ແລະ ການຕິດຕາມລູກຄ້າ
-  { name_la: "ພາບລວມ CRM", name_en: "CRM overview", name_cn: "客户关系概览", icons: "fa-solid fa-chart-line", path: "/crm/overview" },
   { name_la: "ໃບສະເໜີລາຄາ", name_en: "Quotations", name_cn: "报价单", icons: "fa-solid fa-file-signature", path: "/crm/quotations" },
   // ການລາອອກ (2026-12-18) — ຄຳຂໍຈາກ app / HR ບັນທຶກ, ເງິນຊົດເຊີຍ, ຈ່າຍຄືນມື້ລາ (ມີຜູ້ອະນຸມັດ)
   { name_la: "ການລາອອກ", name_en: "Resignations", name_cn: "离职", icons: "fa-solid fa-door-open", path: "/hr/resignations" },
@@ -437,6 +436,9 @@ export const seedCompanyDefaults = async () => {
   // ຊື່ເກົ່າ "ຄຳຮ້ອງ ແລະ ສັນຍາ" → "ສັນຍາສິນເຊື່ອ" (ຄຳຮ້ອງແຍກເປັນເມນູຂອງຕົນເອງແລ້ວ) — ສະເພາະເມື່ອຍັງເປັນຊື່ເດີມ
   await MainMenu.update({ name_la: "ສັນຍາສິນເຊື່ອ", name_en: "Credit contracts", name_cn: "信贷合同" } as any,
     { where: { types: 2, path: "/credit/contracts", name_la: "ຄຳຮ້ອງ ແລະ ສັນຍາ" } });
+  // ເມນູ "ພາບລວມ CRM" ຖືກຖອນ (2026-12-20) — ຊ້ຳກັບແທັບ ລາຍງານການຂາຍ ໃນໜ້າຕ່າງ ໃບສະເໜີລາຄາ (_uuid ເກົ່າໃນ menu_access ຖືກຂ້າມເອງ)
+  const dropped = await MainMenu.destroy({ where: { types: 2, path: "/crm/overview" } });
+  if (dropped) console.log(`🧹 tbl_main_menu: removed ${dropped} CRM overview menu`);
 
   await seedAccountingSettings();
   // ລະຫັດບັນຊີເງິນຄັງທີ່ຍັງຫວ່າງ — ຂອງແຕ່ລະບໍລິສັດ (seedHrDefaults ເປັນຂອງກາງ ຢູ່ seedDefaults)

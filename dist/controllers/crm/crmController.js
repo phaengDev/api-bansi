@@ -94,7 +94,7 @@ exports.STATUS_TEXT = { 1: "ຮ່າງ", 2: "ກຳລັງຕິດຕາມ
 /** ລະດັບຜູ້ໃຊ້ "ສູງສຸດ" — ເຫັນໃບສະເໜີລາຄາຂອງທຸກຄົນ */
 const TOP_USER_TYPE = 1;
 /** ມີເມນູໃດໜຶ່ງນີ້ = ເຫັນທຸກໃບຂອງບໍລິສັດ ແລະ ຈັດການທີມໄດ້ */
-exports.CRM_MENUS = ["/crm/quotations", "/crm/overview"];
+exports.CRM_MENUS = ["/crm/quotations"];
 /** ການຕິດຕາມທີ່ຜູ້ໃຊ້ບັນທຶກເອງ (ອັນອື່ນ — create, send, status — ລະບົບບັນທຶກ ລຶບບໍ່ໄດ້) */
 exports.USER_KINDS = ["call", "meeting", "email", "message", "visit", "note"];
 const OUTCOMES = [1, 2, 3, 4];

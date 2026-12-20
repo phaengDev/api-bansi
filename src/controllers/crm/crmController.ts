@@ -58,7 +58,7 @@ export const STATUS_TEXT: Record<number, string> = { 1: "ຮ່າງ", 2: "ກ�
 /** ລະດັບຜູ້ໃຊ້ "ສູງສຸດ" — ເຫັນໃບສະເໜີລາຄາຂອງທຸກຄົນ */
 const TOP_USER_TYPE = 1;
 /** ມີເມນູໃດໜຶ່ງນີ້ = ເຫັນທຸກໃບຂອງບໍລິສັດ ແລະ ຈັດການທີມໄດ້ */
-export const CRM_MENUS = ["/crm/quotations", "/crm/overview"];
+export const CRM_MENUS = ["/crm/quotations"];
 /** ການຕິດຕາມທີ່ຜູ້ໃຊ້ບັນທຶກເອງ (ອັນອື່ນ — create, send, status — ລະບົບບັນທຶກ ລຶບບໍ່ໄດ້) */
 export const USER_KINDS = ["call", "meeting", "email", "message", "visit", "note"];
 const OUTCOMES = [1, 2, 3, 4];
