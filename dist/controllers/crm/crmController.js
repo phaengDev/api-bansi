@@ -36,7 +36,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.scheduleCrmReminders = exports.remindDueFollowUps = exports.getCrmSummary = exports.updateFollowers = exports.deleteActivity = exports.updateActivity = exports.addActivity = exports.recordActivity = exports.changeQuoteStatus = exports.applyStatus = exports.ACTIONS = exports.deleteQuote = exports.updateQuote = exports.createQuote = exports.quoteName = exports.getQuote = exports.getQuotes = exports.activitiesInclude = exports.lastActivities = exports.presentQuote = exports.followerInclude = exports.quoteIncludes = exports.ownerInclude = exports.partnerInclude = exports.personOf = exports.employeeAttrs = exports.loadVisible = exports.loadVisibleById = exports.managerOf = exports.viewerOf = exports.rollback = exports.quietly = exports.fail = exports.CrmError = exports.idList = exports.text = exports.WORKING = exports.USER_KINDS = exports.CRM_MENUS = exports.STATUS_TEXT = exports.OPEN_STATUSES = exports.QUOTE_ON_HOLD = exports.QUOTE_LOST = exports.QUOTE_WON = exports.QUOTE_FOLLOWING = exports.QUOTE_DRAFT = void 0;
+exports.scheduleCrmReminders = exports.remindDueFollowUps = exports.updateFollowers = exports.deleteActivity = exports.updateActivity = exports.addActivity = exports.recordActivity = exports.changeQuoteStatus = exports.applyStatus = exports.ACTIONS = exports.deleteQuote = exports.updateQuote = exports.createQuote = exports.quoteName = exports.getQuote = exports.getQuotes = exports.activitiesInclude = exports.lastActivities = exports.presentQuote = exports.followerInclude = exports.quoteIncludes = exports.ownerInclude = exports.partnerInclude = exports.personOf = exports.employeeAttrs = exports.loadVisible = exports.loadVisibleById = exports.visibleWhere = exports.teamWhere = exports.managerOf = exports.viewerOf = exports.rollback = exports.quietly = exports.fail = exports.CrmError = exports.idList = exports.text = exports.WORKING = exports.USER_KINDS = exports.CRM_MENUS = exports.STATUS_TEXT = exports.OPEN_STATUSES = exports.QUOTE_ON_HOLD = exports.QUOTE_LOST = exports.QUOTE_WON = exports.QUOTE_FOLLOWING = exports.QUOTE_DRAFT = void 0;
 const sequelize_1 = require("sequelize");
 const moment_1 = __importDefault(require("moment"));
 const database_1 = __importDefault(require("../../config/database"));
@@ -76,8 +76,7 @@ const plans_1 = require("../../utils/plans");
  * - DELETE /crm/activity/:id                                    ລຶບການຕິດຕາມທີ່ຕົນເອງບັນທຶກ (ຫຼື ຜູ້ມີສິດລຶບ)
  * - PUT  /crm/quote/:id/followers { employee_ids }              ຜູ້ຕິດຕາມນຳ — ຄົນທີ່ເພີ່ມໃໝ່ໄດ້ຮັບແຈ້ງເຕືອນ
  * - DELETE /crm/quote/:id                                       ລຶບໄດ້ສະເພາະຮ່າງທີ່ບໍ່ເຄີຍສົ່ງ (ອັນທີ່ສົ່ງແລ້ວ = ຍົກເລີກ)
- * - GET  /crm/summary?scope=&team_id=&project_id=               ພາບລວມ: ຍອດຕາມສະຖານະ, ຕ້ອງຕິດຕາມມື້ນີ້ / ກາຍກຳນົດ, ອັດຕາປິດໄດ້,
- *                                                               ຕາມທີມ, ເວລາສະເລ່ຍໃນແຕ່ລະຂັ້ນ
+ * - GET  /crm/summary                                          ລາຍງານການຂາຍ — crmReport.ts
  * ເຫັນໄດ້ (ເວັບ): ຜູ້ມີເມນູ CRM (CRM_MENUS) ຫຼື ລະດັບ "ສູງສຸດ" ເຫັນທຸກໃບຂອງບໍລິສັດ (scope=mine = ກັ່ນສະເພາະຂອງຕົນ);
  * ຄົນອື່ນ (ເຊັ່ນ ຜູ້ຕິດຕາມທີ່ບໍ່ມີເມນູ ເປີດຈາກແຈ້ງເຕືອນ) ເຫັນສະເພາະໃບທີ່ຕົນສ້າງ / ຮັບຜິດຊອບ / ຕິດຕາມ.
  * ທຸກການປ່ຽນສະຖານະ ບັນທຶກເສັ້ນທາງ (crmStages.moveStage). ທີມ = crmTeamController.
@@ -196,6 +195,7 @@ const teamWhere = (value) => {
     const id = Number(value);
     return Number.isInteger(id) && id > 0 ? { team_id: id } : null;
 };
+exports.teamWhere = teamWhere;
 /** ເງື່ອນໄຂໃບທີ່ເຫັນໄດ້ — scope "mine" = ສະເພາະທີ່ກ່ຽວກັບຕົນເອງ ເຖິງຈະເຫັນທັງໝົດໄດ້ */
 const visibleWhere = async (viewer, scope) => {
     if (viewer.shared && scope !== "mine")
@@ -209,10 +209,11 @@ const visibleWhere = async (viewer, scope) => {
     }
     return { [sequelize_1.Op.or]: ors };
 };
+exports.visibleWhere = visibleWhere;
 /** ໃບທີ່ຜູ້ໃຊ້ເຫັນໄດ້ — ບໍ່ພົບ / ບໍ່ມີສິດເຫັນ = 404 (ບໍ່ບອກວ່າມີຢູ່) */
 const loadVisibleById = async (id, viewer, t) => {
     const row = Number.isInteger(id) && id > 0
-        ? await crm_1.default.findOne({ where: { [sequelize_1.Op.and]: [{ _uuid: id }, await visibleWhere(viewer, "all")] }, transaction: t, ...(t ? { lock: t.LOCK.UPDATE } : {}) })
+        ? await crm_1.default.findOne({ where: { [sequelize_1.Op.and]: [{ _uuid: id }, await (0, exports.visibleWhere)(viewer, "all")] }, transaction: t, ...(t ? { lock: t.LOCK.UPDATE } : {}) })
         : null;
     if (!row)
         throw new CrmError("ບໍ່ພົບໃບສະເໜີລາຄາ", 404);
@@ -284,14 +285,14 @@ exports.activitiesInclude = {
 const getQuotes = async (req, res) => {
     try {
         const viewer = await (0, exports.viewerOf)(req);
-        const ands = [await visibleWhere(viewer, req.query.scope)];
+        const ands = [await (0, exports.visibleWhere)(viewer, req.query.scope)];
         const status = Number(req.query.status);
         if (status > 0)
             ands.push({ status });
         const partnerId = Number(req.query.partner_id);
         if (partnerId > 0)
             ands.push({ partner_id: partnerId });
-        const team = teamWhere(req.query.team_id);
+        const team = (0, exports.teamWhere)(req.query.team_id);
         if (team)
             ands.push(team);
         const rows = await crm_1.default.findAll({
@@ -776,7 +777,7 @@ const updateActivity = async (req, res) => {
         if (!activity || !exports.USER_KINDS.includes(activity.kind))
             throw new CrmError("ບໍ່ພົບການຕິດຕາມ", 404);
         const quote = await crm_1.default.findOne({
-            where: { [sequelize_1.Op.and]: [{ _uuid: activity.quote_id }, await visibleWhere(viewer, "all")] }, transaction: t, lock: t.LOCK.UPDATE,
+            where: { [sequelize_1.Op.and]: [{ _uuid: activity.quote_id }, await (0, exports.visibleWhere)(viewer, "all")] }, transaction: t, lock: t.LOCK.UPDATE,
         });
         if (!quote)
             throw new CrmError("ບໍ່ພົບການຕິດຕາມ", 404);
@@ -848,7 +849,7 @@ const deleteActivity = async (req, res) => {
         if (!activity || !exports.USER_KINDS.includes(activity.kind))
             throw new CrmError("ບໍ່ພົບການຕິດຕາມ", 404);
         const quote = await crm_1.default.findOne({
-            where: { [sequelize_1.Op.and]: [{ _uuid: activity.quote_id }, await visibleWhere(viewer, "all")] }, transaction: t, lock: t.LOCK.UPDATE,
+            where: { [sequelize_1.Op.and]: [{ _uuid: activity.quote_id }, await (0, exports.visibleWhere)(viewer, "all")] }, transaction: t, lock: t.LOCK.UPDATE,
         });
         if (!quote)
             throw new CrmError("ບໍ່ພົບການຕິດຕາມ", 404);
@@ -903,113 +904,6 @@ const updateFollowers = async (req, res) => {
     }
 };
 exports.updateFollowers = updateFollowers;
-// ── ພາບລວມ ───────────────────────────────────────────────────────────────────────────
-/**
- * GET /crm/summary?scope=mine|all&team_id=&project_id= — ຍອດຕາມສະຖານະ (ແຍກສະກຸນ), ຕ້ອງຕິດຕາມ, ອັດຕາປິດໄດ້ 12 ເດືອນ, ຕາມພະນັກງານ, ຕາມທີມ,
- * ເວລາສະເລ່ຍທີ່ໃບຢູ່ແຕ່ລະຂັ້ນ (ຊ່ວງທີ່ອອກແລ້ວ 12 ເດືອນ) ແລະ ສະເລ່ຍຈາກສ້າງ → ປິດໄດ້.
- * ເລືອກໂປຣເຈັກ = ມີ stages: ຈຳນວນ + ຍອດ + ເວລາສະເລ່ຍ ຂອງແຕ່ລະຂັ້ນຕອນຂອງໂປຣເຈັກນັ້ນ
- */
-const getCrmSummary = async (req, res) => {
-    try {
-        const viewer = await (0, exports.viewerOf)(req);
-        const ands = [await visibleWhere(viewer, req.query.scope)];
-        const teamFilter = teamWhere(req.query.team_id);
-        if (teamFilter)
-            ands.push(teamFilter);
-        const projectId = Number(req.query.project_id) || 0;
-        if (projectId)
-            ands.push({ project_id: projectId });
-        const rows = await crm_1.default.findAll({
-            where: { [sequelize_1.Op.and]: ands },
-            attributes: ["_uuid", "quote_no", "title", "partner_id", "status", "total", "currency_id", "next_follow_up", "owner_id", "team_id", "project_id", "stage_id", "status_at", "quote_date", "createdbyid", "createdAt"],
-            include: [exports.partnerInclude, exports.ownerInclude, exports.followerInclude, crmTeams_1.teamInclude, crmProjects_1.projectInclude, crmProjects_1.stageInclude],
-            order: [["next_follow_up", "ASC"], ["_uuid", "DESC"]],
-        });
-        const today = (0, workCalendar_1.todayLao)();
-        const yearAgo = (0, moment_1.default)(today).subtract(12, "months").format("YYYY-MM-DD");
-        const byStatus = {};
-        const owners = new Map();
-        const teams = new Map();
-        let won = 0;
-        let lost = 0;
-        let wonSeconds = 0;
-        const wonTotals = {};
-        for (const r of rows) {
-            const status = Number(r.status);
-            const slot = (byStatus[status] ?? (byStatus[status] = { count: 0, totals: {} }));
-            slot.count += 1;
-            const currency = String(r.currency_id ?? "");
-            slot.totals[currency] = (slot.totals[currency] ?? 0) + Number(r.total);
-            const closedRecently = r.status_at && (0, moment_1.default)(r.status_at).format("YYYY-MM-DD") >= yearAgo;
-            const isOpen = exports.OPEN_STATUSES.includes(status);
-            if (status === exports.QUOTE_WON && closedRecently) {
-                won += 1;
-                wonTotals[currency] = (wonTotals[currency] ?? 0) + Number(r.total);
-                wonSeconds += Math.max(0, (0, moment_1.default)(r.status_at).diff((0, moment_1.default)(r.createdAt), "seconds"));
-            }
-            if (status === exports.QUOTE_LOST && closedRecently)
-                lost += 1;
-            const key = Number(r.owner_id) || 0;
-            const owner = owners.get(key) ?? { owner: (0, exports.personOf)(r.owner), open: 0, won: 0, lost: 0 };
-            if (isOpen)
-                owner.open += 1;
-            if (status === exports.QUOTE_WON && closedRecently)
-                owner.won += 1;
-            if (status === exports.QUOTE_LOST && closedRecently)
-                owner.lost += 1;
-            owners.set(key, owner);
-            const teamKey = Number(r.team_id) || 0;
-            const team = teams.get(teamKey) ?? { team: r.team ?? null, open: 0, won: 0, lost: 0, open_totals: {} };
-            if (isOpen) {
-                team.open += 1;
-                team.open_totals[currency] = (team.open_totals[currency] ?? 0) + Number(r.total);
-            }
-            if (status === exports.QUOTE_WON && closedRecently)
-                team.won += 1;
-            if (status === exports.QUOTE_LOST && closedRecently)
-                team.lost += 1;
-            teams.set(teamKey, team);
-        }
-        const ids = rows.map((r) => r._uuid);
-        const since = (0, moment_1.default)(yearAgo).toDate();
-        const [stageSeconds, projectStages, secondsByStage] = await Promise.all([
-            (0, crmStages_1.averageStageSeconds)(ids, since),
-            projectId ? (0, crmProjects_1.stagesOf)(projectId) : [],
-            projectId ? (0, crmStages_1.averageStageSeconds)(ids, since, "stage_id") : {},
-        ]);
-        const stages = projectStages.map((stage) => {
-            const own = rows.filter((r) => Number(r.stage_id) === Number(stage._uuid));
-            const totals = {};
-            for (const r of own)
-                totals[String(r.currency_id ?? "")] = (totals[String(r.currency_id ?? "")] ?? 0) + Number(r.total);
-            return { stage, count: own.length, totals, avg_seconds: secondsByStage[String(stage._uuid)]?.avg_seconds ?? null };
-        });
-        const due = rows
-            .filter((r) => [exports.QUOTE_FOLLOWING, exports.QUOTE_ON_HOLD].includes(Number(r.status)) && r.next_follow_up && String(r.next_follow_up) <= (0, moment_1.default)(today).add(7, "days").format("YYYY-MM-DD"))
-            .map((r) => (0, exports.presentQuote)(r, viewer));
-        res.status(200).json({
-            data: {
-                by_status: byStatus,
-                win_rate: won + lost ? Math.round((won * 100) / (won + lost)) : null,
-                won_12m: won,
-                won_totals_12m: wonTotals,
-                lost_12m: lost,
-                due,
-                owners: [...owners.values()].sort((a, b) => b.open + b.won - (a.open + a.won)),
-                teams: [...teams.values()].sort((a, b) => (a.team ? 0 : 1) - (b.team ? 0 : 1) || b.open + b.won - (a.open + a.won)),
-                stage_seconds: stageSeconds,
-                ...(projectId ? { stages } : {}),
-                avg_won_seconds: won ? Math.round(wonSeconds / won) : null,
-                top: viewer.top,
-                shared: viewer.shared,
-            },
-        });
-    }
-    catch (error) {
-        (0, exports.fail)(res, error, "Error getting CRM summary");
-    }
-};
-exports.getCrmSummary = getCrmSummary;
 // ── ແຈ້ງເຕືອນມື້ນັດຕິດຕາມ ───────────────────────────────────────────────────────────
 /**
  * ໃບທີ່ຮອດມື້ນັດຕິດຕາມ (ກຳລັງຕິດຕາມ / ພັກທີ່ຮອດມື້ກັບມາຕິດຕາມ) → ແຈ້ງເຈົ້າຂອງ + ຜູ້ຕິດຕາມ + ຜູ້ສ້າງ (ຖ້າຜູກພະນັກງານ)

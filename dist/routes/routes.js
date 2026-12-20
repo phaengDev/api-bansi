@@ -108,6 +108,7 @@ const notificationController_1 = require("../controllers/hr/notificationControll
 const weatherController_1 = require("../controllers/hr/weatherController");
 const translateController_1 = require("../controllers/hr/translateController");
 const crmController_1 = require("../controllers/crm/crmController");
+const crmReport_1 = require("../controllers/crm/crmReport");
 const crmAppController_1 = require("../controllers/crm/crmAppController");
 const crmFileController_1 = require("../controllers/crm/crmFileController");
 const crmFiles_1 = require("../controllers/crm/crmFiles");
@@ -306,7 +307,7 @@ router.post("/bank-rec/save", (0, permission_1.requirePermission)("creates", "up
 router.delete("/bank-rec/:id", (0, permission_1.requirePermission)("deletes"), closingController_1.deleteBankRec);
 // ຊັບສົມບັດຄົງທີ່ — ທະບຽນ, ຄ່າຫຼຸ້ຍຫ້ຽນລາຍເດືອນ, ຈຳໜ່າຍ, ຕາຕະລາງ
 // ================= CRM — ໃບສະເໜີລາຄາ ແລະ ການຕິດຕາມ (ຜູ້ມີເມນູ CRM ເຫັນທຸກໃບ; ຄົນອື່ນເຫັນສະເພາະໃບຂອງຕົນ / ທີ່ຕິດຕາມ)
-router.get("/crm/summary", crmController_1.getCrmSummary);
+router.get("/crm/summary", crmReport_1.getCrmSummary);
 // app ພະນັກງານ: ໃບທີ່ຮັບຜິດຊອບ / ຕິດຕາມ — ເບິ່ງ, ບັນທຶກການຕິດຕາມ / ຄອມເມັນ, ປິດ (ບໍ່ສ້າງ / ແກ້ໄຂ)
 router.get("/crm/me/quotes", crmAppController_1.getMyQuotes);
 router.get("/crm/me/quote/:id", crmAppController_1.getMyQuote);

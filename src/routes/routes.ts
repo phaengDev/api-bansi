@@ -202,9 +202,10 @@ import { announce, getMyNotifications, readAllMyNotifications, readMyNotificatio
 import { getMyWeather } from "../controllers/hr/weatherController";
 import { translateMine } from "../controllers/hr/translateController";
 import {
-  addActivity, changeQuoteStatus, createQuote, deleteActivity, deleteQuote, getCrmSummary, getQuote, getQuotes,
+  addActivity, changeQuoteStatus, createQuote, deleteActivity, deleteQuote, getQuote, getQuotes,
   updateActivity, updateFollowers, updateQuote,
 } from "../controllers/crm/crmController";
+import { getCrmSummary } from "../controllers/crm/crmReport";
 import { addMyQuoteActivity, changeMyQuoteStatus, getMyQuote, getMyQuoteFileLink, getMyQuotes, openCrmFile } from "../controllers/crm/crmAppController";
 import { addQuoteFiles, deleteCrmFile, downloadCrmFile } from "../controllers/crm/crmFileController";
 import { crmFilesUpload } from "../controllers/crm/crmFiles";
