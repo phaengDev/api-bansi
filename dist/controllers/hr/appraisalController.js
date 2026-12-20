@@ -223,6 +223,9 @@ const personRef = (e) => (e ? {
     department: e.department?.depart_name ?? null,
     position: e.position?.position_name ?? null,
 } : null);
+const COUNT_ATTRS = ["status", "ai_at", "excluded_at", "total"];
+/** ເລີ່ມໃຫ້ຄະແນນແລ້ວ (ລວມຮ່າງຂອງຫົວໜ້າ) — ຮອບທີ່ມີຄົນແບບນີ້ ປ່ຽນຊ່ວງວັນທີ / ເກນ ບໍ່ໄດ້ອີກ */
+const isStarted = (r) => Number(r.status) !== appraisal_1.APPRAISAL_WAITING || (r.total !== null && r.total !== undefined);
 /** ຈຳນວນຕາມສະຖານະ — ຄົນທີ່ໝາຍ "ບໍ່ປະເມີນ" ບໍ່ນັບ (ນັບແຍກໃນ excluded) */
 const countsOf = (all) => {
     const rows = all.filter((r) => !r.excluded_at);
@@ -233,6 +236,8 @@ const countsOf = (all) => {
         confirmed: rows.filter((r) => Number(r.status) === appraisal_1.APPRAISAL_CONFIRMED).length,
         analyzed: rows.filter((r) => !!r.ai_at).length,
         excluded: all.length - rows.length,
+        /** ຄົນທີ່ໃຫ້ຄະແນນແລ້ວ — ນັບຄົນທີ່ໝາຍບໍ່ປະເມີນນຳ (ຄະແນນເກົ່າຍັງເກັບໄວ້) */
+        started: all.filter(isStarted).length,
     };
 };
 const roundOut = (round, rows) => ({
@@ -252,7 +257,7 @@ const getRounds = async (_req, res) => {
     try {
         const rounds = await appraisal_1.AppraisalRound.findAll({ where: { status: { [sequelize_1.Op.ne]: appraisal_1.ROUND_DELETED } }, order: [["start_date", "DESC"], ["_uuid", "DESC"]] });
         const rows = rounds.length
-            ? await appraisal_1.Appraisal.findAll({ where: { round_id: { [sequelize_1.Op.in]: rounds.map((r) => r._uuid) } }, attributes: ["round_id", "status", "ai_at", "excluded_at"], raw: true })
+            ? await appraisal_1.Appraisal.findAll({ where: { round_id: { [sequelize_1.Op.in]: rounds.map((r) => r._uuid) } }, attributes: ["round_id", ...COUNT_ATTRS], raw: true })
             : [];
         res.status(200).json({ data: rounds.map((r) => roundOut(r, rows.filter((a) => Number(a.round_id) === r._uuid))), ai: (0, appraisalAi_1.appraisalAiEnabled)(), grades: exports.GRADES });
     }
@@ -295,6 +300,12 @@ const staffFor = async (end, departmentIds, employeeIds) => {
     return rows.filter((e) => (0, workCalendar_1.employedOn)(e, end));
 };
 const idList = (value) => (Array.isArray(value) ? [...new Set(value.map(Number).filter((n) => Number.isInteger(n) && n > 0))] : []);
+/** ກວດຊ່ວງວັນທີ + ກຳນົດສົ່ງ ຂອງຮອບ — null = ຖືກຕ້ອງ */
+const periodError = (start, end, due) => {
+    if (start > end || (0, moment_1.default)(end).diff((0, moment_1.default)(start), "days") > MAX_ROUND_DAYS)
+        return `ຊ່ວງວັນທີບໍ່ຖືກ (ສູງສຸດ ${MAX_ROUND_DAYS} ມື້)`;
+    return due && due < start ? "ກຳນົດສົ່ງຕ້ອງບໍ່ກ່ອນວັນເລີ່ມ" : null;
+};
 /** POST /appraisal/round { name, start_date, end_date, due_date?, note?, department_ids?, employee_ids?, criteria?: [{ id, weight }] } */
 const createRound = async (req, res) => {
     try {
@@ -306,12 +317,9 @@ const createRound = async (req, res) => {
             res.status(400).json({ message: "ກະລຸນາປ້ອນຊື່ຮອບ ແລະ ຊ່ວງວັນທີ" });
             return;
         }
-        if (start > end || (0, moment_1.default)(end).diff((0, moment_1.default)(start), "days") > MAX_ROUND_DAYS) {
-            res.status(400).json({ message: `ຊ່ວງວັນທີບໍ່ຖືກ (ສູງສຸດ ${MAX_ROUND_DAYS} ມື້)` });
-            return;
-        }
-        if (due && due < start) {
-            res.status(400).json({ message: "ກຳນົດສົ່ງຕ້ອງບໍ່ກ່ອນວັນເລີ່ມ" });
+        const badPeriod = periodError(start, end, due);
+        if (badPeriod) {
+            res.status(400).json({ message: badPeriod });
             return;
         }
         const criteria = roundCriteria(await activeCriteria(), req.body?.criteria);
@@ -357,7 +365,12 @@ const findRound = async (req) => {
     const round = Number.isInteger(id) ? await appraisal_1.AppraisalRound.findByPk(id) : null;
     return round && Number(round.status) !== appraisal_1.ROUND_DELETED ? round : null;
 };
-/** PUT /appraisal/round/:id { name?, due_date?, note?, status? (1 ເປີດ / 2 ປິດ) } */
+const ROUND_FIELDS = ["name", "start_date", "end_date", "due_date", "note", "criteria"];
+/**
+ * PUT /appraisal/round/:id { name?, start_date?, end_date?, due_date?, note?, criteria?: [{ id, weight }], status? (1 ເປີດ / 2 ປິດ) }
+ * ຊ່ວງວັນທີ ແລະ ເກນ ແກ້ໄດ້ສະເພາະຕອນຍັງບໍ່ມີໃຜໃຫ້ຄະແນນ (isStarted); ແກ້ແລ້ວ ບົດວິເຄາະ AI ເກົ່າຖືກລຶບ (ຄິດຈາກຂໍ້ມູນເກົ່າ) ແລະ
+ * ຄົນທີ່ເຂົ້າວຽກຫຼັງວັນສິ້ນສຸດໃໝ່ ອອກຈາກຮອບ. ຊື່, ກຳນົດສົ່ງ, ໝາຍເຫດ ແກ້ໄດ້ຕະຫຼອດທີ່ຮອບຍັງເປີດ
+ */
 const updateRound = async (req, res) => {
     try {
         const round = await findRound(req);
@@ -365,26 +378,90 @@ const updateRound = async (req, res) => {
             res.status(404).json({ message: "ບໍ່ພົບຮອບປະເມີນ" });
             return;
         }
+        const reject = (message) => {
+            res.status(400).json({ message });
+        };
+        const body = req.body ?? {};
+        const sent = (key) => body[key] !== undefined;
+        const status = Number(body.status);
+        if (ROUND_FIELDS.some(sent) && Number(round.status) !== appraisal_1.ROUND_OPEN)
+            return reject("ຮອບນີ້ປິດແລ້ວ — ເປີດຄືນກ່ອນຈຶ່ງແກ້ໄດ້");
         const patch = {};
-        if (req.body?.name !== undefined) {
-            patch.name = text(req.body.name, 120);
-            if (!patch.name) {
-                res.status(400).json({ message: "ກະລຸນາປ້ອນຊື່ຮອບ" });
-                return;
-            }
+        if (sent("name")) {
+            patch.name = text(body.name, 120);
+            if (!patch.name)
+                return reject("ກະລຸນາປ້ອນຊື່ຮອບ");
         }
-        if (req.body?.due_date !== undefined)
-            patch.due_date = (0, bansiHelpers_1.toDateOnly)(req.body.due_date);
-        if (req.body?.note !== undefined)
-            patch.note = text(req.body.note, 500);
-        const status = Number(req.body?.status);
+        if (sent("note"))
+            patch.note = text(body.note, 500);
+        const start = sent("start_date") ? (0, bansiHelpers_1.toDateOnly)(body.start_date) : String(round.start_date);
+        const end = sent("end_date") ? (0, bansiHelpers_1.toDateOnly)(body.end_date) : String(round.end_date);
+        const due = sent("due_date") ? (0, bansiHelpers_1.toDateOnly)(body.due_date) : round.due_date;
+        if (!start || !end)
+            return reject("ກະລຸນາປ້ອນຊ່ວງວັນທີ");
+        if (sent("start_date") || sent("end_date") || sent("due_date")) {
+            const badPeriod = periodError(start, end, due);
+            if (badPeriod)
+                return reject(badPeriod);
+            Object.assign(patch, { start_date: start, end_date: end, due_date: due });
+        }
+        const moved = start !== String(round.start_date) || end !== String(round.end_date);
+        if (sent("criteria")) {
+            // ເກນທີ່ຮອບນີ້ໃຊ້ຢູ່ ແຕ່ບໍລິສັດປິດ / ລຶບໄປແລ້ວ ຍັງເລືອກໄດ້ (ສຳເນົາຂອງຮອບ)
+            const company = await activeCriteria();
+            const picked = roundCriteria([...company, ...criteriaOf(round).filter((c) => !company.some((x) => x.id === c.id))], body.criteria);
+            if (typeof picked === "string")
+                return reject(picked);
+            const next = JSON.stringify(picked);
+            if (next !== round.criteria)
+                patch.criteria = next;
+        }
         if (status === appraisal_1.ROUND_CLOSED || status === appraisal_1.ROUND_OPEN) {
             patch.status = status;
             patch.closedAt = status === appraisal_1.ROUND_CLOSED ? new Date() : null;
         }
-        await round.update(patch);
-        const rows = await appraisal_1.Appraisal.findAll({ where: { round_id: round._uuid }, attributes: ["status", "ai_at", "excluded_at"], raw: true });
-        res.status(200).json({ message: "ບັນທຶກແລ້ວ", data: roundOut(round, rows) });
+        const recalculated = moved || !!patch.criteria;
+        const notes = [];
+        const t = await appraisal_1.AppraisalRound.sequelize.transaction();
+        try {
+            if (recalculated) {
+                const rows = await appraisal_1.Appraisal.findAll({ where: { round_id: round._uuid }, attributes: ["_uuid", "employee_id", ...COUNT_ATTRS], raw: true, transaction: t, lock: t.LOCK.UPDATE });
+                const started = rows.filter(isStarted).length;
+                if (started) {
+                    await t.rollback();
+                    return reject(`ໃຫ້ຄະແນນແລ້ວ ${started} ຄົນ — ປ່ຽນຊ່ວງວັນທີ ຫຼື ເກນບໍ່ໄດ້`);
+                }
+                let kept = rows;
+                if (end < String(round.end_date)) {
+                    const late = new Set((await employee_1.default.findAll({
+                        where: { _uuid: { [sequelize_1.Op.in]: rows.map((r) => Number(r.employee_id)) }, start_date: { [sequelize_1.Op.gt]: end } }, attributes: ["_uuid"], raw: true, transaction: t,
+                    })).map((e) => Number(e._uuid)));
+                    const out = rows.filter((r) => late.has(Number(r.employee_id)));
+                    if (rows.length && out.length === rows.length) {
+                        await t.rollback();
+                        return reject("ບໍ່ມີພະນັກງານທີ່ເຂົ້າວຽກກ່ອນວັນສິ້ນສຸດນີ້");
+                    }
+                    if (out.length) {
+                        await appraisal_1.Appraisal.destroy({ where: { _uuid: { [sequelize_1.Op.in]: out.map((r) => Number(r._uuid)) } }, transaction: t });
+                        notes.push(`ເອົາອອກ ${out.length} ຄົນ ທີ່ເຂົ້າວຽກຫຼັງວັນສິ້ນສຸດ`);
+                        kept = rows.filter((r) => !late.has(Number(r.employee_id)));
+                    }
+                }
+                const analyzed = kept.filter((r) => r.ai_at).length;
+                if (analyzed) {
+                    await appraisal_1.Appraisal.update({ ai: null, ai_at: null, metrics: null }, { where: { round_id: round._uuid }, transaction: t });
+                    notes.push(`AI ຕ້ອງວິເຄາະໃໝ່ ${analyzed} ຄົນ`);
+                }
+            }
+            await round.update(patch, { transaction: t });
+            await t.commit();
+        }
+        catch (error) {
+            await t.rollback();
+            throw error;
+        }
+        const rows = await appraisal_1.Appraisal.findAll({ where: { round_id: round._uuid }, attributes: COUNT_ATTRS, raw: true });
+        res.status(200).json({ message: ["ບັນທຶກແລ້ວ", ...notes].join(" · "), data: roundOut(round, rows) });
     }
     catch (error) {
         (0, bansiHelpers_1.sendError)(res, error, "Error updating appraisal round");
