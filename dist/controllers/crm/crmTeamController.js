@@ -36,7 +36,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.deleteTeam = exports.updateTeam = exports.createTeam = exports.getTeams = void 0;
+exports.deleteTeam = exports.updateTeam = exports.createTeam = exports.getTeams = exports.joinedPeople = exports.membersInclude = exports.leaderInclude = void 0;
 const sequelize_1 = require("sequelize");
 const moment_1 = __importDefault(require("moment"));
 const database_1 = __importDefault(require("../../config/database"));
@@ -45,6 +45,7 @@ const employee_1 = __importDefault(require("../../models/employee"));
 const bansiHelpers_1 = require("../bansi/bansiHelpers");
 const workCalendar_1 = require("../hr/workCalendar");
 const tenant_1 = require("../../utils/tenant");
+const notificationController_1 = require("../hr/notificationController");
 const crmController_1 = require("./crmController");
 const crmTeams_1 = require("./crmTeams");
 /**
@@ -54,11 +55,12 @@ const crmTeams_1 = require("./crmTeams");
  * - PUT    /crm/team/:id    { name, note?, color?, leader_id?, member_ids?, status? (1 ໃຊ້ຢູ່ | 2 ປິດ) }
  * - DELETE /crm/team/:id                              ລຶບໄດ້ສະເພາະທີມທີ່ຍັງບໍ່ມີໃບ — ມີແລ້ວ = ປິດທີມແທນ (ໃບເກົ່າຢູ່ໃນທີມຄືເດີມ)
  * ຫົວໜ້າ / ສະມາຊິກໃໝ່ຕ້ອງຍັງເຮັດວຽກ; ຄົນເດີມທີ່ລາອອກແລ້ວ ຢູ່ຕໍ່ໄດ້ (ປະຫວັດ). ຫົວໜ້າບໍ່ຢູ່ໃນລາຍຊື່ສະມາຊິກຊ້ຳ
+ * ຄົນທີ່ຖືກເພີ່ມເຂົ້າທີມ / ເປັນຫົວໜ້າໃໝ່ ໄດ້ແຈ້ງເຕືອນ + push (ref crm-team:<id>) — ໃນ app ເຫັນ ແລະ ບັນທຶກການຕິດຕາມໃບຂອງທີມໄດ້ (crmAppController)
  */
 const MAX_MEMBERS = 100;
 const COLOR = /^#[0-9a-f]{6}$/i;
-const leaderInclude = { model: employee_1.default, as: "leader", attributes: crmController_1.employeeAttrs };
-const membersInclude = {
+exports.leaderInclude = { model: employee_1.default, as: "leader", attributes: crmController_1.employeeAttrs };
+exports.membersInclude = {
     model: crm_1.CrmTeamMember, as: "members", separate: true, attributes: ["team_id", "employee_id"],
     include: [{ model: employee_1.default, as: "employee", attributes: crmController_1.employeeAttrs }],
 };
@@ -94,13 +96,44 @@ const presentTeam = (row, stats) => {
         stats: stats ?? { quotes: 0, open: 0, won_12m: 0, open_totals: {} },
     };
 };
+/** ຄົນທີ່ຕ້ອງແຈ້ງ ເມື່ອທີມປ່ຽນຈາກ before → after (self = ຄົນທີ່ແກ້ທີມ ບໍ່ແຈ້ງ) */
+const joinedPeople = (before, after, self) => {
+    const was = new Set([before.leader, ...before.members].map(Number).filter((id) => id > 0));
+    const leader = Number(after.leader) > 0 && Number(after.leader) !== Number(before.leader) ? Number(after.leader) : null;
+    return [
+        ...(leader ? [{ employee_id: leader, lead: true }] : []),
+        ...after.members.filter((id) => !was.has(id)).map((employee_id) => ({ employee_id, lead: false })),
+    ].filter((p) => p.employee_id !== self);
+};
+exports.joinedPeople = joinedPeople;
+const notifyJoined = async (team, before, after, viewer) => {
+    if (Number(team.status) !== crmTeams_1.TEAM_ACTIVE)
+        return;
+    const people = (0, exports.joinedPeople)(before, after, viewer.employeeId);
+    if (!people.length)
+        return;
+    const open = await crm_1.default.count({ where: { team_id: team._uuid, status: { [sequelize_1.Op.in]: crmController_1.OPEN_STATUSES } } });
+    const body = [
+        `ທີມ ${team.name}`,
+        open ? `ທີມມີໃບທີ່ກຳລັງຕິດຕາມ ${open} ໃບ` : null,
+        "ເບິ່ງ ແລະ ບັນທຶກການຕິດຕາມໃບຂອງທີມໄດ້ໃນແອັບ",
+    ].filter(Boolean).join("\n");
+    await (0, notificationController_1.notify)(people.map(({ employee_id, lead }) => ({
+        employee_id,
+        type: "crm",
+        ref: `crm-team:${team._uuid}`,
+        title: lead ? "ທ່ານເປັນຫົວໜ້າທີມຂາຍ 👑" : "ທ່ານຖືກເພີ່ມເຂົ້າທີມຂາຍ 👥",
+        body,
+        push: true,
+    })));
+};
 /** GET /crm/team/fetch?all=1 */
 const getTeams = async (req, res) => {
     try {
         const viewer = await (0, crmController_1.viewerOf)(req);
         const rows = await crm_1.CrmTeam.findAll({
             where: req.query.all === "1" ? {} : { status: crmTeams_1.TEAM_ACTIVE },
-            include: [leaderInclude, membersInclude],
+            include: [exports.leaderInclude, exports.membersInclude],
             order: [["status", "ASC"], ["name", "ASC"]],
         });
         // ຕົວເລກຂອງທີມ = ຍອດລວມຂອງທຸກໃບ — ສະເພາະຜູ້ທີ່ເຫັນທຸກໃບ
@@ -173,6 +206,7 @@ const createTeam = async (req, res) => {
         const row = await crm_1.CrmTeam.create({ ...fields, status: crmTeams_1.TEAM_ACTIVE, createdbyid: viewer.userId, updatedbyid: viewer.userId }, { transaction: t });
         await setMembers(row._uuid, members, t);
         await t.commit();
+        await (0, crmController_1.quietly)(() => notifyJoined(row, { leader: null, members: [] }, { leader: fields.leader_id, members }, viewer));
         res.status(201).json({ data: { _uuid: row._uuid } });
     }
     catch (error) {
@@ -194,10 +228,12 @@ const updateTeam = async (req, res) => {
     try {
         const viewer = await (0, crmController_1.managerOf)(req);
         const row = await loadTeam(req, t);
-        const { fields, members } = await readTeam(req.body, t, row, await memberIdsOf(row._uuid, t));
+        const before = { leader: row.leader_id ? Number(row.leader_id) : null, members: await memberIdsOf(row._uuid, t) };
+        const { fields, members } = await readTeam(req.body, t, row, before.members);
         await row.update({ ...fields, updatedbyid: viewer.userId, updatedAt: new Date() }, { transaction: t });
         await setMembers(row._uuid, members, t);
         await t.commit();
+        await (0, crmController_1.quietly)(() => notifyJoined(row, before, { leader: fields.leader_id, members }, viewer));
         res.status(200).json({ data: { _uuid: row._uuid } });
     }
     catch (error) {

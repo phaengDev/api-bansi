@@ -5,7 +5,7 @@ import jwt from "jsonwebtoken";
 import path from "path";
 import sequelize from "../../config/database";
 import { adminJwtConfig } from "../../config/jwtConfig";
-import CrmQuote, { CrmFollower } from "../../models/crm";
+import CrmQuote, { CrmFollower, CrmQuoteFile, CrmTeam } from "../../models/crm";
 import Users from "../../models/userModel";
 import { accountOfEmployee } from "../../queries/session";
 import { decodeId, sendError } from "../bansi/bansiHelpers";
@@ -13,18 +13,24 @@ import { selfEmployee } from "../hr/attendanceController";
 import { todayLao } from "../hr/workCalendar";
 import {
   activitiesInclude, applyStatus, Author, CrmError, fail, lastActivities, OPEN_STATUSES,
-  presentQuote, quoteIncludes, recordActivity, rollback, Viewer,
+  personOf, presentQuote, quoteIncludes, recordActivity, rollback, Viewer,
 } from "./crmController";
-import { crmFileCounts, crmFilePath, latestCrmFile } from "./crmFiles";
+import { crmFileCounts, crmFilePath, filesInclude, latestCrmFile } from "./crmFiles";
+import { inStageOrder, stagesOf } from "./crmProjects";
 import { stagesInclude } from "./crmStages";
+import { leaderInclude, membersInclude } from "./crmTeamController";
+import { teamIdsOfEmployee } from "./crmTeams";
 
 /**
  * CRM ໃນ app ພະນັກງານ — ເບິ່ງ, ບັນທຶກການຕິດຕາມ / ຄອມເມັນ ແລະ ປິດໃບ (ບໍ່ສ້າງ ແລະ ບໍ່ແກ້ໄຂໃບ — ເຮັດໃນເວັບ):
- * - GET  /crm/me/quotes                     ໃບທີ່ກ່ຽວກັບຕົນເອງທັງໝົດ (ຮັບຜິດຊອບ, ຕິດຕາມ, ສ້າງຈາກບັນຊີເວັບທີ່ຜູກໄວ້)
- * - GET  /crm/me/quote/:id                  ລາຍລະອຽດ + ຜູ້ຕິດຕາມ + ປະຫວັດ + ເສັ້ນທາງ (ຢູ່ແຕ່ລະຂັ້ນດົນປານໃດ)
+ * - GET  /crm/me/quotes                     ໃບທີ່ກ່ຽວກັບຕົນເອງທັງໝົດ (ຮັບຜິດຊອບ, ຕິດຕາມ, ສ້າງຈາກບັນຊີເວັບທີ່ຜູກໄວ້, ໃບຂອງທີມຂາຍທີ່ຕົນຢູ່)
+ *                                            + teams = ທີມທີ່ຕົນເປັນຫົວໜ້າ / ສະມາຊິກ (ທີມທີ່ໃຊ້ຢູ່) ພ້ອມຫົວໜ້າ ແລະ ສະມາຊິກ
+ * - GET  /crm/me/quote/:id                  ລາຍລະອຽດ + ຜູ້ຕິດຕາມ + ປະຫວັດ + ເສັ້ນທາງ (ຢູ່ແຕ່ລະຂັ້ນດົນປານໃດ) + ໄຟລ໌ທັງໝົດ
+ *                                            + project_stages = ຂັ້ນຕອນຂອງໂປຣເຈັກ ຕາມລຳດັບ (app ແຕ້ມເສັ້ນຄວາມຄືບໜ້າ)
  * - POST /crm/me/quote/:id/activity         ບັນທຶກການຕິດຕາມ { kind, note?, outcome?, next_follow_up? } — kind "note" = ຄອມເມັນ
  * - PUT  /crm/me/quote/:id/status           ປິດໃບ { action: won | lost, reason? } — ສະເພາະຜູ້ຮັບຜິດຊອບ / ຜູ້ສ້າງ
- * - GET  /crm/me/quote/:id/file             ລິ້ງເປີດໄຟລ໌ຫຼ້າສຸດທີ່ສົ່ງໃຫ້ລູກຄ້າ (ອາຍຸ 10 ນາທີ) → GET /crm/file/open/:token (ບໍ່ຕ້ອງ login)
+ * - GET  /crm/me/quote/:id/file?file=<id>   ລິ້ງເປີດໄຟລ໌ຂອງໃບ (ບໍ່ສົ່ງ file = ຫຼ້າສຸດ; ອາຍຸ 10 ນາທີ) → GET /crm/file/open/:token (ບໍ່ຕ້ອງ login)
+ * ລູກທີມ / ຫົວໜ້າທີມ ເຫັນທຸກໃບຂອງທີມ ແລະ ບັນທຶກການຕິດຕາມ / ຄອມເມັນໄດ້ (ປິດໃບ = ຜູ້ຮັບຜິດຊອບ / ຜູ້ສ້າງ ຄືເກົ່າ).
  * ກົດເກນດຽວກັບເວັບ (recordActivity / applyStatus ຂອງ crmController). ການຕິດຕາມຈາກ app ເກັບ employee_id ຂອງຜູ້ບັນທຶກ
  * (+ user_id ຂອງບັນຊີເວັບທີ່ຜູກໄວ້ ຖ້າມີ — ເວັບຈຶ່ງເຫັນເປັນຂອງຄົນດຽວກັນ)
  */
@@ -34,20 +40,22 @@ const APP_ACTIONS = ["won", "lost"];
 const FILE_LINK_TTL = "10m";
 const fileLinkSecret = () => createHmac("sha256", adminJwtConfig.secret).update("crm-file-link").digest("hex");
 
-type AppViewer = Viewer & { employeeId: number; userIds: number[] };
+type AppViewer = Viewer & { employeeId: number; userIds: number[]; teamIds: number[] };
 
-/** ພະນັກງານທີ່ເອີ້ນ + ບັນຊີເວັບທີ່ຜູກໄວ້ (ໃບທີ່ສ້າງຈາກບັນຊີນັ້ນ ກໍ່ເປັນຂອງຕົນ) */
+/** ພະນັກງານທີ່ເອີ້ນ + ບັນຊີເວັບທີ່ຜູກໄວ້ (ໃບທີ່ສ້າງຈາກບັນຊີນັ້ນ ກໍ່ເປັນຂອງຕົນ) + ທີມຂາຍທີ່ໃຊ້ຢູ່ ທີ່ຕົນເປັນຫົວໜ້າ / ສະມາຊິກ */
 const appViewerOf = async (req: Request): Promise<AppViewer> => {
   const self = await selfEmployee(req, []);
   if ("code" in self) throw new CrmError(self.message, self.code);
   const employeeId = Number(self.employee._uuid);
-  const [users, account] = await Promise.all([
+  const [users, account, teamIds] = await Promise.all([
     Users.findAll({ where: { employee_id: employeeId }, attributes: ["user_uuid"], raw: true }),
     accountOfEmployee(employeeId),
+    teamIdsOfEmployee(employeeId),
   ]);
   return {
     userId: Number(account?.user_uuid) || 0,
     userIds: (users as any[]).map((u) => Number(u.user_uuid)),
+    teamIds,
     employeeId,
     top: false,
     shared: false,
@@ -57,13 +65,15 @@ const appViewerOf = async (req: Request): Promise<AppViewer> => {
 
 const authorOf = (viewer: AppViewer): Author => ({ userId: viewer.userId || null, employeeId: viewer.employeeId });
 
-/** ໃບທີ່ພະນັກງານເຫັນໄດ້: ຮັບຜິດຊອບ, ເປັນຜູ້ຕິດຕາມ ຫຼື ສ້າງຈາກບັນຊີເວັບຂອງຕົນ (ລະດັບສູງສຸດໃນເວັບ ບໍ່ເຫັນທັງໝົດໃນ app) */
+/** ໃບທີ່ພະນັກງານເຫັນໄດ້: ຮັບຜິດຊອບ, ເປັນຜູ້ຕິດຕາມ, ສ້າງຈາກບັນຊີເວັບຂອງຕົນ ຫຼື ຢູ່ໃນທີມຂາຍຂອງຕົນ
+ *  (ລະດັບສູງສຸດໃນເວັບ ບໍ່ເຫັນທັງໝົດໃນ app) */
 const visibleWhere = async (viewer: AppViewer): Promise<WhereOptions> => {
   const followed = ((await CrmFollower.findAll({ where: { employee_id: viewer.employeeId }, attributes: ["quote_id"], raw: true })) as any[])
     .map((f) => Number(f.quote_id));
   const ors: WhereOptions[] = [{ owner_id: viewer.employeeId }];
   if (followed.length) ors.push({ _uuid: { [Op.in]: followed } });
   if (viewer.userIds.length) ors.push({ createdbyid: { [Op.in]: viewer.userIds } });
+  if (viewer.teamIds.length) ors.push({ team_id: { [Op.in]: viewer.teamIds } });
   return { [Op.or]: ors };
 };
 
@@ -85,7 +95,32 @@ const present = (row: CrmQuote, viewer: AppViewer, files: Map<number, number>, l
   ...presentQuote(row, viewer, last),
   can_close: canClose(row, viewer),
   has_file: !!files.get(row._uuid),
+  file_count: files.get(row._uuid) ?? 0,
+  /** ໃບຂອງທີມຂາຍທີ່ຂ້ອຍຢູ່ */
+  my_team: !!row.team_id && viewer.teamIds.includes(Number(row.team_id)),
 });
+
+/** ທີມຂາຍຂອງຂ້ອຍ (ທີມທີ່ໃຊ້ຢູ່): ຫົວໜ້າ + ສະມາຊິກ; lead = ຂ້ອຍເປັນຫົວໜ້າ */
+const myTeams = async (viewer: AppViewer) => {
+  if (!viewer.teamIds.length) return [];
+  const rows = await CrmTeam.findAll({
+    where: { _uuid: { [Op.in]: viewer.teamIds } },
+    include: [leaderInclude, membersInclude],
+    order: [["name", "ASC"]],
+  });
+  return rows.map((row) => {
+    const { leader, members = [], _uuid, name, color, note, leader_id }: any = row.get({ plain: true });
+    return {
+      _uuid,
+      name,
+      color,
+      note,
+      leader: personOf(leader),
+      members: members.map((m: any) => personOf(m.employee)).filter(Boolean),
+      lead: Number(leader_id) === viewer.employeeId,
+    };
+  });
+};
 
 /** GET /crm/me/quotes — ທຸກສະຖານະ (app ແຍກແຖບເອງ); ກາຍມື້ນັດ / ມື້ນັດໃກ້ສຸດ ຢູ່ເທິງ */
 export const getMyQuotes = async (req: Request, res: Response) => {
@@ -97,8 +132,8 @@ export const getMyQuotes = async (req: Request, res: Response) => {
       order: [["quote_date", "DESC"], ["_uuid", "DESC"]],
     });
     const ids = rows.map((r) => r._uuid);
-    const [last, files] = await Promise.all([lastActivities(ids), crmFileCounts(ids)]);
-    res.status(200).json({ today: todayLao(), data: rows.map((r) => present(r, viewer, files, last.get(r._uuid))) });
+    const [last, files, teams] = await Promise.all([lastActivities(ids), crmFileCounts(ids), myTeams(viewer)]);
+    res.status(200).json({ today: todayLao(), data: rows.map((r) => present(r, viewer, files, last.get(r._uuid))), teams });
   } catch (error) {
     fail(res, error, "Error getting my quotations");
   }
@@ -111,12 +146,24 @@ export const getMyQuote = async (req: Request<{ id: string }>, res: Response) =>
     const found = await loadMine(req, viewer);
     const row = await CrmQuote.findByPk(found._uuid, {
       include: [
-        ...quoteIncludes(), activitiesInclude, stagesInclude,
+        ...quoteIncludes(), activitiesInclude, stagesInclude, filesInclude,
         { association: "creator", attributes: ["user_uuid", "user_name"] },
         { association: "currency" },
       ],
     });
-    res.status(200).json({ today: todayLao(), data: present(row!, viewer, await crmFileCounts([found._uuid])) });
+    const [counts, stages] = await Promise.all([
+      crmFileCounts([found._uuid]),
+      row!.project_id ? stagesOf(Number(row!.project_id)) : Promise.resolve([]),
+    ]);
+    const { files = [] }: any = row!.get({ plain: true });
+    res.status(200).json({
+      today: todayLao(),
+      data: {
+        ...present(row!, viewer, counts),
+        files: files.map((f: any) => ({ _uuid: f._uuid, original_name: f.original_name, mime_type: f.mime_type, file_size: f.file_size, createdAt: f.createdAt })),
+        project_stages: inStageOrder(stages.map((s) => s.get({ plain: true }) as any)).map((s: any) => ({ _uuid: s._uuid, name: s.name, status: s.status, color: s.color, sort_order: s.sort_order })),
+      },
+    });
   } catch (error) {
     fail(res, error, "Error getting my quotation");
   }
@@ -172,7 +219,10 @@ export const changeMyQuoteStatus = async (req: Request<{ id: string }>, res: Res
 export const getMyQuoteFileLink = async (req: Request<{ id: string }>, res: Response) => {
   try {
     const row = await loadMine(req, await appViewerOf(req));
-    const file = await latestCrmFile(row._uuid);
+    const fileId = Number(req.query.file);
+    const file = Number.isInteger(fileId) && fileId > 0
+      ? await CrmQuoteFile.findOne({ where: { _uuid: fileId, quote_id: row._uuid } })
+      : await latestCrmFile(row._uuid);
     if (!file) throw new CrmError("ໃບນີ້ຍັງບໍ່ມີໄຟລ໌", 404);
     const token = jwt.sign({ f: path.basename(file.file_name), n: file.original_name }, fileLinkSecret(), { algorithm: "HS256", expiresIn: FILE_LINK_TTL });
     res.status(200).json({ url: `/crm/file/open/${token}` });
