@@ -365,6 +365,8 @@ export type LineInput = {
   /** ລາອອກໃນຮອບນີ້: ເງິນຊົດເຊີຍ (ສະກຸນຂອງໃບ) ແລະ ມື້ລາພັກທີ່ຈ່າຍຄືນ (× ຄ່າແຮງຕໍ່ມື້) */
   severance_pay?: number;
   leave_payout_days?: number;
+  /** ຄ່າຊັບສິນທີ່ເສຍຫາຍ / ເສຍ ທີ່ຕ້ອງຫັກເດືອນນີ້ (ສະກຸນຂອງໃບ) — ຫັກບໍ່ເກີນເງິນທີ່ເຫຼືອ */
+  asset_due?: number;
 };
 
 /** ມື້ລາທີ່ຕັດແທນມາຊ້າ: ນາທີ ÷ ນາທີຕໍ່ມື້ ປັດຂຶ້ນເປັນເຄິ່ງມື້ */
@@ -390,7 +392,8 @@ export const lateLeaveDaysOf = (minutes: number, minutesPerDay: number) =>
  *   (ປ້ອນເອງ = ເປັນສະກຸນຂອງໃບ)
  * - ຫັກເງິນເບີກລ່ວງໜ້າ = ງວດຂອງເດືອນ (ຫັກບໍ່ເກີນເງິນທີ່ເຫຼືອ — ສ່ວນທີ່ຫັກບໍ່ໄດ້ຍົກໄປເດືອນໜ້າ) ຫຼື ປ້ອນເອງ (ບໍ່ເກີນຍອດຄ້າງ);
  *   ຫັກຫຼັງອາກອນ ບໍ່ກະທົບ gross / ປກສ / ອາກອນ
- * - net = gross − ປກສ ພະນັກງານ − ອາກອນ − ຫັກອື່ນ − ຫັກເງິນເບີກ
+ * - ຫັກຄ່າຊັບສິນ (ເສຍຫາຍ / ເສຍ) = ຍອດທີ່ HR ໃສ່ຕອນຮັບຄືນ, ຫັກບໍ່ເກີນເງິນທີ່ເຫຼືອຫຼັງຫັກອື່ນ (ສ່ວນທີ່ເກີນ HR ເກັບເງິນສົດ)
+ * - net = gross − ປກສ ພະນັກງານ − ອາກອນ − ຫັກອື່ນ − ຫັກຄ່າຊັບສິນ − ຫັກເງິນເບີກ
  */
 export const computeLine = (line: LineInput, settings: PayrollSettings, minutesPerDay: number, fx: PayFx = BASE_FX) => {
   const dec = fx.decimals;
@@ -492,7 +495,9 @@ export const computeLine = (line: LineInput, settings: PayrollSettings, minutesP
   const sso_employee = ssoEmployee.value;
   const sso_employer = ssoEmployer.value;
   const other_deduction = money(line.other_deduction);
-  const beforeAdvance = round(gross - sso_employee - tax - other_deduction);
+  const beforeAsset = round(gross - sso_employee - tax - other_deduction);
+  const asset_deduction = Math.min(money(line.asset_due), Math.max(0, beforeAsset));
+  const beforeAdvance = round(beforeAsset - asset_deduction);
   const advance_deduction = Number(line.advance_mode) === MODE_MANUAL
     ? Math.min(money(line.advance_deduction), money(line.advance_balance))
     : Math.min(money(line.advance_due), Math.max(0, beforeAdvance));
@@ -501,7 +506,7 @@ export const computeLine = (line: LineInput, settings: PayrollSettings, minutesP
   return {
     basic_salary: basic, base_pay, absence_deduction, late_deduction, allowance, allowance_auto, overtime, shift_allowance, extra_shift_pay, bonus,
     severance_pay, leave_payout, gross,
-    sso_base: fromKip(sso_base_lak), sso_employee, sso_employer, taxable: fromKip(taxable_lak), tax, other_deduction, advance_deduction, net,
+    sso_base: fromKip(sso_base_lak), sso_employee, sso_employer, taxable: fromKip(taxable_lak), tax, other_deduction, asset_deduction, advance_deduction, net,
     gross_lak, sso_base_lak, sso_employee_lak: ssoEmployee.lak, sso_employer_lak: ssoEmployer.lak, taxable_lak, tax_lak,
     late_leave_days, late_leave_type_id: late_leave_days > 0 ? settings.late_leave_type_id : null,
   };

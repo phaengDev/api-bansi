@@ -115,7 +115,7 @@ const reply = async (res: Response, id: number, message: string) => {
  * ເດືອນທຳອິດ (ເລີ່ມຈາກ from, ບໍ່ກ່ອນເດືອນນີ້) ທີ່ໃບເງິນເດືອນສະກຸນຂອງເງິນເບີກ (currencyId, ກີບ = null) ຍັງບໍ່ໄດ້ສົ່ງ / ຈ່າຍ —
  * ເດືອນທີ່ຈ່າຍແລ້ວຫັກຄືນບໍ່ໄດ້ອີກ (ໃບສະກຸນອື່ນຂອງເດືອນນັ້ນບໍ່ກ່ຽວ)
  */
-const openPeriodFrom = async (from: string | null | undefined, currencyId: number | null, t?: Transaction) => {
+export const openPeriodFrom = async (from: string | null | undefined, currencyId: number | null, t?: Transaction) => {
   // ເດືອນເງິນເດືອນຂອງມື້ນີ້ (ວັນຕັດຮອບ — payCycle): ຫຼັງວັນຕັດຮອບ = ເດືອນຖັດໄປ
   const current = await currentPayrollPeriod(t);
   const start = from && from > current ? from : current;

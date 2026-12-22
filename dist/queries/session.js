@@ -11,7 +11,7 @@ const remember_1 = require("./remember");
  */
 const FIELDS = [
     "user_uuid", "user_name", "type_user", "status", "creates", "updates", "deletes", "employee_id", "menu_access",
-    "approve_leave", "approve_correction", "approve_advance", "approve_movement",
+    "approve_leave", "approve_correction", "approve_advance", "approve_movement", "approve_asset",
 ];
 const ACTIVE = 1;
 const accountBy = (column) => (0, remember_1.remember)([userModel_1.default], (id) => userModel_1.default.findOne({ where: { [column]: id, status: ACTIVE }, attributes: [...FIELDS], raw: true }));

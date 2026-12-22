@@ -16,6 +16,7 @@ import { companyDocsDue } from "./companyDocumentController";
 import { pendingMovements } from "./movementController";
 import { pendingResignations } from "./resignationController";
 import { pendingAppraisals } from "./appraisalController";
+import { AssetRequest, REQUEST_APPROVED, REQUEST_PENDING } from "../../models/asset";
 import { currencyFx, fxJson, type PayFx } from "./payCurrency";
 import { payFxOfCompany } from "./payrollRules";
 import { loadTimeline, valueAt } from "./movementTimeline";
@@ -82,7 +83,7 @@ export const getExpiring = async (_req: Request, res: Response) => {
 /** GET /hr/pending — ຈຳນວນຄຳຮ້ອງທີ່ລໍຖ້າ HR (ໜ້າ desktop): ລາພັກ, ແຈ້ງລືມສະແກນ, ເບີກເງິນ (ລໍຖ້າອະນຸມັດ / ລໍຖ້າຈ່າຍ), ການເຄື່ອນໄຫວ */
 export const getHrPending = async (_req: Request, res: Response) => {
   try {
-    const [leave, correction, advance, expiring, companyDocs, movement, resign, appraisal] = await Promise.all([
+    const [leave, correction, advance, expiring, companyDocs, movement, resign, appraisal, asset] = await Promise.all([
       // ລໍຫົວໜ້າທີມຢູ່ = HR ຍັງເຮັດຫຍັງບໍ່ໄດ້ — ບໍ່ນັບ
       LeaveRequest.count({ where: { status: PENDING, [Op.or]: [{ lead_status: null }, { lead_status: { [Op.ne]: LEAD_WAITING } }] } }),
       AttendanceRequest.count({ where: { status: PENDING } }),
@@ -92,6 +93,8 @@ export const getHrPending = async (_req: Request, res: Response) => {
       pendingMovements(),
       pendingResignations(),
       pendingAppraisals(),
+      // ຄຳຂໍເບີກຊັບສິນ: ລໍຖ້າອະນຸມັດ + ອະນຸມັດແລ້ວ ລໍ HR ເບີກໃຫ້
+      AssetRequest.count({ where: { status: { [Op.in]: [REQUEST_PENDING, REQUEST_APPROVED] } } }),
     ]);
     res.status(200).json({
       data: {
@@ -102,6 +105,8 @@ export const getHrPending = async (_req: Request, res: Response) => {
         resign,
         // ການປະເມີນຜົນງານທີ່ຫົວໜ້າສົ່ງມາ ລໍ HR ຢືນຢັນ
         appraisal,
+        // ຄຳຂໍເບີກຊັບສິນທີ່ລໍຖ້າອະນຸມັດ / ລໍເບີກໃຫ້
+        asset,
         // ຈຳນວນຄົນທີ່ມີເອກະສານ / ສັນຍາ ໃກ້ໝົດອາຍຸ
         expiring: new Set(expiring.map((item) => item.employee_id)).size,
         // ເອກະສານບໍລິສັດ ໝົດແລ້ວ / ໝົດພາຍໃນ 60 ມື້

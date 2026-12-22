@@ -28,6 +28,7 @@ import { selfEmployee } from "./attendanceController";
 import { approverUser } from "./movementController";
 import { closeAccountIfResigned } from "./employeeController";
 import { RESIGN_KINDS, RESIGN_KIND_NAMES, RESIGN_KIND_SHORT, leaveLeftAtExit, monthsWorked, severanceOf } from "./resignationRules";
+import { heldCountsOf } from "./assetRules";
 
 /**
  * ການລາອອກ / ເລີກຈ້າງ — ພະນັກງານຂໍຜ່ານ app (ມື້ສຸດທ້າຍ + ເຫດຜົນ) ຫຼື HR ບັນທຶກ (ທຸກເຫດຜົນ ລວມທັງບໍລິສັດເລີກຈ້າງ) →
@@ -254,8 +255,11 @@ export const getResignations = async (req: Request, res: Response) => {
       Resignation.count({ where: { status: RESIGN_PENDING } }),
       canSeeSalary(req),
     ]);
+    // ຊັບສິນທີ່ຍັງບໍ່ສົ່ງຄືນ (ເຕືອນກ່ອນມື້ສຸດທ້າຍ) — ສະເພາະການລາອອກທີ່ຍັງບໍ່ຈົບ ແລະ ທີ່ອອກແລ້ວ
+    const held = await heldCountsOf(rows.filter((r) => ![RESIGN_REJECTED, RESIGN_CANCELLED].includes(Number(r.status))).map((r) => Number(r.employee_id)));
+    const data = (await presentAll(rows, show)).map((item: any, index) => ({ ...item, assets_held: held.get(Number(rows[index].employee_id)) ?? 0 }));
     res.status(200).json({
-      data: await presentAll(rows, show),
+      data,
       can_approve: !!approver,
       my_employee_id: approver?.employee_id ?? null,
       pending,

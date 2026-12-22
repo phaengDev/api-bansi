@@ -139,6 +139,9 @@ PayrollLine.init({
     leave_payout_days: { type: sequelize_1.DataTypes.DECIMAL(5, 1), allowNull: false, defaultValue: 0 },
     leave_payout: money(),
     resignation_id: sequelize_1.DataTypes.INTEGER,
+    // ຫັກຄ່າຊັບສິນທີ່ເສຍຫາຍ / ເສຍ (tbl_asset_issue.deduct_period = ເດືອນນີ້, ສະກຸນດຽວກັບໃບ) — ຫັກຫຼັງອາກອນ ຄືຫັກອື່ນ
+    asset_deduction: money(),
+    asset_note: sequelize_1.DataTypes.STRING(255),
     deduction_mode: mode(),
     sso_mode: mode(),
     tax_mode: mode(),

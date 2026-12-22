@@ -273,6 +273,11 @@ const INDEXES: [string, string, string[], boolean][] = [
   ["tbl_crm_team_member", "uq_crm_team_member", ["team_id", "employee_id"], true],
   ["tbl_crm_team_member", "idx_crm_team_member_employee", ["employee_id"], false],
   ["tbl_crm_quote", "idx_crm_quote_team", ["team_id", "status"], false],
+  // ຊັບສິນທີ່ເບີກໃຫ້ພະນັກງານ: ໃຜຖືຫຍັງຢູ່ / ຫັກເງິນເດືອນຂອງເດືອນ
+  ["tbl_asset_issue", "idx_asset_issue_employee", ["employee_id", "status"], false],
+  ["tbl_asset_issue", "idx_asset_issue_item", ["item_id", "status"], false],
+  ["tbl_asset_issue", "idx_asset_issue_deduct", ["deduct_period", "employee_id"], false],
+  ["tbl_asset_request", "idx_asset_request_employee", ["employee_id", "status"], false],
 ];
 
 /** [ຕາຕະລາງ, ຊື່ constraint, ຖັນ, ຕາຕະລາງປາຍທາງ, ຖັນປາຍທາງ] — sql/fix_tbl_transfer_money_fk.sql */
@@ -383,6 +388,7 @@ const ACCOUNT_MENUS = [
   { name_la: "ໃບສະເໜີລາຄາ", name_en: "Quotations", name_cn: "报价单", icons: "fa-solid fa-file-signature", path: "/crm/quotations" },
   // ການລາອອກ (2026-12-18) — ຄຳຂໍຈາກ app / HR ບັນທຶກ, ເງິນຊົດເຊີຍ, ຈ່າຍຄືນມື້ລາ (ມີຜູ້ອະນຸມັດ)
   { name_la: "ການລາອອກ", name_en: "Resignations", name_cn: "离职", icons: "fa-solid fa-door-open", path: "/hr/resignations" },
+  { name_la: "ຊັບສິນ / ອຸປະກອນ", name_en: "Assets & equipment", name_cn: "资产设备", icons: "fa-solid fa-laptop", path: "/hr/assets" },
   // ການປະເມີນຜົນງານ (2026-12-18) — ຮອບປະເມີນ, AI ວິເຄາະຂໍ້ມູນຈິງ, ຫົວໜ້າໃຫ້ຄະແນນ → HR ຢືນຢັນ
   { name_la: "ປະເມີນຜົນງານ", name_en: "Performance appraisal", name_cn: "绩效考核", icons: "fa-solid fa-ranking-star", path: "/hr/appraisals" },
   // ການປະຊຸມ (2026-12-19) — ນັດປະຊຸມ, ຫ້ອງປະຊຸມ, ການເຂົ້າ, ບົດບັນທຶກ → ປະທານອະນຸມັດ, ວຽກເຂົ້າກະດານມອບໝາຍວຽກ

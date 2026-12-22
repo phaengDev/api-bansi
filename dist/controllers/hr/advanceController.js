@@ -36,7 +36,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.advancePendingCounts = exports.advanceBalances = exports.advanceBalanceOf = exports.closeAdvancesOfResigned = exports.AdvanceMismatch = exports.reversePayrollRepayments = exports.notifyAdvancesSettled = exports.applyPayrollRepayments = exports.deleteAdvanceRepayment = exports.rejectAdvanceRepayment = exports.confirmAdvanceRepayment = exports.repayAdvance = exports.updateAdvanceSchedule = exports.unpayAdvance = exports.payAdvance = exports.cancelAdvance = exports.rejectAdvance = exports.approveAdvance = exports.createAdvance = exports.getAdvance = exports.getAdvances = exports.cancelMyAdvance = exports.createMyAdvance = exports.getMyAdvances = void 0;
+exports.advancePendingCounts = exports.advanceBalances = exports.advanceBalanceOf = exports.closeAdvancesOfResigned = exports.AdvanceMismatch = exports.reversePayrollRepayments = exports.notifyAdvancesSettled = exports.applyPayrollRepayments = exports.deleteAdvanceRepayment = exports.rejectAdvanceRepayment = exports.confirmAdvanceRepayment = exports.repayAdvance = exports.updateAdvanceSchedule = exports.unpayAdvance = exports.payAdvance = exports.cancelAdvance = exports.rejectAdvance = exports.approveAdvance = exports.createAdvance = exports.getAdvance = exports.getAdvances = exports.cancelMyAdvance = exports.createMyAdvance = exports.getMyAdvances = exports.openPeriodFrom = void 0;
 const approvers_1 = require("./approvers");
 const moment_1 = __importDefault(require("moment"));
 const sequelize_1 = require("sequelize");
@@ -155,6 +155,7 @@ const openPeriodFrom = async (from, currencyId, t) => {
         month.add(1, "month");
     return month.format("YYYY-MM");
 };
+exports.openPeriodFrom = openPeriodFrom;
 /** ຍອດທີ່ຕິດຢູ່ຂອງຄົນນີ້: ຄ້າງຄືນ + ລໍຖ້າ/ອະນຸມັດ ທີ່ຍັງບໍ່ໄດ້ຈ່າຍ */
 const exposureOf = async (employeeId, excludeId, t) => {
     const rows = await salaryAdvance_1.default.findAll({
@@ -218,7 +219,7 @@ const getMyAdvances = async (req, res) => {
                 order: [["createdAt", "DESC"], ["_uuid", "DESC"], ...repaymentOrder],
             }),
             (0, payrollRules_1.loadPayrollSettings)(),
-            openPeriodFrom(null, fx.currency_id),
+            (0, exports.openPeriodFrom)(null, fx.currency_id),
             exposureOf(employee._uuid),
         ]);
         // ເງິນສົດທີ່ HR ບັນທຶກວ່າຮັບຄືນ ແຕ່ບັນຊີຍັງບໍ່ຢືນຢັນ — ຍັງບໍ່ສະແດງໃຫ້ພະນັກງານ
@@ -286,7 +287,7 @@ const createMyAdvance = async (req, res) => {
             installments,
             monthly_deduction: monthlyOf(amount, installments, fx.decimals),
             currency_id: fx.currency_id,
-            start_period: await openPeriodFrom(null, fx.currency_id),
+            start_period: await (0, exports.openPeriodFrom)(null, fx.currency_id),
             reason,
             status: PENDING,
             source: FROM_APP,
@@ -401,7 +402,7 @@ const scheduleOf = async (body, fallback, fx) => {
         return { error: `ຈຳນວນງວດຕ້ອງຢູ່ລະຫວ່າງ 1–${MAX_INSTALLMENTS} ເດືອນ` };
     if (wanted && !workCalendar_1.PERIOD.test(wanted))
         return { error: "ເດືອນເລີ່ມຫັກບໍ່ຖືກຕ້ອງ" };
-    return { amount, installments, start_period: await openPeriodFrom(wanted || null, fx.currency_id) };
+    return { amount, installments, start_period: await (0, exports.openPeriodFrom)(wanted || null, fx.currency_id) };
 };
 /** POST /advance/create { employee_id, amount, installments?, start_period?, reason } — HR ບັນທຶກແທນພະນັກງານ (ຖືວ່າອະນຸມັດແລ້ວ, ລໍຖ້າຈ່າຍເງິນ) */
 const createAdvance = async (req, res) => {
@@ -588,7 +589,7 @@ const payAdvance = async (req, res) => {
         }
         await row.update({
             status: payrollRules_1.ADVANCE_ACTIVE, number, account_id: accountId, pay_date: payDate.date,
-            start_period: await openPeriodFrom(row.start_period, row.currency_id ?? null, t), paidbyid: actor, paidAt: new Date(), updatedAt: new Date(),
+            start_period: await (0, exports.openPeriodFrom)(row.start_period, row.currency_id ?? null, t), paidbyid: actor, paidAt: new Date(), updatedAt: new Date(),
         }, { transaction: t });
         // ລົງບັນຊີຄູ່ — ບໍ່ສຳເລັດ (ເຊັ່ນ ຍັງບໍ່ຜູກບັນຊີ, ປີປິດແລ້ວ) = ບໍ່ຈ່າຍ
         if (account)
@@ -679,7 +680,7 @@ const updateAdvanceSchedule = async (req, res) => {
         await row.update({
             monthly_deduction: monthly,
             installments: installments ?? Number(row.installments),
-            start_period: await openPeriodFrom(wanted, row.currency_id ?? null),
+            start_period: await (0, exports.openPeriodFrom)(wanted, row.currency_id ?? null),
             updatedAt: new Date(),
         });
         await syncEmployee(row);

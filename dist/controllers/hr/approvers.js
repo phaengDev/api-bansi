@@ -16,6 +16,7 @@ exports.APPROVAL_FLAGS = {
     advance: "approve_advance",
     movement: "approve_movement",
     resign: "approve_movement",
+    asset: "approve_asset",
 };
 /** ພະນັກງານທີ່ອະນຸມັດປະເພດນີ້ໄດ້ (ບັນຊີໃຊ້ງານຢູ່ + ພະນັກງານຍັງເຮັດວຽກ) */
 const approverIds = async (kind) => {

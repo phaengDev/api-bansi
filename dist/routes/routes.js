@@ -115,6 +115,7 @@ const crmFiles_1 = require("../controllers/crm/crmFiles");
 const crmDocTypeController_1 = require("../controllers/crm/crmDocTypeController");
 const crmProjectController_1 = require("../controllers/crm/crmProjectController");
 const crmTeamController_1 = require("../controllers/crm/crmTeamController");
+const assetController_1 = require("../controllers/hr/assetController");
 const router = (0, express_1.Router)();
 // ================= public — ທຸກ route ທີ່ຢູ່ເທິງ router.use(verifyToken) ບໍ່ຕ້ອງ login
 router.post("/user/login", auth_1.login);
@@ -670,6 +671,28 @@ router.put("/resignation/approve/:id", resignationController_1.approveResignatio
 router.put("/resignation/reject/:id", resignationController_1.rejectResignation);
 router.put("/resignation/cancel/:id", (0, permission_1.requirePermission)("updates"), resignationController_1.cancelResignation);
 router.put("/resignation/:id", (0, permission_1.requirePermission)("updates"), hrHelpers_1.documentUpload, resignationController_1.updateResignation);
+// ຊັບສິນ / ອຸປະກອນ ທີ່ເບີກໃຫ້ພະນັກງານ — HR ເບີກ / ຮັບຄືນ (ເສຍຫາຍ / ເສຍ ຫັກເງິນເດືອນ), ພະນັກງານຢືນຢັນຮັບ ແລະ ຂໍເບີກໃນ app,
+// ຜູ້ມີສິດ approve_asset ອະນຸມັດຄຳຂໍ (ເງິນຫັກເຊື່ອງສຳລັບຜູ້ບໍ່ມີສິດເງິນເດືອນ)
+router.get("/asset/me", assetController_1.getMyAssets);
+router.put("/asset/me/confirm/:id", assetController_1.confirmMyAsset);
+router.post("/asset/me/request", assetController_1.createMyAssetRequest);
+router.put("/asset/me/cancel/:id", assetController_1.cancelMyAssetRequest);
+router.get("/asset/fetch", assetController_1.getAssets);
+router.get("/asset/issues", assetController_1.getAssetIssues);
+router.get("/asset/requests", assetController_1.getAssetRequests);
+router.get("/asset/setting", assetController_1.getAssetSetting);
+router.put("/asset/setting", (0, permission_1.requirePermission)("updates"), assetController_1.saveAssetSetting);
+router.post("/asset/item", (0, permission_1.requirePermission)("creates"), assetController_1.createAssetItem);
+router.put("/asset/item/:id", (0, permission_1.requirePermission)("updates"), assetController_1.updateAssetItem);
+router.delete("/asset/item/:id", (0, permission_1.requirePermission)("deletes"), assetController_1.deleteAssetItem);
+router.post("/asset/issue", (0, permission_1.requirePermission)("creates"), assetController_1.createAssetIssue);
+router.get("/asset/issue/:id/return-info", assetController_1.getAssetReturnInfo);
+router.put("/asset/issue/:id/return", (0, permission_1.requirePermission)("updates"), assetController_1.returnAssetIssue);
+router.put("/asset/issue/:id/undo-return", (0, permission_1.requirePermission)("updates"), assetController_1.undoAssetReturn);
+router.put("/asset/issue/:id", (0, permission_1.requirePermission)("updates"), assetController_1.updateAssetIssue);
+router.delete("/asset/issue/:id", (0, permission_1.requirePermission)("deletes"), assetController_1.deleteAssetIssue);
+router.put("/asset/request/approve/:id", assetController_1.approveAssetRequest);
+router.put("/asset/request/reject/:id", assetController_1.rejectAssetRequest);
 // ການປະເມີນຜົນງານ — ພະນັກງານ (ຜົນຂອງຂ້ອຍ) / ຫົວໜ້າ (ລູກທີມ) ຜ່ານ /appraisal/me…; ສ່ວນ HR ຕ້ອງມີສິດເມນູ ປະເມີນຜົນງານ
 const appraisalMenu = (0, menuAccess_1.requireMenu)("/hr/appraisals", "ທ່ານບໍ່ມີສິດເຂົ້າເມນູ ປະເມີນຜົນງານ");
 router.get("/appraisal/me", appraisalController_1.getMyAppraisals);

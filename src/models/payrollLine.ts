@@ -75,6 +75,8 @@ class PayrollLine extends Model {
   public leave_payout_days!: string;
   public leave_payout!: string;
   public resignation_id!: number | null;
+  public asset_deduction!: string;
+  public asset_note!: string | null;
   public sso_employer!: string;
   public taxable!: string;
   public tax!: string;
@@ -208,6 +210,9 @@ PayrollLine.init(
     leave_payout_days: { type: DataTypes.DECIMAL(5, 1), allowNull: false, defaultValue: 0 },
     leave_payout: money(),
     resignation_id: DataTypes.INTEGER,
+    // ຫັກຄ່າຊັບສິນທີ່ເສຍຫາຍ / ເສຍ (tbl_asset_issue.deduct_period = ເດືອນນີ້, ສະກຸນດຽວກັບໃບ) — ຫັກຫຼັງອາກອນ ຄືຫັກອື່ນ
+    asset_deduction: money(),
+    asset_note: DataTypes.STRING(255),
     deduction_mode: mode(),
     sso_mode: mode(),
     tax_mode: mode(),

@@ -62,6 +62,7 @@ Users.init({
     approve_correction: { type: sequelize_1.DataTypes.TINYINT, allowNull: false, defaultValue: 0 },
     approve_advance: { type: sequelize_1.DataTypes.TINYINT, allowNull: false, defaultValue: 0 },
     approve_movement: { type: sequelize_1.DataTypes.TINYINT, allowNull: false, defaultValue: 0 },
+    approve_asset: { type: sequelize_1.DataTypes.TINYINT, allowNull: false, defaultValue: 0 },
     credit_approve_limit: { type: sequelize_1.DataTypes.DECIMAL(18, 2), allowNull: true, defaultValue: null },
     menu_access: { type: sequelize_1.DataTypes.TEXT, allowNull: true, defaultValue: null },
 }, {

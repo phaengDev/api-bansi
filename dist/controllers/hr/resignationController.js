@@ -64,6 +64,7 @@ const attendanceController_1 = require("./attendanceController");
 const movementController_1 = require("./movementController");
 const employeeController_1 = require("./employeeController");
 const resignationRules_1 = require("./resignationRules");
+const assetRules_1 = require("./assetRules");
 /**
  * ການລາອອກ / ເລີກຈ້າງ — ພະນັກງານຂໍຜ່ານ app (ມື້ສຸດທ້າຍ + ເຫດຜົນ) ຫຼື HR ບັນທຶກ (ທຸກເຫດຜົນ ລວມທັງບໍລິສັດເລີກຈ້າງ) →
  * ຜູ້ມີສິດ approve_movement ອະນຸມັດ (ເວັບ ຫຼື app) → end_date ຂອງພະນັກງານ = ມື້ສຸດທ້າຍ; ມື້ຖັດຈາກມື້ສຸດທ້າຍ ລະບົບຕັ້ງ
@@ -276,8 +277,11 @@ const getResignations = async (req, res) => {
             resignation_1.default.count({ where: { status: resignation_1.RESIGN_PENDING } }),
             (0, salaryAccess_1.canSeeSalary)(req),
         ]);
+        // ຊັບສິນທີ່ຍັງບໍ່ສົ່ງຄືນ (ເຕືອນກ່ອນມື້ສຸດທ້າຍ) — ສະເພາະການລາອອກທີ່ຍັງບໍ່ຈົບ ແລະ ທີ່ອອກແລ້ວ
+        const held = await (0, assetRules_1.heldCountsOf)(rows.filter((r) => ![resignation_1.RESIGN_REJECTED, resignation_1.RESIGN_CANCELLED].includes(Number(r.status))).map((r) => Number(r.employee_id)));
+        const data = (await presentAll(rows, show)).map((item, index) => ({ ...item, assets_held: held.get(Number(rows[index].employee_id)) ?? 0 }));
         res.status(200).json({
-            data: await presentAll(rows, show),
+            data,
             can_approve: !!approver,
             my_employee_id: approver?.employee_id ?? null,
             pending,

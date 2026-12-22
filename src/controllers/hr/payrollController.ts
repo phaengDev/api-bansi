@@ -44,6 +44,7 @@ import Users from "../../models/userModel";
 import { cycleOf, currentPayrollPeriod, cycleText, payrollPeriodsOf, prevPeriod, type Cycle } from "./payCycle";
 import { loadTimeline, valueAt } from "./movementTimeline";
 import { leavingByEmployee, type Leaving } from "./resignationRules";
+import { assetDuesByEmployee } from "./assetRules";
 
 /**
  * ເງິນເດືອນປະຈຳເດືອນ: HR ສ້າງໃບ (ຄິດຈາກເງິນເດືອນພື້ນຖານ + ການເຂົ້າວຽກ) → ແກ້ລາຍຄົນ (ເງິນເພີ່ມ / ຫັກ / ປກສ / ອາກອນ)
@@ -81,8 +82,8 @@ const LINE_NUMBER_FIELDS = [
   "present_days", "leave_days", "unpaid_days", "absent_days",
   // ອາກອນ / ປກສ ເປັນກີບ, ມື້ລາທີ່ຕັດແທນມາຊ້າ
   "gross_lak", "sso_base_lak", "sso_employee_lak", "sso_employer_lak", "taxable_lak", "tax_lak", "late_leave_days",
-  // ລາອອກໃນຮອບ: ເງິນຊົດເຊີຍ, ມື້ລາພັກທີ່ຈ່າຍຄືນ ແລະ ເງິນ
-  "severance_pay", "leave_payout_days", "leave_payout",
+  // ລາອອກໃນຮອບ: ເງິນຊົດເຊີຍ, ມື້ລາພັກທີ່ຈ່າຍຄືນ ແລະ ເງິນ; ຫັກຄ່າຊັບສິນທີ່ເສຍຫາຍ / ເສຍ
+  "severance_pay", "leave_payout_days", "leave_payout", "asset_deduction",
 ];
 
 const numbers = (r: any, fields: string[]) => Object.fromEntries(fields.map((f) => [f, Number(r[f]) || 0]));
@@ -208,16 +209,20 @@ const lateLeftFor = (ids: number[], period: string, settings: PayrollSettings, p
     ? lateLeaveLeftOf(ids, period, settings.late_leave_type_id, payrollId)
     : Promise.resolve(null);
 
-/** ຂໍ້ມູນຕົ້ນທາງຂອງຄົນເຫຼົ່ານີ້ໃນຮອບ: ການເຂົ້າວຽກ, OT, ງວດເງິນເບີກ, ມື້ລາທີ່ຕັດແທນມາຊ້າໄດ້, ການລາອອກທີ່ມື້ສຸດທ້າຍຢູ່ໃນຮອບ */
+/**
+ * ຂໍ້ມູນຕົ້ນທາງຂອງຄົນເຫຼົ່ານີ້ໃນຮອບ: ການເຂົ້າວຽກ, OT, ງວດເງິນເບີກ, ມື້ລາທີ່ຕັດແທນມາຊ້າໄດ້, ການລາອອກທີ່ມື້ສຸດທ້າຍຢູ່ໃນຮອບ,
+ * ຄ່າຊັບສິນທີ່ຫັກເດືອນນີ້ (ສະກຸນຂອງໃບ)
+ */
 const sourcesOf = async (ctx: Context, ids: number[], period: string, payrollId: number | null, t?: Transaction) => {
-  const [attendance, overtime, advances, lateLeft, leaving] = await Promise.all([
+  const [attendance, overtime, advances, lateLeft, leaving, assets] = await Promise.all([
     attendanceByEmployee(ids, ctx.start, ctx.end, t),
     overtimeByEmployee(ids, ctx.start, ctx.end, ctx.settings, t, ctx.fx.decimals),
     advancesByEmployee(ids, period, t, ctx.fx),
     lateLeftFor(ids, period, ctx.settings, payrollId),
     leavingByEmployee(ids, ctx.start, ctx.end, ctx.settings, t),
+    assetDuesByEmployee(ids, period, ctx.fx.currency_id, t),
   ]);
-  return { attendance, overtime, advances, lateLeft, leaving };
+  return { attendance, overtime, advances, lateLeft, leaving, assets };
 };
 
 /**
@@ -300,8 +305,10 @@ const buildLine = (person: any, ctx: Context, src: Sources, existing?: any) => {
     resignation_id: leaving?.resignation_id ?? null,
     severance_pay: leaving && (leaving.currency_id ? ctx.terms.allowances.currency.keyOf(leaving.currency_id) : 0) === ctx.key ? leaving.severance : 0,
     leave_payout_days: leaving?.leave_days ?? 0,
+    // ຊັບສິນທີ່ເສຍຫາຍ / ເສຍ: ລາຍການ (ສະລິບ) — ເງິນຫັກຄິດໃນ computeLine (ບໍ່ເກີນເງິນທີ່ເຫຼືອ)
+    asset_note: src.assets.get(id)?.note ?? null,
   };
-  const input = { ...snapshot, ...manual, late_leave_left: lateLeftOf(src.lateLeft, id) };
+  const input = { ...snapshot, ...manual, late_leave_left: lateLeftOf(src.lateLeft, id), asset_due: src.assets.get(id)?.amount ?? 0 };
   return { ...snapshot, ...manual, ...computeLine(input as any, ctx.settings, stats.minutes_per_day, ctx.fx) };
 };
 
@@ -332,7 +339,8 @@ const refreshTotals = async (payroll: Payroll, t: Transaction) => {
     total_sso_employee: sum((l) => n(l.sso_employee)),
     total_sso_employer: sum((l) => n(l.sso_employer)),
     total_tax: sum((l) => n(l.tax)),
-    total_other_deduction: sum((l) => n(l.other_deduction)),
+    // ຫັກອື່ນ + ຫັກຄ່າຊັບສິນ = ບັນຊີ "ຍອດຫັກອື່ນຈາກເງິນເດືອນ" ດຽວກັນຕອນລົງບັນຊີ
+    total_other_deduction: sum((l) => n(l.other_deduction) + n(l.asset_deduction)),
     total_advance_deduction: sum((l) => n(l.advance_deduction)),
     total_net: sum((l) => n(l.net)),
     total_sso_employee_lak: sum((l) => n(l.sso_employee_lak)),
@@ -885,10 +893,11 @@ const recompute = async (line: any, manual: Record<string, any>, payroll: Payrol
     cycleOf(payroll.period, t),
   ]);
   const fx = await draftFxOf(keyOfPayroll(payroll) || null, payroll, month.end, t);
-  const [overtime, advances, lateLeft] = await Promise.all([
+  const [overtime, advances, lateLeft, assets] = await Promise.all([
     overtimeByEmployee([employeeId], month.start, month.end, settings, t, fx.decimals),
     advancesByEmployee([employeeId], payroll.period, t, fx),
     lateLeftFor([employeeId], payroll.period, settings, payroll._uuid),
+    assetDuesByEmployee([employeeId], payroll.period, fx.currency_id, t),
   ]);
   const ot = otFieldsOf(overtime.get(employeeId));
   const advance = advances.get(employeeId) ?? NO_ADVANCE;
@@ -896,8 +905,11 @@ const recompute = async (line: any, manual: Record<string, any>, payroll: Payrol
   const advanceFields = { advance_due: advanceDueOf(line.resignation_id ? { work_status: RESIGNED } : employee ?? {}, advance), advance_balance: advance.balance };
   // ນາທີຕໍ່ມື້ຂອງແຖວ (ຕາມກະ/ສາຂາ ຕອນສ້າງ/ຄິດໄລ່ໃໝ່) — ແຖວເກົ່າທີ່ບໍ່ມີ = ເວລາຂອງບໍລິສັດ
   const minutesPerDay = Number(line.minutes_per_day) || workRulesOf(company).minutesPerDay;
-  const input = { ...line.get({ plain: true }), ...manual, ...ot, ...advanceFields, late_leave_left: lateLeftOf(lateLeft, employeeId) };
-  return { ...ot, ...advanceFields, ...computeLine(input, settings, minutesPerDay, fx) };
+  // ຄ່າຊັບສິນທີ່ຫັກເດືອນນີ້ (ຕາມການຮັບຄືນປັດຈຸບັນ)
+  const asset = assets.get(employeeId);
+  const assetFields = { asset_note: asset?.note ?? null };
+  const input = { ...line.get({ plain: true }), ...manual, ...ot, ...advanceFields, late_leave_left: lateLeftOf(lateLeft, employeeId), asset_due: asset?.amount ?? 0 };
+  return { ...ot, ...advanceFields, ...assetFields, ...computeLine(input, settings, minutesPerDay, fx) };
 };
 
 /**
