@@ -3,7 +3,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.saveRoster = exports.getRoster = exports.deleteShift = exports.updateShift = exports.createShift = exports.getShifts = void 0;
+exports.writeRoster = exports.saveRoster = exports.getRoster = exports.deleteShift = exports.updateShift = exports.createShift = exports.getShifts = void 0;
 const moment_1 = __importDefault(require("moment"));
 const sequelize_1 = require("sequelize");
 const shift_1 = __importDefault(require("../../models/shift"));
@@ -347,132 +347,9 @@ const saveRoster = async (req, res) => {
             items.set(key, x);
         }
         const list = [...items.values()];
-        const dates = [...new Set(list.map((x) => x.work_date))].sort();
-        const paid = await paidPeriods(dates);
-        const locked = dates.find((d) => paid.has(d));
-        if (locked)
-            return fail(`ວັນທີ ${(0, moment_1.default)(locked).format("DD/MM/YYYY")} ຢູ່ໃນຮອບເງິນເດືອນທີ່ຈ່າຍແລ້ວ — ແກ້ຕາຕະລາງກະບໍ່ໄດ້`);
-        const employeeIds = [...new Set(list.map((x) => x.employee_id))];
-        const people = new Map((await employee_1.default.findAll({
-            where: { _uuid: { [sequelize_1.Op.in]: employeeIds } },
-            attributes: ["_uuid", "first_name", "last_name", "branch_id", "shift_id", "start_date", "end_date", "work_status", "attendance_mode"],
-        })).map((e) => [e._uuid, e]));
-        if (people.size !== employeeIds.length)
-            return fail("ບໍ່ພົບພະນັກງານບາງຄົນ");
-        const actor = Number((0, bansiHelpers_1.actorOf)(req)) || null;
-        const t = await shiftRoster_1.default.sequelize.transaction();
-        let problem = null;
-        try {
-            const where = { employee_id: { [sequelize_1.Op.in]: employeeIds }, work_date: { [sequelize_1.Op.in]: dates } };
-            const [existing, extraRows] = await Promise.all([
-                shiftRoster_1.default.findAll({ where, transaction: t, lock: t.LOCK.UPDATE }),
-                shiftExtra_1.default.findAll({ where, transaction: t, lock: t.LOCK.UPDATE }),
-            ]);
-            const byKey = new Map(existing.map((r) => [`${r.employee_id}|${r.work_date}`, r]));
-            const extraByKey = new Map(extraRows.map((r) => [`${r.employee_id}|${r.work_date}`, r]));
-            const removeIds = [];
-            const create = [];
-            for (const x of list) {
-                if (!("shift_id" in x))
-                    continue;
-                const row = byKey.get(`${x.employee_id}|${x.work_date}`);
-                if (x.shift_id === "default") {
-                    if (row)
-                        removeIds.push(row._uuid);
-                }
-                else if (row) {
-                    if (row.shift_id !== x.shift_id)
-                        await row.update({ shift_id: x.shift_id, updatedbyid: actor, updatedAt: new Date() }, { transaction: t });
-                }
-                else {
-                    create.push({ employee_id: x.employee_id, work_date: x.work_date, shift_id: x.shift_id, updatedbyid: actor });
-                }
-            }
-            if (removeIds.length)
-                await shiftRoster_1.default.destroy({ where: { _uuid: { [sequelize_1.Op.in]: removeIds } }, transaction: t });
-            if (create.length)
-                await shiftRoster_1.default.bulkCreate(create, { transaction: t });
-            // ກະເພີ່ມ: ກວດກັບແຜນຫຼັກໃໝ່ (ຫຼັງປ່ຽນຕາຕະລາງ) — ມື້ເຮັດວຽກ ແລະ ບໍ່ທັບກັນ; ມື້ທີ່ກາຍເປັນມື້ພັກ = ລຶບກະເພີ່ມ
-            const sched = await (0, workSchedule_1.loadSchedule)(dates[0], dates[dates.length - 1], employeeIds, t);
-            const extraRemove = [];
-            const extraCreate = [];
-            for (const x of list) {
-                const key = `${x.employee_id}|${x.work_date}`;
-                const current = extraByKey.get(key);
-                const wanted = "extra_shift_id" in x ? x.extra_shift_id ?? null : current?.shift_id ?? null;
-                const emp = people.get(x.employee_id);
-                const main = (0, workSchedule_1.planOf)({ ...sched, extras: new Map() }, emp, x.work_date);
-                if (wanted !== null && !main.workday) {
-                    if ("extra_shift_id" in x) {
-                        problem = `${(0, moment_1.default)(x.work_date).format("DD/MM")} ${emp.first_name}: ມື້ພັກ — ໃສ່ກະເພີ່ມບໍ່ໄດ້ (ໃສ່ກະໃນຕາຕະລາງ ຫຼື ບັນທຶກ OT ແທນ)`;
-                        break;
-                    }
-                    if (current)
-                        extraRemove.push(current._uuid);
-                    continue;
-                }
-                if (wanted !== null && "extra_shift_id" in x) {
-                    if (!(0, workCalendar_1.employedOn)(emp, x.work_date)) {
-                        problem = `${(0, moment_1.default)(x.work_date).format("DD/MM")} ${emp.first_name}: ບໍ່ໄດ້ເປັນພະນັກງານໃນມື້ນີ້`;
-                        break;
-                    }
-                    const shift = shifts.get(wanted);
-                    const overlap = (0, workSchedule_1.overlapOf)((0, workSchedule_1.blocksOf)({ ...main, extra: (0, workSchedule_1.shiftRefOf)(shift), extraRules: (0, workSchedule_1.shiftRulesOf)(shift, []) }));
-                    if (overlap) {
-                        problem = `${(0, moment_1.default)(x.work_date).format("DD/MM")} ${emp.first_name}: ກະເພີ່ມ ${shift.code} (${(0, workCalendar_1.clockText)(overlap[1].s)}–${(0, workCalendar_1.clockText)(overlap[1].e)}) ທັບເວລາຂອງ ${(0, workCalendar_1.clockText)(overlap[0].s)}–${(0, workCalendar_1.clockText)(overlap[0].e)}`;
-                        break;
-                    }
-                }
-                if (!("extra_shift_id" in x))
-                    continue;
-                if (wanted === null) {
-                    if (current)
-                        extraRemove.push(current._uuid);
-                }
-                else if (current) {
-                    if (current.shift_id !== wanted)
-                        await current.update({ shift_id: wanted, updatedbyid: actor, updatedAt: new Date() }, { transaction: t });
-                }
-                else {
-                    extraCreate.push({ employee_id: x.employee_id, work_date: x.work_date, shift_id: wanted, updatedbyid: actor });
-                }
-            }
-            if (problem) {
-                await t.rollback();
-                return fail(problem);
-            }
-            if (extraRemove.length)
-                await shiftExtra_1.default.destroy({ where: { _uuid: { [sequelize_1.Op.in]: extraRemove } }, transaction: t });
-            if (extraCreate.length)
-                await shiftExtra_1.default.bulkCreate(extraCreate, { transaction: t });
-            // ມື້ທີ່ບັນທຶກການເຂົ້າວຽກແລ້ວ — ຄິດມາຊ້າ / ອອກກ່ອນ ໃໝ່ຕາມກະໃໝ່ (ແຍກຊ່ວງ ຖ້າມີຫຼາຍຊ່ວງ)
-            const worked = await attendance_1.default.findAll({ where: { ...where, status: workCalendar_1.PRESENT }, transaction: t });
-            if (worked.length) {
-                const latest = await (0, workSchedule_1.loadSchedule)(dates[0], dates[dates.length - 1], employeeIds, t);
-                for (const row of worked) {
-                    if (!items.has(`${row.employee_id}|${row.work_date}`))
-                        continue;
-                    const emp = people.get(Number(row.employee_id));
-                    if (!emp)
-                        continue;
-                    const plan = (0, workSchedule_1.planOf)(latest, emp, String(row.work_date));
-                    const lost = (0, dayParts_1.lostExtraOf)((0, workSchedule_1.blocksOf)(plan), row);
-                    if (lost) {
-                        problem = `${(0, moment_1.default)(String(row.work_date)).format("DD/MM")} ${emp.first_name}: ສະແກນກະເພີ່ມ${lost.code ? ` ${lost.code}` : ""} (${(0, workCalendar_1.clockText)(lost.s)}–${(0, workCalendar_1.clockText)(lost.e)}) ແລ້ວ — ລຶບເວລາຂອງກະເພີ່ມໃນໜ້າການເຂົ້າວຽກກ່ອນ ຈຶ່ງລຶບ / ປ່ຽນໄດ້`;
-                        await t.rollback();
-                        return fail(problem);
-                    }
-                    await row.update((0, attendanceController_1.replanValues)(row, plan), { transaction: t });
-                }
-            }
-            await t.commit();
-        }
-        catch (error) {
-            if (!problem)
-                await t.rollback();
-            throw error;
-        }
-        await (0, payrollController_1.syncDraftPayrollForDates)(dates, employeeIds);
+        const problem = await (0, exports.writeRoster)(list, Number((0, bansiHelpers_1.actorOf)(req)) || null, shifts);
+        if (problem)
+            return fail(problem);
         res.status(200).json({ message: "Successfully saved shift roster", data: { saved: list.length } });
     }
     catch (error) {
@@ -480,3 +357,139 @@ const saveRoster = async (req, res) => {
     }
 };
 exports.saveRoster = saveRoster;
+/**
+ * ຂຽນຕາຕະລາງກະ (ໜ້າຕາຕະລາງກະ ແລະ ຄຳຂໍແລກກະທີ່ອະນຸມັດແລ້ວ) — ລາຍການທີ່ກວດແລ້ວ (ກະທີ່ໃຊ້ງານຢູ່): ຮອບເງິນເດືອນທີ່ຈ່າຍແລ້ວ = ບໍ່ໄດ້,
+ * ກະເພີ່ມກວດກັບແຜນໃໝ່, ມື້ທີ່ສະແກນແລ້ວ ຄິດມາຊ້າ / ອອກກ່ອນ ໃໝ່, ເງິນເດືອນຮ່າງຄິດໃໝ່. ຄືນ null = ສຳເລັດ, ຂໍ້ຄວາມ = ບໍ່ໄດ້ບັນທຶກຫຍັງ
+ */
+const writeRoster = async (list, actor, shiftsById) => {
+    const shifts = shiftsById ?? new Map((await shift_1.default.findAll()).map((s) => [s._uuid, s]));
+    const items = new Map(list.map((x) => [`${x.employee_id}|${x.work_date}`, x]));
+    const fail = (message) => message;
+    const dates = [...new Set(list.map((x) => x.work_date))].sort();
+    const paid = await paidPeriods(dates);
+    const locked = dates.find((d) => paid.has(d));
+    if (locked)
+        return fail(`ວັນທີ ${(0, moment_1.default)(locked).format("DD/MM/YYYY")} ຢູ່ໃນຮອບເງິນເດືອນທີ່ຈ່າຍແລ້ວ — ແກ້ຕາຕະລາງກະບໍ່ໄດ້`);
+    const employeeIds = [...new Set(list.map((x) => x.employee_id))];
+    const people = new Map((await employee_1.default.findAll({
+        where: { _uuid: { [sequelize_1.Op.in]: employeeIds } },
+        attributes: ["_uuid", "first_name", "last_name", "branch_id", "shift_id", "start_date", "end_date", "work_status", "attendance_mode"],
+    })).map((e) => [e._uuid, e]));
+    if (people.size !== employeeIds.length)
+        return fail("ບໍ່ພົບພະນັກງານບາງຄົນ");
+    const t = await shiftRoster_1.default.sequelize.transaction();
+    let problem = null;
+    try {
+        const where = { employee_id: { [sequelize_1.Op.in]: employeeIds }, work_date: { [sequelize_1.Op.in]: dates } };
+        const [existing, extraRows] = await Promise.all([
+            shiftRoster_1.default.findAll({ where, transaction: t, lock: t.LOCK.UPDATE }),
+            shiftExtra_1.default.findAll({ where, transaction: t, lock: t.LOCK.UPDATE }),
+        ]);
+        const byKey = new Map(existing.map((r) => [`${r.employee_id}|${r.work_date}`, r]));
+        const extraByKey = new Map(extraRows.map((r) => [`${r.employee_id}|${r.work_date}`, r]));
+        const removeIds = [];
+        const create = [];
+        for (const x of list) {
+            if (!("shift_id" in x))
+                continue;
+            const row = byKey.get(`${x.employee_id}|${x.work_date}`);
+            if (x.shift_id === "default") {
+                if (row)
+                    removeIds.push(row._uuid);
+            }
+            else if (row) {
+                if (row.shift_id !== x.shift_id)
+                    await row.update({ shift_id: x.shift_id, updatedbyid: actor, updatedAt: new Date() }, { transaction: t });
+            }
+            else {
+                create.push({ employee_id: x.employee_id, work_date: x.work_date, shift_id: x.shift_id, updatedbyid: actor });
+            }
+        }
+        if (removeIds.length)
+            await shiftRoster_1.default.destroy({ where: { _uuid: { [sequelize_1.Op.in]: removeIds } }, transaction: t });
+        if (create.length)
+            await shiftRoster_1.default.bulkCreate(create, { transaction: t });
+        // ກະເພີ່ມ: ກວດກັບແຜນຫຼັກໃໝ່ (ຫຼັງປ່ຽນຕາຕະລາງ) — ມື້ເຮັດວຽກ ແລະ ບໍ່ທັບກັນ; ມື້ທີ່ກາຍເປັນມື້ພັກ = ລຶບກະເພີ່ມ
+        const sched = await (0, workSchedule_1.loadSchedule)(dates[0], dates[dates.length - 1], employeeIds, t);
+        const extraRemove = [];
+        const extraCreate = [];
+        for (const x of list) {
+            const key = `${x.employee_id}|${x.work_date}`;
+            const current = extraByKey.get(key);
+            const wanted = "extra_shift_id" in x ? x.extra_shift_id ?? null : current?.shift_id ?? null;
+            const emp = people.get(x.employee_id);
+            const main = (0, workSchedule_1.planOf)({ ...sched, extras: new Map() }, emp, x.work_date);
+            if (wanted !== null && !main.workday) {
+                if ("extra_shift_id" in x) {
+                    problem = `${(0, moment_1.default)(x.work_date).format("DD/MM")} ${emp.first_name}: ມື້ພັກ — ໃສ່ກະເພີ່ມບໍ່ໄດ້ (ໃສ່ກະໃນຕາຕະລາງ ຫຼື ບັນທຶກ OT ແທນ)`;
+                    break;
+                }
+                if (current)
+                    extraRemove.push(current._uuid);
+                continue;
+            }
+            if (wanted !== null && "extra_shift_id" in x) {
+                if (!(0, workCalendar_1.employedOn)(emp, x.work_date)) {
+                    problem = `${(0, moment_1.default)(x.work_date).format("DD/MM")} ${emp.first_name}: ບໍ່ໄດ້ເປັນພະນັກງານໃນມື້ນີ້`;
+                    break;
+                }
+                const shift = shifts.get(wanted);
+                const overlap = (0, workSchedule_1.overlapOf)((0, workSchedule_1.blocksOf)({ ...main, extra: (0, workSchedule_1.shiftRefOf)(shift), extraRules: (0, workSchedule_1.shiftRulesOf)(shift, []) }));
+                if (overlap) {
+                    problem = `${(0, moment_1.default)(x.work_date).format("DD/MM")} ${emp.first_name}: ກະເພີ່ມ ${shift.code} (${(0, workCalendar_1.clockText)(overlap[1].s)}–${(0, workCalendar_1.clockText)(overlap[1].e)}) ທັບເວລາຂອງ ${(0, workCalendar_1.clockText)(overlap[0].s)}–${(0, workCalendar_1.clockText)(overlap[0].e)}`;
+                    break;
+                }
+            }
+            if (!("extra_shift_id" in x))
+                continue;
+            if (wanted === null) {
+                if (current)
+                    extraRemove.push(current._uuid);
+            }
+            else if (current) {
+                if (current.shift_id !== wanted)
+                    await current.update({ shift_id: wanted, updatedbyid: actor, updatedAt: new Date() }, { transaction: t });
+            }
+            else {
+                extraCreate.push({ employee_id: x.employee_id, work_date: x.work_date, shift_id: wanted, updatedbyid: actor });
+            }
+        }
+        if (problem) {
+            await t.rollback();
+            return fail(problem);
+        }
+        if (extraRemove.length)
+            await shiftExtra_1.default.destroy({ where: { _uuid: { [sequelize_1.Op.in]: extraRemove } }, transaction: t });
+        if (extraCreate.length)
+            await shiftExtra_1.default.bulkCreate(extraCreate, { transaction: t });
+        // ມື້ທີ່ບັນທຶກການເຂົ້າວຽກແລ້ວ — ຄິດມາຊ້າ / ອອກກ່ອນ ໃໝ່ຕາມກະໃໝ່ (ແຍກຊ່ວງ ຖ້າມີຫຼາຍຊ່ວງ)
+        const worked = await attendance_1.default.findAll({ where: { ...where, status: workCalendar_1.PRESENT }, transaction: t });
+        if (worked.length) {
+            const latest = await (0, workSchedule_1.loadSchedule)(dates[0], dates[dates.length - 1], employeeIds, t);
+            for (const row of worked) {
+                if (!items.has(`${row.employee_id}|${row.work_date}`))
+                    continue;
+                const emp = people.get(Number(row.employee_id));
+                if (!emp)
+                    continue;
+                const plan = (0, workSchedule_1.planOf)(latest, emp, String(row.work_date));
+                const lost = (0, dayParts_1.lostExtraOf)((0, workSchedule_1.blocksOf)(plan), row);
+                if (lost) {
+                    problem = `${(0, moment_1.default)(String(row.work_date)).format("DD/MM")} ${emp.first_name}: ສະແກນກະເພີ່ມ${lost.code ? ` ${lost.code}` : ""} (${(0, workCalendar_1.clockText)(lost.s)}–${(0, workCalendar_1.clockText)(lost.e)}) ແລ້ວ — ລຶບເວລາຂອງກະເພີ່ມໃນໜ້າການເຂົ້າວຽກກ່ອນ ຈຶ່ງລຶບ / ປ່ຽນໄດ້`;
+                    await t.rollback();
+                    return fail(problem);
+                }
+                await row.update((0, attendanceController_1.replanValues)(row, plan), { transaction: t });
+            }
+        }
+        await t.commit();
+    }
+    catch (error) {
+        if (!problem)
+            await t.rollback();
+        throw error;
+    }
+    await (0, payrollController_1.syncDraftPayrollForDates)(dates, employeeIds);
+    return null;
+};
+exports.writeRoster = writeRoster;

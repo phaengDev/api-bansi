@@ -140,6 +140,13 @@ import {
 } from "../controllers/hr/leaveController";
 import { getLeaveTypes, createLeaveType, updateLeaveType, deleteLeaveType } from "../controllers/hr/leaveTypeController";
 import { createOvertime, deleteOvertime, getMyOvertime, getOvertimes, updateOvertime } from "../controllers/hr/overtimeController";
+import {
+  approveOvertimeRequest, cancelMyOvertimeRequest, checkMyOvertimeRequest, createMyOvertimeRequest, getMyOvertimeRequests, getOffdayWork, getOvertimeRequests, skipOffdayWork,
+  rejectOvertimeRequest,
+} from "../controllers/hr/otRequestController";
+import {
+  answerMySwap, approveShiftSwap, cancelMySwap, createMySwap, getMySwapOptions, getMySwaps, getShiftSwaps, rejectShiftSwap,
+} from "../controllers/hr/shiftSwapController";
 import { getMyWorkHistory } from "../controllers/hr/historyController";
 import { getMyColleagues } from "../controllers/hr/teamController";
 import { autoAssignBosses, getMyOrg, getOrgChart, setBoss } from "../controllers/hr/orgController";
@@ -745,6 +752,15 @@ router.get("/shift/fetch", getShifts);
 router.post("/shift/create", requirePermission("creates"), createShift);
 router.post("/shift/roster", getRoster);
 router.post("/shift/roster/save", requirePermission("updates"), saveRoster);
+// ແລກກະກັບເພື່ອນ ມື້ດຽວກັນ (app) → ເພື່ອນຮັບ → ຫົວໜ້າທີມ → ຜູ້ມີສິດ approve_overtime / HR → ຕາຕະລາງກະປ່ຽນ
+router.get("/swap/me", getMySwaps);
+router.get("/swap/me/options", getMySwapOptions);
+router.post("/swap/me", createMySwap);
+router.put("/swap/me/answer/:id", answerMySwap);
+router.put("/swap/me/cancel/:id", cancelMySwap);
+router.post("/swap/fetch", requirePermission("updates"), getShiftSwaps);
+router.put("/swap/approve/:id", requirePermission("updates"), approveShiftSwap);
+router.put("/swap/reject/:id", requirePermission("updates"), rejectShiftSwap);
 router.put("/shift/:id", requirePermission("updates"), AUDIT.shiftUpdate, updateShift);
 router.delete("/shift/:id", requirePermission("deletes"), AUDIT.shiftDelete, deleteShift);
 // ເງິນອຸດໜູນ (ສະເພາະຜູ້ມີສິດເມນູເງິນເດືອນ) — ປະເພດ + ຈຳນວນຕາມຕຳແໜ່ງ, ຈຳນວນລາຍຄົນ (ມີວັນເລີ່ມມີຜົນ)
@@ -908,6 +924,17 @@ router.delete("/holiday/:id", requirePermission("deletes"), deleteHoliday);
 // ການເຮັດວຽກລ່ວງເວລາ (OT) — HR ບັນທຶກ; ເງິນເດືອນລວມໃຫ້ອັດຕະໂນມັດ
 // OT ຂອງຕົນເອງ (app ມືຖື)
 router.get("/overtime/me", getMyOvertime);
+// ຄຳຂໍ OT ຈາກ app (ຂໍລ່ວງໜ້າ / ແຈ້ງຫຼັງເຮັດ) → ຫົວໜ້າທີມ → ຜູ້ມີສິດ approve_overtime (app) / HR (ເວັບ) → ສ້າງ OT ໃຫ້ເອງ
+router.get("/overtime/me/requests", getMyOvertimeRequests);
+router.post("/overtime/me/request/check", checkMyOvertimeRequest);
+router.post("/overtime/me/request", createMyOvertimeRequest);
+router.put("/overtime/me/request/cancel/:id", cancelMyOvertimeRequest);
+router.post("/overtime/request/fetch", requirePermission("updates"), getOvertimeRequests);
+router.put("/overtime/request/approve/:id", requirePermission("updates"), approveOvertimeRequest);
+router.put("/overtime/request/reject/:id", requirePermission("updates"), rejectOvertimeRequest);
+// ມາວຽກວັນພັກ (ມີສະແກນ) ແຕ່ຍັງບໍ່ມີ OT — 45 ມື້ຫຼ້າສຸດ
+router.get("/overtime/offday", requirePermission("updates"), getOffdayWork);
+router.put("/overtime/offday/skip", requirePermission("updates"), skipOffdayWork);
 router.post("/overtime/fetch", requirePermission("updates"), hideOvertimeEstimate, getOvertimes);
 router.post("/overtime/create", requirePermission("creates"), createOvertime);
 router.put("/overtime/:id", requirePermission("updates"), updateOvertime);

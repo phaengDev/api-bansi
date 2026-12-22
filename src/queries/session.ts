@@ -6,7 +6,7 @@ import { remember, type RowOf } from "./remember";
  */
 const FIELDS = [
   "user_uuid", "user_name", "type_user", "status", "creates", "updates", "deletes", "employee_id", "menu_access",
-  "approve_leave", "approve_correction", "approve_advance", "approve_movement", "approve_asset",
+  "approve_leave", "approve_correction", "approve_advance", "approve_movement", "approve_asset", "approve_overtime",
 ] as const;
 
 export type Account = Pick<RowOf<Users>, (typeof FIELDS)[number]>;

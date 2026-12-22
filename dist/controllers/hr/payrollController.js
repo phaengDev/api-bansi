@@ -520,6 +520,8 @@ const savePayrollSetting = async (req, res) => {
             ot_hours_per_day: Math.round(hoursPerDay * 100) / 100,
             ...otRates,
             advance_enabled: flag(body.advance_enabled ?? 1),
+            // ເວັບລຸ້ນເກົ່າບໍ່ສົ່ງ = ຄ່າເດີມ
+            ot_request_enabled: flag(body.ot_request_enabled ?? row?.ot_request_enabled ?? 1),
             advance_max_percent: advancePercent,
             advance_max_installments: advanceInstallments,
             budget_category_id: Number(body.budget_category_id) || null,

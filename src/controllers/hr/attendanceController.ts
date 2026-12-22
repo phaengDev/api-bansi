@@ -32,6 +32,7 @@ import {
 import Shift from "../../models/shift";
 import Branch from "../../models/branch";
 import { activeAccount } from "../../queries/session";
+import { offdayOtOffer } from "./otOffer";
 
 /**
  * ການເຂົ້າ-ອອກວຽກ:
@@ -420,6 +421,8 @@ export const scanAttendance = async (req: Request, res: Response) => {
           branch: useBranches ? { _uuid: zone.branch_id, name: zone.name } : null,
           shift: plan.shift,
           record,
+          // ສະແກນອອກໃນມື້ພັກ ທີ່ຍັງບໍ່ມີ OT → app ຖາມ "ແຈ້ງ OT ບໍ່?" ພ້ອມເວລາເຂົ້າ-ອອກ (null = ບໍ່ຖາມ)
+          ot_offer: kind === "out" && !workday ? await offdayOtOffer(Number(employee._uuid), date, saved.check_in, saved.check_out) : null,
         },
       });
     } catch (error) {

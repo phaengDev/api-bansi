@@ -115,19 +115,6 @@ const present = (row) => {
     };
 };
 const findWithEmployee = (id) => leaveRequest_1.default.findByPk(id, { include: [employeeInclude, typeInclude, exports.leaveFileInclude, exports.leadInclude] });
-/**
- * ຫົວໜ້າທີມທີ່ຕ້ອງອະນຸມັດຄຳຂໍລາຂອງ [employee] ກ່ອນ HR: ຫົວໜ້າສາຍງານ (ຍັງເຮັດວຽກຢູ່) — ສະເພາະລູກທີມ.
- * ຜູ້ຂໍມີລູກທີມເອງ (ເປັນຫົວໜ້າທີມ) ຫຼື ບໍ່ມີຫົວໜ້າສາຍງານ = null (HR ເລີຍ)
- */
-const teamLeadOf = async (employee) => {
-    const bossId = Number(employee.reports_to_id) || 0;
-    if (!bossId || bossId === Number(employee._uuid))
-        return null;
-    const team = await employee_1.default.count({ where: { reports_to_id: employee._uuid, work_status: workCalendar_1.WORKING } });
-    if (team > 0)
-        return null;
-    return employee_1.default.findOne({ where: { _uuid: bossId, work_status: workCalendar_1.WORKING }, attributes: ["_uuid", "first_name", "last_name"] });
-};
 /** ຂັ້ນຂອງຄຳຂໍທີ່ລໍຖ້າ (ຂໍ້ຄວາມສັ້ນ) — ລໍຫົວໜ້າ / ລໍ HR */
 const waitingText = (row, leadName) => Number(row.lead_status) === exports.LEAD_WAITING ? `ລໍຫົວໜ້າທີມ${leadName ? ` (${leadName})` : ""} ອະນຸມັດກ່ອນ` : "ລໍຖ້າ HR ອະນຸມັດ";
 const dayText = (date) => (0, moment_1.default)(date, "YYYY-MM-DD").format("DD/MM/YYYY");
@@ -635,7 +622,7 @@ const createMyLeave = async (req, res) => {
         // ເກີນຂີດຈຳກັດຂອງປະເພດ = ຍັງຂໍໄດ້ (ແຈ້ງພະນັກງານ) — HR ຕັດສິນຕອນອະນຸມັດວ່າ ໄດ້ / ບໍ່ໄດ້ເງິນເດືອນ
         const overQuota = await quotaError(employee._uuid, resolved.type, workdays, undefined, undefined, half ? 0.5 : 1);
         // ລູກທີມ = ຫົວໜ້າທີມອະນຸມັດກ່ອນ
-        const lead = await teamLeadOf(employee);
+        const lead = await (0, approvers_1.teamLeadOf)(employee);
         const row = await leaveRequest_1.default.sequelize.transaction(async (t) => {
             const created = await leaveRequest_1.default.create({
                 employee_id: employee._uuid,

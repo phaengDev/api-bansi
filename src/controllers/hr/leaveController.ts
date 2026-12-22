@@ -1,4 +1,4 @@
-import { fullName, notifyApprovers } from "./approvers";
+import { fullName, notifyApprovers, teamLeadOf } from "./approvers";
 import { Request, Response } from "express";
 import { createHmac } from "crypto";
 import path from "path";
@@ -120,18 +120,6 @@ const present = (row: LeaveRequest) => {
 };
 
 const findWithEmployee = (id: number) => LeaveRequest.findByPk(id, { include: [employeeInclude, typeInclude, leaveFileInclude, leadInclude] });
-
-/**
- * ຫົວໜ້າທີມທີ່ຕ້ອງອະນຸມັດຄຳຂໍລາຂອງ [employee] ກ່ອນ HR: ຫົວໜ້າສາຍງານ (ຍັງເຮັດວຽກຢູ່) — ສະເພາະລູກທີມ.
- * ຜູ້ຂໍມີລູກທີມເອງ (ເປັນຫົວໜ້າທີມ) ຫຼື ບໍ່ມີຫົວໜ້າສາຍງານ = null (HR ເລີຍ)
- */
-const teamLeadOf = async (employee: Employee) => {
-  const bossId = Number(employee.reports_to_id) || 0;
-  if (!bossId || bossId === Number(employee._uuid)) return null;
-  const team = await Employee.count({ where: { reports_to_id: employee._uuid, work_status: WORKING } });
-  if (team > 0) return null;
-  return Employee.findOne({ where: { _uuid: bossId, work_status: WORKING }, attributes: ["_uuid", "first_name", "last_name"] });
-};
 
 /** ຂັ້ນຂອງຄຳຂໍທີ່ລໍຖ້າ (ຂໍ້ຄວາມສັ້ນ) — ລໍຫົວໜ້າ / ລໍ HR */
 const waitingText = (row: LeaveRequest, leadName: string | null) =>

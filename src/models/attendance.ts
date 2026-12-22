@@ -41,6 +41,7 @@ class Attendance extends Model {
   public half_leave!: number | null;
   public half_leave_status!: number | null;
   public parts!: string | null;
+  public ot_skip!: number | null;
   public updatedbyid!: number | null;
   public createdAt!: Date;
   public updatedAt!: Date;
@@ -103,6 +104,8 @@ Attendance.init(
     half_leave_status: DataTypes.TINYINT,
     /** ຊ່ວງຂອງມື້ທີ່ສະແກນຫຼາຍເທື່ອ (JSON — dayParts.ts); null = 1 ຊ່ວງ */
     parts: DataTypes.TEXT,
+    /** 1 = ມາວຽກວັນພັກ ແຕ່ HR ໝາຍວ່າ "ບໍ່ແມ່ນ OT" — ບໍ່ຂຶ້ນລາຍການ ມາວຽກວັນພັກ ແຕ່ບໍ່ມີ OT ອີກ */
+    ot_skip: DataTypes.TINYINT,
     updatedbyid: DataTypes.INTEGER,
     createdAt: {
       type: DataTypes.DATE,

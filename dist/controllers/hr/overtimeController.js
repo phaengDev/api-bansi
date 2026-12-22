@@ -3,7 +3,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.deleteOvertime = exports.updateOvertime = exports.createOvertime = exports.getMyOvertime = exports.getOvertimes = void 0;
+exports.deleteOvertime = exports.updateOvertime = exports.createOvertime = exports.getMyOvertime = exports.getOvertimes = exports.clashOf = exports.spanOf = exports.minutesOf = void 0;
 const moment_1 = __importDefault(require("moment"));
 const sequelize_1 = require("sequelize");
 const overtime_1 = __importDefault(require("../../models/overtime"));
@@ -60,14 +60,16 @@ const payFxOn = async (employees, date) => {
     return (id) => byId.get(id) ?? fxOf(null);
 };
 const minutesOf = (hhmm) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5));
+exports.minutesOf = minutesOf;
 /** ຊ່ວງເວລາເປັນນາທີ — ເລີກ ≤ ເລີ່ມ = ຂ້າມທ່ຽງຄືນ */
 const spanOf = (start, end) => {
-    const from = minutesOf(start);
-    let to = minutesOf(end);
+    const from = (0, exports.minutesOf)(start);
+    let to = (0, exports.minutesOf)(end);
     if (to <= from)
         to += 24 * 60;
     return { from, to };
 };
+exports.spanOf = spanOf;
 /** ວັນທີຢູ່ໃນຮອບເງິນເດືອນທີ່ສົ່ງ/ຈ່າຍແລ້ວ (ວັນຕັດຮອບ — payCycle) */
 const payrollPaidFor = async (date, t) => !!(await (0, payCycle_1.lockedPeriodOn)(date, t));
 const paidMessage = (date) => `ວັນທີ ${(0, moment_1.default)(date).format("DD/MM/YYYY")} ຢູ່ໃນຮອບເງິນເດືອນທີ່ຈ່າຍ ຫຼື ສົ່ງໃຫ້ບັນຊີແລ້ວ — ບັນທຶກ ຫຼື ແກ້ OT ຂອງມື້ນີ້ບໍ່ໄດ້ (ດຶງໃບເງິນເດືອນຄືນ ຫຼື ຍົກເລີກການຈ່າຍກ່ອນ)`;
@@ -89,7 +91,7 @@ const parseInput = (body) => {
             return { error: "ເວລາເລີ່ມ / ເລີກບໍ່ຖືກຕ້ອງ" };
         if (start === end)
             return { error: "ເວລາເລີ່ມ ແລະ ເວລາເລີກຕ້ອງບໍ່ຄືກັນ" };
-        const span = spanOf(start, end);
+        const span = (0, exports.spanOf)(start, end);
         hours = Math.round(((span.to - span.from) / 60) * 100) / 100;
     }
     else {
@@ -107,11 +109,11 @@ const parseInput = (body) => {
     const note = String(body.note ?? "").trim().slice(0, 255) || null;
     return { work_date: workDate, start_time: start || null, end_time: end || null, hours, kind, pay_type: payType, amount, note };
 };
-/** ເວລາຊ້ອນກັບ OT ອື່ນຂອງຄົນດຽວກັນໃນມື້ດຽວກັນ (ສະເພາະລາຍການທີ່ມີເວລາ) */
+/** ເວລາຊ້ອນກັບ OT ອື່ນຂອງຄົນດຽວກັນໃນມື້ດຽວກັນ (ສະເພາະລາຍການທີ່ມີເວລາ) — ຄຳຂໍ OT ຈາກ app ກໍ່ກວດອັນນີ້ */
 const clashOf = async (employeeId, input, exceptId, t) => {
     if (!input.start_time || !input.end_time)
         return null;
-    const mine = spanOf(input.start_time, input.end_time);
+    const mine = (0, exports.spanOf)(input.start_time, input.end_time);
     const others = await overtime_1.default.findAll({
         where: { employee_id: employeeId, work_date: input.work_date, ...(exceptId ? { _uuid: { [sequelize_1.Op.ne]: exceptId } } : {}) },
         transaction: t,
@@ -119,10 +121,11 @@ const clashOf = async (employeeId, input, exceptId, t) => {
     return others.find((o) => {
         if (!o.start_time || !o.end_time)
             return false;
-        const other = spanOf(o.start_time, o.end_time);
+        const other = (0, exports.spanOf)(o.start_time, o.end_time);
         return mine.from < other.to && other.from < mine.to;
     }) ?? null;
 };
+exports.clashOf = clashOf;
 /**
  * POST /overtime/fetch { period: "YYYY-MM", employee_id? } — OT ຂອງເດືອນ (ວັນທີ, ເວລາ, ເງິນ pay ໂດຍປະມານ) + ສະຫຼຸບລາຍຄົນ (ຊົ່ວໂມງຕາມປະເພດ,
  * ຊົ່ວໂມງຄູນອັດຕາ, ຄ່າ OT ໂດຍປະມານຕາມຕັ້ງຄ່າປັດຈຸບັນ) + ມື້ຂອງເດືອນ (ມື້ເຮັດວຽກ / ວັນພັກ — ຟອມແນະນຳປະເພດ)
@@ -304,7 +307,7 @@ const createOvertime = async (req, res) => {
         if (notEmployed)
             return fail(`${notEmployed.emp_code} ${notEmployed.first_name} ບໍ່ໄດ້ເປັນພະນັກງານໃນວັນທີ ${(0, moment_1.default)(input.work_date).format("DD/MM/YYYY")}`);
         for (const e of employees) {
-            const clash = await clashOf(e._uuid, input, null);
+            const clash = await (0, exports.clashOf)(e._uuid, input, null);
             if (clash)
                 return fail(`${e.emp_code} ${e.first_name} ມີ OT ${clash.start_time}–${clash.end_time} ໃນມື້ນີ້ແລ້ວ (ເວລາຊ້ອນກັນ)`);
         }
@@ -345,7 +348,7 @@ const updateOvertime = async (req, res) => {
         const employee = await employee_1.default.findByPk(row.employee_id, { attributes: ["_uuid", "start_date", "end_date", "work_status"] });
         if (employee && !(0, workCalendar_1.employedOn)(employee, input.work_date))
             return fail(`ບໍ່ໄດ້ເປັນພະນັກງານໃນວັນທີ ${(0, moment_1.default)(input.work_date).format("DD/MM/YYYY")}`);
-        const clash = await clashOf(Number(row.employee_id), input, row._uuid);
+        const clash = await (0, exports.clashOf)(Number(row.employee_id), input, row._uuid);
         if (clash)
             return fail(`ມີ OT ${clash.start_time}–${clash.end_time} ໃນມື້ນີ້ແລ້ວ (ເວລາຊ້ອນກັນ)`);
         const before = String(row.work_date);

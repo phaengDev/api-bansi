@@ -103,6 +103,11 @@ PayrollSetting.init({
         allowNull: false,
         defaultValue: 300
     },
+    ot_request_enabled: {
+        type: sequelize_1.DataTypes.TINYINT,
+        allowNull: false,
+        defaultValue: 1
+    },
     advance_enabled: {
         type: sequelize_1.DataTypes.TINYINT,
         allowNull: false,

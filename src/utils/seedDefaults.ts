@@ -278,6 +278,11 @@ const INDEXES: [string, string, string[], boolean][] = [
   ["tbl_asset_issue", "idx_asset_issue_item", ["item_id", "status"], false],
   ["tbl_asset_issue", "idx_asset_issue_deduct", ["deduct_period", "employee_id"], false],
   ["tbl_asset_request", "idx_asset_request_employee", ["employee_id", "status"], false],
+  // ຄຳຂໍ OT / ແລກກະ ຈາກ app
+  ["tbl_overtime_request", "idx_overtime_request_employee", ["employee_id", "work_date"], false],
+  ["tbl_overtime_request", "idx_overtime_request_status", ["status", "lead_id"], false],
+  ["tbl_shift_swap", "idx_shift_swap_employee", ["employee_id", "work_date"], false],
+  ["tbl_shift_swap", "idx_shift_swap_partner", ["partner_id", "work_date"], false],
 ];
 
 /** [ຕາຕະລາງ, ຊື່ constraint, ຖັນ, ຕາຕະລາງປາຍທາງ, ຖັນປາຍທາງ] — sql/fix_tbl_transfer_money_fk.sql */

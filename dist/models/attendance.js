@@ -78,6 +78,8 @@ Attendance.init({
     half_leave_status: sequelize_1.DataTypes.TINYINT,
     /** ຊ່ວງຂອງມື້ທີ່ສະແກນຫຼາຍເທື່ອ (JSON — dayParts.ts); null = 1 ຊ່ວງ */
     parts: sequelize_1.DataTypes.TEXT,
+    /** 1 = ມາວຽກວັນພັກ ແຕ່ HR ໝາຍວ່າ "ບໍ່ແມ່ນ OT" — ບໍ່ຂຶ້ນລາຍການ ມາວຽກວັນພັກ ແຕ່ບໍ່ມີ OT ອີກ */
+    ot_skip: sequelize_1.DataTypes.TINYINT,
     updatedbyid: sequelize_1.DataTypes.INTEGER,
     createdAt: {
         type: sequelize_1.DataTypes.DATE,

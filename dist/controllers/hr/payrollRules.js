@@ -79,6 +79,7 @@ exports.DEFAULT_SETTINGS = {
     ot_rate_dayoff: 250,
     ot_rate_dayoff_night: 300,
     advance_enabled: true,
+    ot_request_enabled: true,
     advance_max_percent: 50,
     advance_max_installments: 3,
     budget_category_id: null,
@@ -189,6 +190,8 @@ const presentSettings = (row) => {
         ot_rate_dayoff: Number(row.ot_rate_dayoff) || 0,
         ot_rate_dayoff_night: Number(row.ot_rate_dayoff_night) || 0,
         advance_enabled: Number(row.advance_enabled) === 1,
+        // ແຖວເກົ່າທີ່ຍັງບໍ່ມີຖັນ = ເປີດ
+        ot_request_enabled: row.ot_request_enabled === undefined || row.ot_request_enabled === null ? true : Number(row.ot_request_enabled) === 1,
         advance_max_percent: Number(row.advance_max_percent) || 0,
         advance_max_installments: Number(row.advance_max_installments) || 1,
         budget_category_id: Number(row.budget_category_id) || null,

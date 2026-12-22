@@ -1,7 +1,6 @@
 import { Request, Response } from "express";
 import moment from "moment";
 import { Op } from "sequelize";
-import Users from "../../models/userModel";
 import Employee from "../../models/employee";
 import Department from "../../models/department";
 import Position from "../../models/position";
@@ -31,6 +30,11 @@ import { WORKING } from "./workCalendar";
 import { partLabel, partsOfRow } from "./dayParts";
 import { accountOfEmployee } from "../../queries/session";
 import { BASE_FX, currencyFx, moneyText } from "./payCurrency";
+import { otApproval } from "./otRequestController";
+import { swapApproval } from "./shiftSwapController";
+import { loadPayrollSettings } from "./payrollRules";
+import { hrFeatures } from "./workSchedule";
+import { reviewerNames } from "./requestChain";
 
 /**
  * ອະນຸມັດຄຳຂໍຜ່ານ app — ສະເພາະພະນັກງານທີ່ຜູກກັບບັນຊີຜູ້ໃຊ້ ແລະ HR ຕິກສິດແຕ່ລະປະເພດໃນຟອມຜູ້ໃຊ້ (ເວັບ).
@@ -43,6 +47,8 @@ import { BASE_FX, currencyFx, moneyText } from "./payCurrency";
  * ລາພັກລູກທີມ (kind "team"): ຫົວໜ້າທີມອະນຸມັດຂັ້ນທຳອິດ — ບໍ່ຕ້ອງມີສິດຈາກ HR, ເຫັນສະເພາະຄຳຂໍທີ່ລໍຕົນ (lead_id).
  * ລາພັກ (kind "leave", HR): ເຫັນທຸກຄຳຂໍ — ທີ່ຍັງລໍຫົວໜ້າທີມ = locked (ຕັດສິນບໍ່ໄດ້ຈົນກວ່າຫົວໜ້າອະນຸມັດ, ບໍ່ນັບໃນຈຳນວນ),
  * ຍົກເວັ້ນຜູ້ອະນຸມັດເປັນຫົວໜ້າທີມຂອງຄຳຂໍນັ້ນເອງ = ກົດເທື່ອດຽວໄດ້ທັງສອງຂັ້ນ (ຜ່ານ kind leave ຫຼື team)
+ * OT (kind "overtime") ແລະ ແລກກະ (kind "swap"): ຂັ້ນຫົວໜ້າທີມ ແລະ ຂັ້ນສຸດທ້າຍ (approve_overtime) ຢູ່ໃນລາຍການດຽວ —
+ * ລາຍການ / ການຕັດສິນ ຢູ່ otRequestController.otApproval / shiftSwapController.swapApproval (requestChain)
  */
 
 const PENDING = 1;
@@ -61,8 +67,12 @@ const personInclude = {
 
 /** team = ລາພັກຂອງລູກທີມ (ຂັ້ນຫົວໜ້າທີມ) */
 type Kind = ApprovalKind | "team";
-const KINDS: Kind[] = ["leave", "correction", "advance", "movement", "resign", "asset", "team"];
-const HR_KINDS: ApprovalKind[] = ["leave", "correction", "advance", "movement", "resign", "asset"];
+const KINDS: Kind[] = ["leave", "correction", "advance", "movement", "resign", "asset", "team", "overtime", "swap"];
+type SimpleKind = Exclude<ApprovalKind, "overtime" | "swap">;
+const HR_KINDS: SimpleKind[] = ["leave", "correction", "advance", "movement", "resign", "asset"];
+/** ປະເພດທີ່ມີຂັ້ນຫົວໜ້າທີມ + ຂັ້ນສຸດທ້າຍໃນລາຍການດຽວ */
+const CHAINS = { overtime: otApproval, swap: swapApproval } as const;
+const isChain = (kind: Kind): kind is keyof typeof CHAINS => kind === "overtime" || kind === "swap";
 
 /** ລາພັກທີ່ HR ຕັດສິນໄດ້ = ບໍ່ໄດ້ລໍຫົວໜ້າທີມ */
 const notWaitingLead = { [Op.or]: [{ lead_status: null }, { lead_status: { [Op.ne]: LEAD_WAITING } }] };
@@ -90,35 +100,32 @@ const times = (inText: string | null, outText: string | null) =>
 const approverOf = async (req: Request) => {
   const known = await selfEmployeeId(req);
   // ຫົວໜ້າທີມ: ມີລູກທີມ ຫຼື ມີຄຳຂໍທີ່ເຄີຍລໍຕົນ (ປ່ຽນໂຄງຮ່າງພາຍຫຼັງກໍ່ຍັງເຫັນ)
-  const [self, user, member, asked] = await Promise.all([
+  const [self, user, member, asked, askedOt, askedSwap, settings, features] = await Promise.all([
     selfEmployee(req),
     known ? accountOfEmployee(known) : null,
     known ? Employee.findOne({ where: { reports_to_id: known, work_status: WORKING }, attributes: ["_uuid"] }) : null,
     known ? LeaveRequest.findOne({ where: { lead_id: known }, attributes: ["_uuid"] }) : null,
+    known ? otApproval.asked(known) : false,
+    known ? swapApproval.asked(known) : false,
+    loadPayrollSettings(),
+    hrFeatures(),
   ]);
   if ("code" in self) return self;
   const me = Number(self.employee._uuid);
   const rights = Object.fromEntries(HR_KINDS.map((k) => [k, !!user && Number(user[APPROVAL_FLAGS[k]]) === 1])) as Record<Kind, boolean>;
   rights.team = !!member || !!asked;
-  return { me, user, rights };
+  // OT / ແລກກະ: ຜູ້ມີສິດຂັ້ນສຸດທ້າຍ ຫຼື ຫົວໜ້າທີມ — ສະເພາະບໍລິສັດທີ່ເປີດໃຫ້ຂໍ OT / ໃຊ້ກະ
+  const finalRight = !!user && Number(user.approve_overtime) === 1;
+  rights.overtime = (finalRight || !!member || askedOt) && settings.ot_request_enabled;
+  rights.swap = (finalRight || !!member || askedSwap) && features.useShifts;
+  const chain = { me, userId: user ? Number(user.user_uuid) : null, hr: finalRight };
+  return { me, user, rights, chain };
 };
 
 const modelOf = (kind: Kind): any => (
   kind === "leave" || kind === "team" ? LeaveRequest : kind === "correction" ? AttendanceRequest : kind === "movement" ? EmployeeMovement
     : kind === "resign" ? Resignation : kind === "asset" ? AssetRequest : SalaryAdvance
 );
-
-/** ຊື່ຜູ້ອະນຸມັດ (ຊື່ພະນັກງານທີ່ຜູກ ຫຼື ຊື່ບັນຊີ) */
-const reviewerNames = async (ids: number[]) => {
-  const unique = [...new Set(ids.filter((id) => id > 0))];
-  if (!unique.length) return new Map<number, string>();
-  const users = await Users.findAll({
-    where: { user_uuid: { [Op.in]: unique } },
-    attributes: ["user_uuid", "user_name"],
-    include: [{ model: Employee, as: "employee", attributes: ["first_name", "last_name"] }],
-  });
-  return new Map(users.map((u: any) => [Number(u.user_uuid), fullName(u.employee) || u.user_name]));
-};
 
 /** ຂັ້ນຫົວໜ້າທີມ: "ລໍຖ້າ" = ລໍຕົນ; ອະນຸມັດແລ້ວ = ສົ່ງຕໍ່ HR */
 const isPending = (kind: Kind, r: any) => (kind === "team" ? Number(r.status) === PENDING && Number(r.lead_status) === LEAD_WAITING : Number(r.status) === PENDING);
@@ -266,7 +273,9 @@ export const getMyApprovals = async (req: Request, res: Response) => {
       kind,
       !who.rights[kind]
         ? 0
-        : kind === "team"
+        : isChain(kind)
+          ? await CHAINS[kind].count(who.chain)
+          : kind === "team"
           ? await LeaveRequest.count({ where: { lead_id: who.me, status: PENDING, lead_status: LEAD_WAITING } })
           : await modelOf(kind).count({ where: { status: PENDING, employee_id: { [Op.ne]: who.me }, ...(kind === "leave" ? notWaitingLead : {}) } }),
     ])));
@@ -291,6 +300,10 @@ export const getMyApprovalList = async (req: Request<{ kind: string }>, res: Res
     }
     if (!who.rights[kind]) {
       res.status(403).json({ message: "ທ່ານບໍ່ມີສິດອະນຸມັດຄຳຂໍປະເພດນີ້" });
+      return;
+    }
+    if (isChain(kind)) {
+      res.status(200).json(await CHAINS[kind].list(who.chain));
       return;
     }
     const model = modelOf(kind);
@@ -320,7 +333,7 @@ export const getMyApprovalList = async (req: Request<{ kind: string }>, res: Res
   }
 };
 
-const HANDLERS: Record<ApprovalKind, { approve: (req: any, res: Response) => Promise<unknown>; reject: (req: any, res: Response) => Promise<unknown> }> = {
+const HANDLERS: Record<SimpleKind, { approve: (req: any, res: Response) => Promise<unknown>; reject: (req: any, res: Response) => Promise<unknown> }> = {
   leave: { approve: approveLeave, reject: rejectLeave },
   correction: { approve: approveCorrection, reject: rejectCorrection },
   advance: { approve: approveAdvance, reject: rejectAdvance },
@@ -341,6 +354,16 @@ export const decideMyApproval = async (req: Request<{ kind: string; id: string; 
     const who = await approverOf(req);
     if ("code" in who) {
       res.status(who.code).json({ message: who.message });
+      return;
+    }
+    if (isChain(kind)) {
+      if (!who.rights[kind]) {
+        res.status(403).json({ message: "ທ່ານບໍ່ມີສິດອະນຸມັດຄຳຂໍປະເພດນີ້" });
+        return;
+      }
+      const note = String(req.body?.note ?? "").trim().slice(0, 255) || null;
+      const result = await CHAINS[kind].decide(Number(decodeId(req)) || 0, who.chain, action === "approve", note);
+      res.status(result.code).json({ message: result.message });
       return;
     }
     // ຫົວໜ້າທີມ: ກວດວ່າຄຳຂໍລໍຕົນຢູ່ (ໃນ decideLeaveAsLead) — ບໍ່ຕ້ອງມີບັນຊີຜູ້ໃຊ້
@@ -378,7 +401,7 @@ export const decideMyApproval = async (req: Request<{ kind: string; id: string; 
     // ລາພັກທີ່ລໍຂ້ອຍເປັນຫົວໜ້າທີມ = ຜ່ານທັງສອງຂັ້ນ (ລໍຫົວໜ້າຄົນອື່ນ = ຍັງບລັອກ)
     (req as any).leadSelf = who.me;
     req.body = { note: req.body?.note };
-    await HANDLERS[kind as ApprovalKind][action](req, res);
+    await HANDLERS[kind as SimpleKind][action](req, res);
   } catch (error) {
     sendError(res, error, "Error deciding approval");
   }

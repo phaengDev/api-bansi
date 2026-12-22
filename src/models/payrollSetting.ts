@@ -35,6 +35,8 @@ class PayrollSetting extends Model {
   public ot_rate_dayoff!: string;
   public ot_rate_dayoff_night!: string;
   public advance_enabled!: number;
+  /** ພະນັກງານຂໍ OT ຜ່ານ app ໄດ້ບໍ່ (1 = ໄດ້, ຄ່າເລີ່ມຕົ້ນ) — HR ບັນທຶກ OT ໄດ້ສະເໝີ */
+  public ot_request_enabled!: number;
   public advance_max_percent!: string;
   public advance_max_installments!: number;
   public budget_category_id!: number | null;
@@ -132,6 +134,11 @@ PayrollSetting.init(
       type: DataTypes.DECIMAL(6, 2),
       allowNull: false,
       defaultValue: 300
+    },
+    ot_request_enabled: {
+      type: DataTypes.TINYINT,
+      allowNull: false,
+      defaultValue: 1
     },
     advance_enabled: {
       type: DataTypes.TINYINT,

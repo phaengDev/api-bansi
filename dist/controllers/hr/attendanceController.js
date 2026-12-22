@@ -26,6 +26,7 @@ const dayParts_1 = require("./dayParts");
 const shift_1 = __importDefault(require("../../models/shift"));
 const branch_1 = __importDefault(require("../../models/branch"));
 const session_1 = require("../../queries/session");
+const otOffer_1 = require("./otOffer");
 /**
  * ການເຂົ້າ-ອອກວຽກ:
  * - ພະນັກງານ (app ມືຖື): POST /attendance/scan ດ້ວຍພິກັດ GPS — ຕ້ອງຢູ່ໃນໄລຍະສະແກນຂອງບໍລິສັດ, ບັນຊີຜູ້ໃຊ້ຕ້ອງຜູກກັບພະນັກງານ;
@@ -407,6 +408,8 @@ const scanAttendance = async (req, res) => {
                     branch: useBranches ? { _uuid: zone.branch_id, name: zone.name } : null,
                     shift: plan.shift,
                     record,
+                    // ສະແກນອອກໃນມື້ພັກ ທີ່ຍັງບໍ່ມີ OT → app ຖາມ "ແຈ້ງ OT ບໍ່?" ພ້ອມເວລາເຂົ້າ-ອອກ (null = ບໍ່ຖາມ)
+                    ot_offer: kind === "out" && !workday ? await (0, otOffer_1.offdayOtOffer)(Number(employee._uuid), date, saved.check_in, saved.check_out) : null,
                 },
             });
         }

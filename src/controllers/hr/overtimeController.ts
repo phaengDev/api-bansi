@@ -64,10 +64,10 @@ const payFxOn = async (employees: { _uuid: number; currency_id?: unknown }[], da
   return (id: number) => byId.get(id) ?? fxOf(null);
 };
 
-const minutesOf = (hhmm: string) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5));
+export const minutesOf = (hhmm: string) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5));
 
 /** ຊ່ວງເວລາເປັນນາທີ — ເລີກ ≤ ເລີ່ມ = ຂ້າມທ່ຽງຄືນ */
-const spanOf = (start: string, end: string) => {
+export const spanOf = (start: string, end: string) => {
   const from = minutesOf(start);
   let to = minutesOf(end);
   if (to <= from) to += 24 * 60;
@@ -113,8 +113,10 @@ const parseInput = (body: any): OvertimeInput | { error: string } => {
   return { work_date: workDate, start_time: start || null, end_time: end || null, hours, kind, pay_type: payType, amount, note };
 };
 
-/** ເວລາຊ້ອນກັບ OT ອື່ນຂອງຄົນດຽວກັນໃນມື້ດຽວກັນ (ສະເພາະລາຍການທີ່ມີເວລາ) */
-const clashOf = async (employeeId: number, input: OvertimeInput, exceptId: number | null, t?: Transaction) => {
+/** ເວລາຊ້ອນກັບ OT ອື່ນຂອງຄົນດຽວກັນໃນມື້ດຽວກັນ (ສະເພາະລາຍການທີ່ມີເວລາ) — ຄຳຂໍ OT ຈາກ app ກໍ່ກວດອັນນີ້ */
+export const clashOf = async (
+  employeeId: number, input: Pick<OvertimeInput, "work_date" | "start_time" | "end_time">, exceptId: number | null, t?: Transaction,
+) => {
   if (!input.start_time || !input.end_time) return null;
   const mine = spanOf(input.start_time, input.end_time);
   const others = await Overtime.findAll({

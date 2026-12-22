@@ -8,16 +8,18 @@ import { WORKING } from "./workCalendar";
  * ຜູ້ອະນຸມັດຜ່ານ app — ພະນັກງານທີ່ຜູກກັບບັນຊີຜູ້ໃຊ້ (tbl_users.employee_id) ແລະ HR ຕິກໃຫ້ສິດແຕ່ລະປະເພດ.
  * ແຍກໄຟລ໌ຈາກ approvalController (ທີ່ເອີ້ນ leave / correction / advance controller) ເພື່ອບໍ່ໃຫ້ import ວົນກັນ
  */
-export type ApprovalKind = "leave" | "correction" | "advance" | "movement" | "resign" | "asset";
+export type ApprovalKind = "leave" | "correction" | "advance" | "movement" | "resign" | "asset" | "overtime" | "swap";
 
-/** ການລາອອກ (resign) ໃຊ້ສິດດຽວກັບການເຄື່ອນໄຫວພະນັກງານ */
-export const APPROVAL_FLAGS: Record<ApprovalKind, "approve_leave" | "approve_correction" | "approve_advance" | "approve_movement" | "approve_asset"> = {
+/** ການລາອອກ (resign) ໃຊ້ສິດດຽວກັບການເຄື່ອນໄຫວພະນັກງານ; ຄຳຂໍ OT ແລະ ແລກກະ ໃຊ້ສິດດຽວກັນ */
+export const APPROVAL_FLAGS: Record<ApprovalKind, "approve_leave" | "approve_correction" | "approve_advance" | "approve_movement" | "approve_asset" | "approve_overtime"> = {
   leave: "approve_leave",
   correction: "approve_correction",
   advance: "approve_advance",
   movement: "approve_movement",
   resign: "approve_movement",
   asset: "approve_asset",
+  overtime: "approve_overtime",
+  swap: "approve_overtime",
 };
 
 /** ພະນັກງານທີ່ອະນຸມັດປະເພດນີ້ໄດ້ (ບັນຊີໃຊ້ງານຢູ່ + ພະນັກງານຍັງເຮັດວຽກ) */
@@ -50,6 +52,18 @@ export const notifyApprovers = async (kind: ApprovalKind, requesterId: number, r
   } catch (error) {
     console.error("notifyApprovers", error);
   }
+};
+
+/**
+ * ຫົວໜ້າທີມທີ່ຕ້ອງອະນຸມັດຄຳຂໍຂອງ [employee] ກ່ອນ HR (ລາພັກ, OT, ແລກກະ): ຫົວໜ້າສາຍງານ (ຍັງເຮັດວຽກຢູ່) — ສະເພາະລູກທີມ.
+ * ຜູ້ຂໍມີລູກທີມເອງ (ເປັນຫົວໜ້າທີມ) ຫຼື ບໍ່ມີຫົວໜ້າສາຍງານ = null (HR ເລີຍ)
+ */
+export const teamLeadOf = async (employee: Pick<Employee, "_uuid" | "reports_to_id">) => {
+  const bossId = Number(employee.reports_to_id) || 0;
+  if (!bossId || bossId === Number(employee._uuid)) return null;
+  const team = await Employee.count({ where: { reports_to_id: employee._uuid, work_status: WORKING } });
+  if (team > 0) return null;
+  return Employee.findOne({ where: { _uuid: bossId, work_status: WORKING }, attributes: ["_uuid", "first_name", "last_name"] });
 };
 
 /** "ຊື່ ນາມສະກຸນ" ຂອງພະນັກງານ */
