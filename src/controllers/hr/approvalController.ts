@@ -16,6 +16,7 @@ import Resignation from "../../models/resignation";
 import { approveResignation, rejectResignation, resignLines, resignTitle } from "./resignationController";
 import { AssetRequest } from "../../models/asset";
 import { approveAssetRequest, assetRequestLines, assetRequestTitle, rejectAssetRequest } from "./assetController";
+import { assetCategories } from "./assetCategories";
 import { decodeId, sendError } from "../bansi/bansiHelpers";
 import { selfEmployee, selfEmployeeId } from "./attendanceController";
 import { profileUrl } from "./hrHelpers";
@@ -140,12 +141,13 @@ const itemsOf = async (kind: Kind, rows: any[], me: number) => {
   const waiting = rows.filter((row) => isPending(kind, row));
   const leaveLike = kind === "leave" || kind === "team";
   const asked = waiting.filter((r) => leaveLike && r.leave_type_id);
-  const [reviewers, balances, scanOf, owedOf, names] = await Promise.all([
+  const [reviewers, balances, scanOf, owedOf, names, assetCats] = await Promise.all([
     reviewerNames(rows.map((r) => Number(r.reviewedbyid) || 0)),
     asked.length ? leaveBalances(asked.map((r) => ({ employeeId: r.employee_id, year: String(r.start_date).slice(0, 4) }))) : null,
     kind === "correction" ? scansOf(waiting) : null,
     kind === "advance" ? advanceBalances(waiting.map((r) => r.employee_id)) : null,
     kind === "movement" ? movementNames(rows) : null,
+    kind === "asset" ? assetCategories() : null,
   ]);
   return Promise.all(rows.map(async (row) => {
     const r: any = row.get({ plain: true });
@@ -209,7 +211,7 @@ const itemsOf = async (kind: Kind, rows: any[], me: number) => {
       if (!pending && Number(r.status) === 5) lines.push("ອອກແລ້ວ");
     } else if (kind === "asset") {
       title = assetRequestTitle(r);
-      lines.push(...assetRequestLines(r));
+      lines.push(...assetRequestLines(r, assetCats!));
     } else {
       title = `ເບີກເງິນ ${money(r.amount)}`;
       lines.push(`ຜ່ອນ ${r.installments} ເດືອນ · ຫັກ ${money(r.monthly_deduction)}/ເດືອນ · ເລີ່ມ ${period(r.start_period)}`);

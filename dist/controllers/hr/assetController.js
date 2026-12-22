@@ -36,7 +36,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.cancelMyAssetRequest = exports.createMyAssetRequest = exports.confirmMyAsset = exports.getMyAssets = exports.saveAssetSetting = exports.getAssetSetting = exports.rejectAssetRequest = exports.approveAssetRequest = exports.assetRequestLines = exports.assetRequestTitle = exports.getAssetRequests = exports.undoAssetReturn = exports.returnAssetIssue = exports.getAssetReturnInfo = exports.deleteAssetIssue = exports.updateAssetIssue = exports.createAssetIssue = exports.getAssetIssues = exports.deleteAssetItem = exports.updateAssetItem = exports.createAssetItem = exports.getAssets = void 0;
+exports.cancelMyAssetRequest = exports.createMyAssetRequest = exports.confirmMyAsset = exports.getMyAssets = exports.saveAssetSetting = exports.getAssetSetting = exports.rejectAssetRequest = exports.approveAssetRequest = exports.assetRequestLines = exports.assetRequestTitle = exports.getAssetRequests = exports.undoAssetReturn = exports.returnAssetIssue = exports.getAssetReturnInfo = exports.deleteAssetIssue = exports.updateAssetIssue = exports.createAssetIssue = exports.getAssetIssues = exports.deleteAssetItem = exports.updateAssetItem = exports.createAssetItems = exports.createAssetItem = exports.getAssets = void 0;
 const moment_1 = __importDefault(require("moment"));
 const sequelize_1 = require("sequelize");
 const asset_1 = require("../../models/asset");
@@ -61,6 +61,7 @@ const payCycle_1 = require("./payCycle");
 const advanceController_1 = require("./advanceController");
 const workCalendar_1 = require("./workCalendar");
 const assetRules_1 = require("./assetRules");
+const assetCategories_1 = require("./assetCategories");
 /**
  * ຊັບສິນ / ອຸປະກອນ ທີ່ເບີກໃຫ້ພະນັກງານ (ໂມດູນ HR — ເບິ່ງ models/asset.ts):
  * - ລາຍການ = ຂອງທີ່ HR ເພີ່ມເອງ + ທະບຽນຊັບສົມບັດຄົງທີ່ຂອງບັນຊີ (ລະບົບສ້າງ / ອັບເດດໃຫ້ເອງທຸກເທື່ອທີ່ເປີດລາຍການ)
@@ -75,8 +76,6 @@ const count = (value, fallback = 1) => {
 };
 const day = (date) => (0, moment_1.default)(String(date), "YYYY-MM-DD").format("DD/MM/YYYY");
 const periodText = (period) => (0, moment_1.default)(`${period}-01`).format("MM/YYYY");
-const categoryOf = (value) => asset_1.ASSET_CATEGORIES.includes(String(value)) ? value : "other";
-const CATEGORIES = asset_1.ASSET_CATEGORIES.map((code) => ({ code, name: asset_1.ASSET_CATEGORY_NAMES[code] }));
 const PERIOD = /^\d{4}-(0[1-9]|1[0-2])$/;
 const REQUEST_STATES = {
     [asset_1.REQUEST_PENDING]: "ລໍຖ້າອະນຸມັດ",
@@ -128,12 +127,13 @@ const lockedPeriods = async (rows) => {
     const set = new Set(paid.map((p) => `${p.period}|${Number(p.currency_id) || 0}`));
     return (r) => !!r.deduct_period && set.has(`${r.deduct_period}|${Number(r.currency_id) || 0}`);
 };
-const presentItem = (item) => ({
+const presentItem = (item, cats) => ({
     _uuid: item._uuid,
     code: item.code ?? null,
     name: item.name,
-    category: categoryOf(item.category),
-    category_name: asset_1.ASSET_CATEGORY_NAMES[categoryOf(item.category)],
+    category: item.category,
+    category_name: cats.nameOf(item.category),
+    category_icon: cats.iconOf(item.category),
     serial_no: item.serial_no ?? null,
     quantity: Number(item.quantity) || 0,
     unit: item.unit ?? null,
@@ -146,10 +146,11 @@ const presentItem = (item) => ({
 });
 /** ແຖວການເບີກ → ຮູບແບບສົ່ງອອກ (ເງິນຫັກ null ເມື່ອບໍ່ມີສິດເບິ່ງເງິນເດືອນ) */
 const presentIssues = async (rows, showMoney) => {
-    const [names, fxOf, locked] = await Promise.all([
+    const [names, fxOf, locked, cats] = await Promise.all([
         userNames(rows.flatMap((r) => [r.issuedbyid, r.returnedbyid])),
         fxsOf(rows),
         lockedPeriods(rows),
+        (0, assetCategories_1.assetCategories)(),
     ]);
     return rows.map((row) => {
         const r = row.get({ plain: true });
@@ -157,7 +158,7 @@ const presentIssues = async (rows, showMoney) => {
         const deduction = Number(r.deduction) || 0;
         return {
             _uuid: r._uuid,
-            item: r.item ? presentItem(r.item) : null,
+            item: r.item ? presentItem(r.item, cats) : null,
             employee: personOf(r.employee),
             qty: Number(r.qty) || 1,
             issued_date: r.issued_date,
@@ -185,7 +186,7 @@ const presentIssues = async (rows, showMoney) => {
  * ທະບຽນຊັບສົມບັດຄົງທີ່ → ລາຍການ: ຊັບສົມບັດທີ່ຍັງໃຊ້ງານ ແລະ ຍັງບໍ່ມີລາຍການ = ສ້າງ (ປະເພດ "ອື່ນໆ" — HR ປ່ຽນໄດ້);
  * ມີແລ້ວ = ອັບເດດລະຫັດ / ຊື່ / ເລກເຄື່ອງ / ລາຄາ ຕາມທະບຽນ; ຈຳໜ່າຍແລ້ວ = ເຊົາໃຊ້; ຖືກລຶບຈາກທະບຽນ = ກາຍເປັນລາຍການຂອງ HR
  */
-const syncRegister = async () => {
+const syncRegister = async (cats) => {
     const [assets, linked] = await Promise.all([
         fixedAsset_1.default.findAll({ attributes: ["_uuid", "asset_code", "name", "serial_no", "cost", "acquisition_date", "status"] }),
         asset_1.AssetItem.findAll({ where: { fixed_asset_id: { [sequelize_1.Op.ne]: null } } }),
@@ -199,7 +200,7 @@ const syncRegister = async () => {
         };
         if (!item) {
             if (Number(asset.status) === 1)
-                await asset_1.AssetItem.create({ ...fields, fixed_asset_id: asset._uuid, category: "other", quantity: 1, status: asset_1.ITEM_ACTIVE, createdAt: now, updatedAt: now });
+                await asset_1.AssetItem.create({ ...fields, fixed_asset_id: asset._uuid, category: cats.pick("other"), quantity: 1, status: asset_1.ITEM_ACTIVE, createdAt: now, updatedAt: now });
             continue;
         }
         byAsset.delete(Number(asset._uuid));
@@ -238,7 +239,8 @@ const settingOf = async () => (await asset_1.AssetSetting.findOne()) ?? null;
 /** GET /asset/fetch — ລາຍການ + ຜູ້ຖືແຕ່ລະລາຍການ, ຕັ້ງຄ່າ, ສິດອະນຸມັດ, ຄຳຂໍທີ່ລໍຖ້າ */
 const getAssets = async (req, res) => {
     try {
-        await syncRegister();
+        const cats = await (0, assetCategories_1.assetCategories)();
+        await syncRegister(cats);
         const [items, holding, setting, approver, pending, approved] = await Promise.all([
             asset_1.AssetItem.findAll({ order: [["status", "ASC"], ["category", "ASC"], ["name", "ASC"], ["_uuid", "ASC"]] }),
             asset_1.AssetIssue.findAll({ where: { status: asset_1.ISSUE_HOLDING }, include: [personInclude], order: [["issued_date", "ASC"], ["_uuid", "ASC"]] }),
@@ -260,14 +262,14 @@ const getAssets = async (req, res) => {
                 const held = usage.held(id);
                 const lost = usage.lost(id);
                 return {
-                    ...presentItem(item),
+                    ...presentItem(item, cats),
                     held,
                     lost,
                     available: Number(item.status) === asset_1.ITEM_ACTIVE ? Math.max(0, (Number(item.quantity) || 0) - held - lost) : 0,
                     holders: holders.get(id) ?? [],
                 };
             }),
-            categories: CATEGORIES,
+            categories: cats.active,
             setting: { handover_form: Number(setting?.handover_form) === 1 },
             can_approve: !!approver,
             self_employee_id: approver?.employee_id ?? (await (0, session_1.activeAccount)((0, bansiHelpers_1.actorOf)(req)))?.employee_id ?? null,
@@ -281,9 +283,9 @@ const getAssets = async (req, res) => {
 };
 exports.getAssets = getAssets;
 /** ຟອມລາຍການ → ຄ່າທີ່ບັນທຶກ (ລາຍການຈາກທະບຽນ: ແກ້ໄດ້ແຕ່ປະເພດ, ໜ່ວຍ, ໝາຍເຫດ, ສະຖານະ) */
-const itemInput = (body, fromRegister) => {
+const itemInput = (body, fromRegister, cats, keep) => {
     const input = {
-        category: categoryOf(body.category),
+        category: cats.pick(body.category, keep),
         unit: text(body.unit, 30),
         note: text(body.note, 255),
     };
@@ -307,23 +309,111 @@ const itemInput = (body, fromRegister) => {
         },
     };
 };
+/**
+ * ລະຫັດທີ່ມີແລ້ວໃນບໍລິສັດ — ທຸກລາຍການ (ລວມທີ່ເຊົາໃຊ້ ແລະ ທີ່ມາຈາກທະບຽນ); MySQL ທຽບບໍ່ສົນຕົວພິມໃຫຍ່ / ນ້ອຍ.
+ * ຄືນຂໍ້ຄວາມບອກລະຫັດທີ່ຊ້ຳ (ສູງສຸດ 5) ຫຼື null
+ */
+const codesTaken = async (codes, exceptId, transaction) => {
+    if (!codes.length)
+        return null;
+    const rows = (await asset_1.AssetItem.findAll({
+        where: { code: { [sequelize_1.Op.in]: codes }, ...(exceptId ? { _uuid: { [sequelize_1.Op.ne]: exceptId } } : {}) },
+        attributes: ["code", "name"], raw: true, transaction,
+    }));
+    if (!rows.length)
+        return null;
+    if (rows.length === 1)
+        return `ລະຫັດ "${rows[0].code}" ມີແລ້ວ (${rows[0].name}) — ໃຊ້ລະຫັດອື່ນ`;
+    const shown = rows.slice(0, 5).map((r) => r.code).join(", ");
+    return `ລະຫັດ ${shown}${rows.length > 5 ? ` ແລະ ອີກ ${rows.length - 5}` : ""} ມີແລ້ວ — ໃຊ້ລະຫັດອື່ນ`;
+};
 /** POST /asset/item { name, code?, category, serial_no?, quantity, unit?, value?, purchase_date?, note? } */
 const createAssetItem = async (req, res) => {
     try {
-        const parsed = itemInput(req.body || {}, false);
+        const cats = await (0, assetCategories_1.assetCategories)();
+        const parsed = itemInput(req.body || {}, false, cats);
         if ("error" in parsed) {
             res.status(400).json({ message: parsed.error });
             return;
         }
+        const taken = await codesTaken(parsed.input.code ? [String(parsed.input.code)] : []);
+        if (taken) {
+            res.status(400).json({ message: taken });
+            return;
+        }
         const now = new Date();
         const item = await asset_1.AssetItem.create({ ...parsed.input, status: asset_1.ITEM_ACTIVE, createdbyid: Number((0, bansiHelpers_1.actorOf)(req)) || null, createdAt: now, updatedAt: now });
-        res.status(201).json({ message: "ເພີ່ມຊັບສິນແລ້ວ", data: presentItem(item) });
+        res.status(201).json({ message: "ເພີ່ມຊັບສິນແລ້ວ", data: presentItem(item, cats) });
     }
     catch (error) {
         (0, bansiHelpers_1.sendError)(res, error, "Error creating asset item");
     }
 };
 exports.createAssetItem = createAssetItem;
+const BULK_MAX = 200;
+/**
+ * POST /asset/item/bulk { name, category, unit?, value?, purchase_date?, note?, units: [{ code, serial_no? }] }
+ * — ຂອງຊະນິດດຽວກັນຫຼາຍເຄື່ອງ (ຄອມ 20 ເຄື່ອງ): 1 ລາຍການຕໍ່ເຄື່ອງ (ຈຳນວນ 1, ລະຫັດ + ເລກເຄື່ອງຂອງມັນເອງ) ເພື່ອຮູ້ວ່າໃຜຖືເຄື່ອງໃດ.
+ * ທຸກເຄື່ອງຕ້ອງມີລະຫັດ, ບໍ່ຊ້ຳກັນ ແລະ ບໍ່ຊ້ຳກັບທີ່ມີແລ້ວ; ສ້າງພ້ອມກັນທັງໝົດ ຫຼື ບໍ່ສ້າງຈັກເຄື່ອງ
+ */
+const createAssetItems = async (req, res) => {
+    try {
+        const body = req.body || {};
+        const units = Array.isArray(body.units) ? body.units : [];
+        if (units.length < 2 || units.length > BULK_MAX) {
+            res.status(400).json({ message: `ເພີ່ມແຍກແຕ່ລະເຄື່ອງໄດ້ເທື່ອລະ 2–${BULK_MAX} ເຄື່ອງ` });
+            return;
+        }
+        const cats = await (0, assetCategories_1.assetCategories)();
+        const parsed = itemInput({ ...body, quantity: 1, code: null, serial_no: null }, false, cats);
+        if ("error" in parsed) {
+            res.status(400).json({ message: parsed.error });
+            return;
+        }
+        const rows = units.map((u) => ({ code: text(u?.code, 40), serial_no: text(u?.serial_no, 100) }));
+        if (rows.some((r) => !r.code)) {
+            res.status(400).json({ message: "ທຸກເຄື່ອງຕ້ອງມີລະຫັດ" });
+            return;
+        }
+        const seen = new Set();
+        const repeated = rows.map((r) => r.code).filter((code) => {
+            const key = code.toLowerCase();
+            if (seen.has(key))
+                return true;
+            seen.add(key);
+            return false;
+        });
+        if (repeated.length) {
+            res.status(400).json({ message: `ລະຫັດ ${[...new Set(repeated)].slice(0, 5).join(", ")} ຊ້ຳກັນໃນລາຍການນີ້` });
+            return;
+        }
+        const t = await asset_1.AssetItem.sequelize.transaction();
+        try {
+            const taken = await codesTaken(rows.map((r) => r.code), undefined, t);
+            if (taken) {
+                await t.rollback();
+                res.status(400).json({ message: taken });
+                return;
+            }
+            const now = new Date();
+            const actor = Number((0, bansiHelpers_1.actorOf)(req)) || null;
+            const created = [];
+            for (const r of rows) {
+                created.push(await asset_1.AssetItem.create({ ...parsed.input, ...r, status: asset_1.ITEM_ACTIVE, createdbyid: actor, createdAt: now, updatedAt: now }, { transaction: t }));
+            }
+            await t.commit();
+            res.status(201).json({ message: `ເພີ່ມຊັບສິນ ${created.length} ເຄື່ອງແລ້ວ`, data: created.map((item) => presentItem(item, cats)) });
+        }
+        catch (error) {
+            await t.rollback();
+            throw error;
+        }
+    }
+    catch (error) {
+        (0, bansiHelpers_1.sendError)(res, error, "Error creating asset items");
+    }
+};
+exports.createAssetItems = createAssetItems;
 /** PUT /asset/item/:id — ແກ້ລາຍການ; ຈຳນວນຕ້ອງບໍ່ໜ້ອຍກວ່າທີ່ເບີກອອກຢູ່ */
 const updateAssetItem = async (req, res) => {
     try {
@@ -332,10 +422,20 @@ const updateAssetItem = async (req, res) => {
             res.status(404).json({ message: "ບໍ່ພົບຊັບສິນ" });
             return;
         }
-        const parsed = itemInput(req.body || {}, !!item.fixed_asset_id);
+        const cats = await (0, assetCategories_1.assetCategories)();
+        const parsed = itemInput(req.body || {}, !!item.fixed_asset_id, cats, item.category);
         if ("error" in parsed) {
             res.status(400).json({ message: parsed.error });
             return;
+        }
+        // ກວດຊ້ຳສະເພາະເມື່ອປ່ຽນລະຫັດ (ລະຫັດຊ້ຳເກົ່າທີ່ມີກ່ອນ ບໍ່ກີດຂວາງການແກ້ອື່ນ)
+        const code = parsed.input.code ? String(parsed.input.code) : null;
+        if (code && code.toLowerCase() !== String(item.code ?? "").toLowerCase()) {
+            const taken = await codesTaken([code], item._uuid);
+            if (taken) {
+                res.status(400).json({ message: taken });
+                return;
+            }
         }
         const usage = await usageOf([item._uuid]);
         const held = usage.held(item._uuid);
@@ -348,7 +448,7 @@ const updateAssetItem = async (req, res) => {
             return;
         }
         await item.update({ ...parsed.input, updatedAt: new Date() });
-        res.status(200).json({ message: "ບັນທຶກແລ້ວ", data: presentItem(item) });
+        res.status(200).json({ message: "ບັນທຶກແລ້ວ", data: presentItem(item, cats) });
     }
     catch (error) {
         (0, bansiHelpers_1.sendError)(res, error, "Error updating asset item");
@@ -658,14 +758,15 @@ const undoAssetReturn = async (req, res) => {
 exports.undoAssetReturn = undoAssetReturn;
 /** ຄຳຂໍ → ຮູບແບບສົ່ງອອກ */
 const presentRequests = async (rows) => {
-    const names = await userNames(rows.map((r) => r.reviewedbyid));
+    const [names, cats] = await Promise.all([userNames(rows.map((r) => r.reviewedbyid)), (0, assetCategories_1.assetCategories)()]);
     return rows.map((row) => {
         const r = row.get({ plain: true });
         return {
             _uuid: r._uuid,
             employee: personOf(r.employee),
-            category: categoryOf(r.category),
-            category_name: asset_1.ASSET_CATEGORY_NAMES[categoryOf(r.category)],
+            category: r.category,
+            category_name: cats.nameOf(r.category),
+            category_icon: cats.iconOf(r.category),
             title: r.title,
             qty: Number(r.qty) || 1,
             reason: r.reason ?? null,
@@ -701,8 +802,8 @@ exports.getAssetRequests = getAssetRequests;
 const assetRequestTitle = (row) => `ຂໍເບີກ ${row.title}${Number(row.qty) > 1 ? ` × ${row.qty}` : ""}`;
 exports.assetRequestTitle = assetRequestTitle;
 /** ລາຍລະອຽດຂອງຄຳຂໍ (ໜ້າອະນຸມັດໃນ app) */
-const assetRequestLines = (row) => [
-    asset_1.ASSET_CATEGORY_NAMES[categoryOf(row.category)],
+const assetRequestLines = (row, cats) => [
+    cats.nameOf(row.category),
     ...(row.needed_date ? [`ຕ້ອງການວັນທີ ${day(row.needed_date)}`] : []),
     ...(Number(row.status) === asset_1.REQUEST_FULFILLED ? ["HR ເບີກໃຫ້ແລ້ວ"] : Number(row.status) === asset_1.REQUEST_APPROVED ? ["ອະນຸມັດແລ້ວ — ລໍ HR ເບີກໃຫ້"] : []),
 ];
@@ -779,10 +880,11 @@ const getMyAssets = async (req, res) => {
             return;
         }
         const me = Number(self.employee._uuid);
-        const [holding, returned, requests] = await Promise.all([
+        const [holding, returned, requests, cats] = await Promise.all([
             asset_1.AssetIssue.findAll({ where: { employee_id: me, status: asset_1.ISSUE_HOLDING }, include: [itemInclude], order: [["issued_date", "DESC"], ["_uuid", "DESC"]] }),
             asset_1.AssetIssue.findAll({ where: { employee_id: me, status: asset_1.ISSUE_RETURNED }, include: [itemInclude], order: [["returned_date", "DESC"], ["_uuid", "DESC"]], limit: RETURNED_LIMIT }),
             asset_1.AssetRequest.findAll({ where: { employee_id: me }, order: [["createdAt", "DESC"], ["_uuid", "DESC"]], limit: RETURNED_LIMIT }),
+            (0, assetCategories_1.assetCategories)(),
         ]);
         // ເງິນຫັກຂອງຕົນເອງ ເຫັນສະເໝີ
         const [held, back] = await Promise.all([presentIssues(holding, true), presentIssues(returned, true)]);
@@ -791,7 +893,8 @@ const getMyAssets = async (req, res) => {
             holding: held,
             returned: back,
             requests: await presentRequests(requests),
-            categories: CATEGORIES,
+            // app ໃຊ້ code = key ຂອງປະເພດ (ປະເພດທີ່ບໍລິສັດເພີ່ມເອງມີ key ເປັນ "c<id>")
+            categories: cats.active.map((c) => ({ code: c.key, name: c.name, icon: c.icon })),
             to_confirm: held.filter((h) => !h.received_at).length,
         });
     }
@@ -852,8 +955,9 @@ const createMyAssetRequest = async (req, res) => {
         }
         const me = Number(self.employee._uuid);
         const now = new Date();
+        const cats = await (0, assetCategories_1.assetCategories)();
         const row = await asset_1.AssetRequest.create({
-            employee_id: me, category: categoryOf(body.category), title, qty, reason: text(body.reason, 500), needed_date: needed,
+            employee_id: me, category: cats.pick(body.category), title, qty, reason: text(body.reason, 500), needed_date: needed,
             status: asset_1.REQUEST_PENDING, createdAt: now, updatedAt: now,
         });
         await (0, approvers_1.notifyApprovers)("asset", me, row._uuid, "ຄຳຂໍເບີກຊັບສິນໃໝ່", `${(0, approvers_1.fullName)(self.employee)}: ${(0, exports.assetRequestTitle)(row)}${row.reason ? ` — ${row.reason}` : ""}`);

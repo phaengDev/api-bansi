@@ -3,7 +3,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.AssetSetting = exports.AssetRequest = exports.AssetIssue = exports.AssetItem = exports.REQUEST_FULFILLED = exports.REQUEST_CANCELLED = exports.REQUEST_REJECTED = exports.REQUEST_APPROVED = exports.REQUEST_PENDING = exports.CONDITION_LOST = exports.CONDITION_DAMAGED = exports.CONDITION_GOOD = exports.ISSUE_RETURNED = exports.ISSUE_HOLDING = exports.ITEM_RETIRED = exports.ITEM_ACTIVE = exports.ASSET_CATEGORY_NAMES = exports.ASSET_CATEGORIES = void 0;
+exports.AssetCategoryRow = exports.AssetSetting = exports.AssetRequest = exports.AssetIssue = exports.AssetItem = exports.REQUEST_FULFILLED = exports.REQUEST_CANCELLED = exports.REQUEST_REJECTED = exports.REQUEST_APPROVED = exports.REQUEST_PENDING = exports.CONDITION_LOST = exports.CONDITION_DAMAGED = exports.CONDITION_GOOD = exports.ISSUE_RETURNED = exports.ISSUE_HOLDING = exports.ITEM_RETIRED = exports.ITEM_ACTIVE = exports.ASSET_CATEGORY_ICONS = exports.ASSET_CATEGORY_NAMES = exports.ASSET_CATEGORIES = void 0;
 const sequelize_1 = require("sequelize");
 const database_1 = __importDefault(require("../config/database"));
 const autoSync_1 = require("../utils/autoSync");
@@ -30,6 +30,17 @@ exports.ASSET_CATEGORY_NAMES = {
     key: "ກະແຈ / ບັດ",
     tool: "ເຄື່ອງມື",
     other: "ອື່ນໆ",
+};
+/** ໄອຄອນ (Font Awesome) ຂອງ 8 ປະເພດເລີ່ມຕົ້ນ — ບໍລິສັດປ່ຽນໄດ້ */
+exports.ASSET_CATEGORY_ICONS = {
+    it: "fa-laptop",
+    phone: "fa-mobile-screen",
+    vehicle: "fa-motorcycle",
+    furniture: "fa-chair",
+    uniform: "fa-shirt",
+    key: "fa-key",
+    tool: "fa-screwdriver-wrench",
+    other: "fa-box",
 };
 exports.ITEM_ACTIVE = 1;
 exports.ITEM_RETIRED = 2;
@@ -122,11 +133,29 @@ AssetSetting.init({
     createdAt: { type: sequelize_1.DataTypes.DATE, defaultValue: sequelize_1.DataTypes.NOW },
     updatedAt: { type: sequelize_1.DataTypes.DATE, defaultValue: sequelize_1.DataTypes.NOW },
 }, { sequelize: database_1.default, modelName: "AssetSetting", tableName: "tbl_asset_setting", timestamps: true });
+/**
+ * tbl_asset_category: ປະເພດຊັບສິນຂອງບໍລິສັດ — ເລີ່ມຕົ້ນ 8 ປະເພດ (code = it, phone…), HR ເພີ່ມ / ປ່ຽນຊື່ / ໄອຄອນ / ລຳດັບ / ລຶບເອງ.
+ * key ທີ່ເກັບໃນ item.category / request.category = code (ປະເພດເລີ່ມຕົ້ນ) ຫຼື "c<_uuid>" (ປະເພດທີ່ເພີ່ມເອງ).
+ * ລຶບແລ້ວເກັບແຖວໄວ້ (removed = 1) ໃຫ້ລາຍການເກົ່າຍັງມີຊື່
+ */
+class AssetCategoryRow extends sequelize_1.Model {
+}
+exports.AssetCategoryRow = AssetCategoryRow;
+AssetCategoryRow.init({
+    _uuid: { type: sequelize_1.DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
+    code: sequelize_1.DataTypes.STRING(20),
+    name: { type: sequelize_1.DataTypes.STRING(100), allowNull: false },
+    icon: sequelize_1.DataTypes.STRING(50),
+    sort_order: { type: sequelize_1.DataTypes.INTEGER, allowNull: false, defaultValue: 0 },
+    removed: { type: sequelize_1.DataTypes.TINYINT, allowNull: false, defaultValue: 0 },
+    createdAt: { type: sequelize_1.DataTypes.DATE, defaultValue: sequelize_1.DataTypes.NOW },
+    updatedAt: { type: sequelize_1.DataTypes.DATE, defaultValue: sequelize_1.DataTypes.NOW },
+}, { sequelize: database_1.default, modelName: "AssetCategoryRow", tableName: "tbl_asset_category", timestamps: true });
 AssetIssue.belongsTo(AssetItem, { foreignKey: "item_id", as: "item", constraints: false });
 AssetIssue.belongsTo(employee_1.default, { foreignKey: "employee_id", as: "employee", constraints: false });
 AssetItem.hasMany(AssetIssue, { foreignKey: "item_id", as: "issues", constraints: false });
 AssetRequest.belongsTo(employee_1.default, { foreignKey: "employee_id", as: "employee", constraints: false });
-for (const model of [AssetItem, AssetIssue, AssetRequest, AssetSetting]) {
+for (const model of [AssetItem, AssetIssue, AssetRequest, AssetSetting, AssetCategoryRow]) {
     (0, tenant_1.companyScoped)(model);
     (0, autoSync_1.autoSync)(model);
 }

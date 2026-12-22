@@ -21,6 +21,7 @@ const resignation_1 = __importDefault(require("../../models/resignation"));
 const resignationController_1 = require("./resignationController");
 const asset_1 = require("../../models/asset");
 const assetController_1 = require("./assetController");
+const assetCategories_1 = require("./assetCategories");
 const bansiHelpers_1 = require("../bansi/bansiHelpers");
 const attendanceController_1 = require("./attendanceController");
 const hrHelpers_1 = require("./hrHelpers");
@@ -132,12 +133,13 @@ const itemsOf = async (kind, rows, me) => {
     const waiting = rows.filter((row) => isPending(kind, row));
     const leaveLike = kind === "leave" || kind === "team";
     const asked = waiting.filter((r) => leaveLike && r.leave_type_id);
-    const [reviewers, balances, scanOf, owedOf, names] = await Promise.all([
+    const [reviewers, balances, scanOf, owedOf, names, assetCats] = await Promise.all([
         reviewerNames(rows.map((r) => Number(r.reviewedbyid) || 0)),
         asked.length ? (0, leaveController_1.leaveBalances)(asked.map((r) => ({ employeeId: r.employee_id, year: String(r.start_date).slice(0, 4) }))) : null,
         kind === "correction" ? scansOf(waiting) : null,
         kind === "advance" ? (0, advanceController_1.advanceBalances)(waiting.map((r) => r.employee_id)) : null,
         kind === "movement" ? (0, movementController_1.movementNames)(rows) : null,
+        kind === "asset" ? (0, assetCategories_1.assetCategories)() : null,
     ]);
     return Promise.all(rows.map(async (row) => {
         const r = row.get({ plain: true });
@@ -217,7 +219,7 @@ const itemsOf = async (kind, rows, me) => {
         }
         else if (kind === "asset") {
             title = (0, assetController_1.assetRequestTitle)(r);
-            lines.push(...(0, assetController_1.assetRequestLines)(r));
+            lines.push(...(0, assetController_1.assetRequestLines)(r, assetCats));
         }
         else {
             title = `ເບີກເງິນ ${money(r.amount)}`;

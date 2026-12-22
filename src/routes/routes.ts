@@ -214,10 +214,11 @@ import { getDocTypes, saveDocTypes } from "../controllers/crm/crmDocTypeControll
 import { addStage, createProject, deleteProject, getProjects, updateProject } from "../controllers/crm/crmProjectController";
 import { createTeam, deleteTeam, getTeams, updateTeam } from "../controllers/crm/crmTeamController";
 import {
-  approveAssetRequest, cancelMyAssetRequest, confirmMyAsset, createAssetIssue, createAssetItem, createMyAssetRequest, deleteAssetIssue, deleteAssetItem,
+  approveAssetRequest, cancelMyAssetRequest, confirmMyAsset, createAssetIssue, createAssetItem, createAssetItems, createMyAssetRequest, deleteAssetIssue, deleteAssetItem,
   getAssetIssues, getAssetRequests, getAssetReturnInfo, getAssets, getAssetSetting, getMyAssets, rejectAssetRequest, returnAssetIssue, saveAssetSetting,
   undoAssetReturn, updateAssetIssue, updateAssetItem,
 } from "../controllers/hr/assetController";
+import { saveAssetCategories } from "../controllers/hr/assetCategories";
 
 const router = Router();
 
@@ -799,7 +800,9 @@ router.get("/asset/issues", getAssetIssues);
 router.get("/asset/requests", getAssetRequests);
 router.get("/asset/setting", getAssetSetting);
 router.put("/asset/setting", requirePermission("updates"), saveAssetSetting);
+router.put("/asset/category/save", requirePermission("updates"), saveAssetCategories);
 router.post("/asset/item", requirePermission("creates"), createAssetItem);
+router.post("/asset/item/bulk", requirePermission("creates"), createAssetItems);
 router.put("/asset/item/:id", requirePermission("updates"), updateAssetItem);
 router.delete("/asset/item/:id", requirePermission("deletes"), deleteAssetItem);
 router.post("/asset/issue", requirePermission("creates"), createAssetIssue);

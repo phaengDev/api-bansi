@@ -116,6 +116,7 @@ const crmDocTypeController_1 = require("../controllers/crm/crmDocTypeController"
 const crmProjectController_1 = require("../controllers/crm/crmProjectController");
 const crmTeamController_1 = require("../controllers/crm/crmTeamController");
 const assetController_1 = require("../controllers/hr/assetController");
+const assetCategories_1 = require("../controllers/hr/assetCategories");
 const router = (0, express_1.Router)();
 // ================= public — ທຸກ route ທີ່ຢູ່ເທິງ router.use(verifyToken) ບໍ່ຕ້ອງ login
 router.post("/user/login", auth_1.login);
@@ -682,7 +683,9 @@ router.get("/asset/issues", assetController_1.getAssetIssues);
 router.get("/asset/requests", assetController_1.getAssetRequests);
 router.get("/asset/setting", assetController_1.getAssetSetting);
 router.put("/asset/setting", (0, permission_1.requirePermission)("updates"), assetController_1.saveAssetSetting);
+router.put("/asset/category/save", (0, permission_1.requirePermission)("updates"), assetCategories_1.saveAssetCategories);
 router.post("/asset/item", (0, permission_1.requirePermission)("creates"), assetController_1.createAssetItem);
+router.post("/asset/item/bulk", (0, permission_1.requirePermission)("creates"), assetController_1.createAssetItems);
 router.put("/asset/item/:id", (0, permission_1.requirePermission)("updates"), assetController_1.updateAssetItem);
 router.delete("/asset/item/:id", (0, permission_1.requirePermission)("deletes"), assetController_1.deleteAssetItem);
 router.post("/asset/issue", (0, permission_1.requirePermission)("creates"), assetController_1.createAssetIssue);

@@ -28,6 +28,18 @@ export const ASSET_CATEGORY_NAMES: Record<AssetCategory, string> = {
   other: "ອື່ນໆ",
 };
 
+/** ໄອຄອນ (Font Awesome) ຂອງ 8 ປະເພດເລີ່ມຕົ້ນ — ບໍລິສັດປ່ຽນໄດ້ */
+export const ASSET_CATEGORY_ICONS: Record<AssetCategory, string> = {
+  it: "fa-laptop",
+  phone: "fa-mobile-screen",
+  vehicle: "fa-motorcycle",
+  furniture: "fa-chair",
+  uniform: "fa-shirt",
+  key: "fa-key",
+  tool: "fa-screwdriver-wrench",
+  other: "fa-box",
+};
+
 export const ITEM_ACTIVE = 1;
 export const ITEM_RETIRED = 2;
 
@@ -194,12 +206,42 @@ AssetSetting.init(
   { sequelize, modelName: "AssetSetting", tableName: "tbl_asset_setting", timestamps: true }
 );
 
+/**
+ * tbl_asset_category: ປະເພດຊັບສິນຂອງບໍລິສັດ — ເລີ່ມຕົ້ນ 8 ປະເພດ (code = it, phone…), HR ເພີ່ມ / ປ່ຽນຊື່ / ໄອຄອນ / ລຳດັບ / ລຶບເອງ.
+ * key ທີ່ເກັບໃນ item.category / request.category = code (ປະເພດເລີ່ມຕົ້ນ) ຫຼື "c<_uuid>" (ປະເພດທີ່ເພີ່ມເອງ).
+ * ລຶບແລ້ວເກັບແຖວໄວ້ (removed = 1) ໃຫ້ລາຍການເກົ່າຍັງມີຊື່
+ */
+export class AssetCategoryRow extends Model {
+  declare _uuid: number;
+  declare code: string | null;
+  declare name: string;
+  declare icon: string | null;
+  declare sort_order: number;
+  declare removed: number;
+  declare createdAt: Date;
+  declare updatedAt: Date;
+}
+
+AssetCategoryRow.init(
+  {
+    _uuid: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
+    code: DataTypes.STRING(20),
+    name: { type: DataTypes.STRING(100), allowNull: false },
+    icon: DataTypes.STRING(50),
+    sort_order: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 0 },
+    removed: { type: DataTypes.TINYINT, allowNull: false, defaultValue: 0 },
+    createdAt: { type: DataTypes.DATE, defaultValue: DataTypes.NOW },
+    updatedAt: { type: DataTypes.DATE, defaultValue: DataTypes.NOW },
+  },
+  { sequelize, modelName: "AssetCategoryRow", tableName: "tbl_asset_category", timestamps: true }
+);
+
 AssetIssue.belongsTo(AssetItem, { foreignKey: "item_id", as: "item", constraints: false });
 AssetIssue.belongsTo(Employee, { foreignKey: "employee_id", as: "employee", constraints: false });
 AssetItem.hasMany(AssetIssue, { foreignKey: "item_id", as: "issues", constraints: false });
 AssetRequest.belongsTo(Employee, { foreignKey: "employee_id", as: "employee", constraints: false });
 
-for (const model of [AssetItem, AssetIssue, AssetRequest, AssetSetting]) {
+for (const model of [AssetItem, AssetIssue, AssetRequest, AssetSetting, AssetCategoryRow]) {
   companyScoped(model);
   autoSync(model);
 }
