@@ -86,6 +86,7 @@ import {
 } from "../controllers/bansi/fixedAssetController";
 import {
   getChartAccounts, getChartAccountOption, createChartAccount, updateChartAccount, deleteChartAccount,
+  getStandardChartPlan, importStandardChart,
   getGlMappings, saveGlMappings, getGlStatus, rebuildGl,
 } from "../controllers/bansi/chartAccountController";
 import {
@@ -561,6 +562,8 @@ router.put("/expense/:id", requirePermission("updates"), createUploadFile("expen
 // ຜັງບັນຊີ
 router.get("/chart-account/fetch", getChartAccounts);
 router.get("/chart-account/option", getChartAccountOption);
+router.get("/chart-account/standard", getStandardChartPlan);
+router.post("/chart-account/standard", requirePermission("creates"), importStandardChart);
 router.post("/chart-account/create", requirePermission("creates"), createChartAccount);
 router.put("/chart-account/:id", requirePermission("updates"), AUDIT.accountUpdate, updateChartAccount);
 router.delete("/chart-account/:id", requirePermission("deletes"), AUDIT.accountDelete, deleteChartAccount);

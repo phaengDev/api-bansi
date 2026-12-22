@@ -3,7 +3,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.rebuildGl = exports.getGlStatus = exports.saveGlMappings = exports.getGlMappings = exports.deleteChartAccount = exports.updateChartAccount = exports.createChartAccount = exports.getChartAccountOption = exports.getChartAccounts = void 0;
+exports.rebuildGl = exports.getGlStatus = exports.saveGlMappings = exports.getGlMappings = exports.deleteChartAccount = exports.updateChartAccount = exports.importStandardChart = exports.getStandardChartPlan = exports.createChartAccount = exports.getChartAccountOption = exports.getChartAccounts = void 0;
 const sequelize_1 = require("sequelize");
 const chartAccount_1 = __importDefault(require("../../models/chartAccount"));
 const glMapping_1 = __importDefault(require("../../models/glMapping"));
@@ -19,13 +19,15 @@ const bansiHelpers_1 = require("./bansiHelpers");
 const journalHelpers_1 = require("./journalHelpers");
 const glCore_1 = require("./glCore");
 const glPosting_1 = require("./glPosting");
+const chartStandard_1 = require("./chartStandard");
 const tenant_1 = require("../../utils/tenant");
 /**
  * ຜັງບັນຊີ (tbl_chart_account) + ການຜູກບັນຊີ (tbl_gl_mapping) + ສະຖານະ/ລົງບັນຊີຍ້ອນຫຼັງ.
- * ກຸ່ມ = ຕົວເລກທຳອິດຂອງລະຫັດ (1 ຊັບສິນ … 5 ລາຍຈ່າຍ); ບັນຊີແມ່ຕ້ອງເປັນບັນຊີຫົວໃນກຸ່ມດຽວກັນ
+ * ລະຫັດຕາມປື້ນບັນຊີ (ເລກທຳອິດ = ໝວດ 1–7 ຂອງຜັງມາດຕະຖານລາວ); ກຸ່ມ 5 ປະເພດ (1 ຊັບສິນ … 5 ລາຍຈ່າຍ) ເກັບແຍກຢູ່ account_group.
+ * ບັນຊີແມ່ຕ້ອງເປັນບັນຊີຫົວໃນກຸ່ມດຽວກັນ — ຍົກເວັ້ນໝວດ 5 ທີ່ປົນກຸ່ມກັນ
  */
 const FIELDS = [
-    "account_code", "name_la", "name_en", "name_cn", "parent_id", "account_type", "normal_side",
+    "account_code", "name_la", "name_en", "name_cn", "parent_id", "account_group", "account_type", "normal_side",
     "is_postable", "currency_id", "description", "status",
 ];
 const notReady = (res) => res.status(503).json({ message: "ຍັງບໍ່ໄດ້ສ້າງຕາຕະລາງຜັງບັນຊີ — ແລ່ນ sql/create_gl_accounting.sql ກ່ອນ", notReady: true });
@@ -93,13 +95,21 @@ exports.getChartAccountOption = getChartAccountOption;
 const prepare = async (body, existing) => {
     const merged = { ...(existing ? existing.get({ plain: true }) : {}), ...body };
     const code = String(merged.account_code ?? "").trim();
-    if (!/^[1-5][0-9A-Za-z.\-]{0,19}$/.test(code)) {
-        throw new glCore_1.GlError("ລະຫັດບັນຊີຕ້ອງຂຶ້ນຕົ້ນດ້ວຍເລກກຸ່ມ 1–5 (1 ຊັບສິນ, 2 ໜີ້ສິນ, 3 ທຶນ, 4 ລາຍຮັບ, 5 ລາຍຈ່າຍ)");
+    if (!/^[1-9][0-9A-Za-z.\-]{0,19}$/.test(code)) {
+        throw new glCore_1.GlError("ລະຫັດບັນຊີຕ້ອງຂຶ້ນຕົ້ນດ້ວຍເລກ 1–9 (ເລກທຳອິດ = ໝວດໃນປື້ນບັນຊີ)");
     }
-    const group = Number(code[0]);
     const name = String(merged.name_la ?? "").trim();
     if (!name)
         throw new glCore_1.GlError("ກະລຸນາປ້ອນຊື່ບັນຊີ (ລາວ)");
+    const parentId = merged.parent_id ? Number(merged.parent_id) : null;
+    const parent = parentId ? await chartAccount_1.default.findByPk(parentId) : null;
+    if (parentId && !parent)
+        throw new glCore_1.GlError("ບໍ່ພົບບັນຊີແມ່");
+    // ກຸ່ມ (5 ປະເພດ) ເກັບແຍກຈາກລະຫັດ: ທີ່ເລືອກ (ຫຼື ເດີມ) → ກຸ່ມຂອງບັນຊີແມ່ → ກຸ່ມຕາມໝວດຂອງລະຫັດ (CLASS_GROUP)
+    const picked = Number(merged.account_group);
+    const group = picked >= 1 && picked <= 5 ? picked : parent ? Number(parent.account_group) : glCore_1.CLASS_GROUP[code[0]] ?? 0;
+    if (!group)
+        throw new glCore_1.GlError("ກະລຸນາເລືອກກຸ່ມຂອງບັນຊີ (ຊັບສິນ, ໜີ້ສິນ, ທຶນ, ລາຍຮັບ, ລາຍຈ່າຍ)");
     if (existing && Number(existing.is_system) === 1) {
         if (code !== existing.account_code)
             throw new glCore_1.GlError("ບັນຊີຂອງລະບົບ ປ່ຽນລະຫັດບໍ່ໄດ້");
@@ -111,17 +121,15 @@ const prepare = async (body, existing) => {
     });
     if (clash)
         throw new glCore_1.GlError(`ລະຫັດ ${code} ມີແລ້ວ`);
-    const parentId = merged.parent_id ? Number(merged.parent_id) : null;
-    if (parentId) {
+    if (parent) {
         if (existing && parentId === Number(existing._uuid))
             throw new glCore_1.GlError("ບັນຊີແມ່ເປັນຕົວມັນເອງບໍ່ໄດ້");
-        const parent = await chartAccount_1.default.findByPk(parentId);
-        if (!parent)
-            throw new glCore_1.GlError("ບໍ່ພົບບັນຊີແມ່");
         if (Number(parent.is_postable) === 1)
             throw new glCore_1.GlError(`ບັນຊີແມ່ ${parent.account_code} ຕ້ອງເປັນບັນຊີຫົວ`);
-        if (Number(parent.account_group) !== group)
-            throw new glCore_1.GlError(`ລະຫັດ ${code} ຢູ່ກຸ່ມ ${group} ແຕ່ບັນຊີແມ່ ${parent.account_code} ຢູ່ກຸ່ມ ${parent.account_group}`);
+        const mixed = code.startsWith(glCore_1.MIXED_CLASS) && String(parent.account_code).startsWith(glCore_1.MIXED_CLASS);
+        if (Number(parent.account_group) !== group && !mixed) {
+            throw new glCore_1.GlError(`ບັນຊີ ${code} ຢູ່ກຸ່ມ${glCore_1.GROUP_NAME[group]} ແຕ່ບັນຊີແມ່ ${parent.account_code} ຢູ່ກຸ່ມ${glCore_1.GROUP_NAME[Number(parent.account_group)] ?? ""} — ບັນຊີລູກຕ້ອງຢູ່ກຸ່ມດຽວກັບບັນຊີແມ່ (ຍົກເວັ້ນໝວດ 5)`);
+        }
         // ກັນວົງວຽນ: ບັນຊີແມ່ຕ້ອງບໍ່ແມ່ນລູກຫຼານຂອງບັນຊີນີ້
         if (existing) {
             for (let p = parent; p?.parent_id; p = await chartAccount_1.default.findByPk(p.parent_id)) {
@@ -139,8 +147,16 @@ const prepare = async (body, existing) => {
     if (existing) {
         const id = Number(existing._uuid);
         const lines = await journalLine_1.default.count({ where: { account_id: id } });
-        if (lines && Number(existing.account_group) !== group)
-            throw new glCore_1.GlError("ບັນຊີນີ້ມີລາຍການແລ້ວ — ປ່ຽນກຸ່ມ (ເລກທຳອິດຂອງລະຫັດ) ບໍ່ໄດ້");
+        if (Number(existing.account_group) !== group) {
+            if (lines)
+                throw new glCore_1.GlError("ບັນຊີນີ້ມີລາຍການແລ້ວ — ປ່ຽນກຸ່ມບໍ່ໄດ້");
+            if (Number(existing.is_system) === 1 || (await glMapping_1.default.count({ where: { account_id: id } }))) {
+                throw new glCore_1.GlError("ບັນຊີນີ້ຖືກຜູກຢູ່ (ຜັງບັນຊີ → ຜູກບັນຊີ) — ປ່ຽນກຸ່ມບໍ່ໄດ້");
+            }
+            const other = await chartAccount_1.default.count({ where: { parent_id: id, account_group: { [sequelize_1.Op.ne]: group } } });
+            if (other && !code.startsWith(glCore_1.MIXED_CLASS))
+                throw new glCore_1.GlError("ບັນຊີລູກຂອງບັນຊີນີ້ຢູ່ກຸ່ມເດີມ — ປ່ຽນກຸ່ມບັນຊີລູກກ່ອນ");
+        }
         if (lines && postable === 0)
             throw new glCore_1.GlError("ບັນຊີນີ້ມີລາຍການແລ້ວ — ປ່ຽນເປັນບັນຊີຫົວບໍ່ໄດ້");
         if (postable === 1 && (await chartAccount_1.default.count({ where: { parent_id: id } }))) {
@@ -181,6 +197,39 @@ const createChartAccount = async (req, res) => {
     }
 };
 exports.createChartAccount = createChartAccount;
+/** ສະຫຼຸບ plan ຂອງຜັງບັນຊີມາດຕະຖານ ສຳລັບໜ້າເວັບ */
+const standardSummary = (plan) => ({
+    existing: plan.existing,
+    outside: plan.outside,
+    create: plan.create.map((c) => ({ code: c.code, name: c.name, group: c.group, postable: c.postable })),
+    reparent: plan.reparent.map(({ code, name, from, to }) => ({ code, name, from, to })),
+    conflicts: plan.conflicts,
+});
+/** GET /chart-account/standard — ສິ່ງທີ່ຈະເກີດ ຖ້ານຳເຂົ້າຜັງບັນຊີມາດຕະຖານລາວ (ບໍ່ບັນທຶກຫຍັງ) */
+const getStandardChartPlan = async (_req, res) => {
+    try {
+        if (!(await (0, glCore_1.glReady)()))
+            return notReady(res);
+        res.status(200).json({ data: standardSummary(await (0, chartStandard_1.planStandardChart)()) });
+    }
+    catch (error) {
+        fail(res, error, "Error reading the standard chart of accounts");
+    }
+};
+exports.getStandardChartPlan = getStandardChartPlan;
+/** POST /chart-account/standard — ນຳເຂົ້າຜັງບັນຊີມາດຕະຖານລາວ: ເພີ່ມບັນຊີທີ່ຍັງບໍ່ມີ ແລະ ຍ້າຍບັນຊີແມ່ (chartStandard.ts) */
+const importStandardChart = async (_req, res) => {
+    try {
+        if (!(await (0, glCore_1.glReady)()))
+            return notReady(res);
+        const plan = await chartAccount_1.default.sequelize.transaction((t) => (0, chartStandard_1.applyStandardChart)(t));
+        res.status(200).json({ message: "Imported the Lao standard chart of accounts", data: standardSummary(plan) });
+    }
+    catch (error) {
+        fail(res, error, "Error importing the standard chart of accounts");
+    }
+};
+exports.importStandardChart = importStandardChart;
 /** PUT /chart-account/:id (base64) */
 const updateChartAccount = async (req, res) => {
     try {

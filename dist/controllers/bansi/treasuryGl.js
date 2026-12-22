@@ -3,7 +3,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.dropTreasuryGl = exports.syncTreasuryGl = void 0;
+exports.dropTreasuryGl = exports.syncTreasuryGl = exports.TREASURY_MANAGED = void 0;
 const chartAccount_1 = __importDefault(require("../../models/chartAccount"));
 const glMapping_1 = __importDefault(require("../../models/glMapping"));
 const journalLine_1 = __importDefault(require("../../models/journalLine"));
@@ -16,12 +16,14 @@ const currencyModel_1 = __importDefault(require("../../models/currencyModel"));
 const glCore_1 = require("./glCore");
 const journalHelpers_1 = require("./journalHelpers");
 /** ບັນຊີໃນຜັງທີ່ສ້າງຕາມເງິນຄັງ — ໃຊ້ຮູ້ວ່າອັນໃດລະບົບຈັດການຊື່ໃຫ້ (ບໍ່ແຕະບັນຊີທີ່ຜູ້ໃຊ້ສ້າງເອງ) */
-const MANAGED = "ສ້າງຕາມໂຄງສ້າງເງິນຄັງ";
+exports.TREASURY_MANAGED = "ສ້າງຕາມໂຄງສ້າງເງິນຄັງ";
+const MANAGED = exports.TREASURY_MANAGED;
 const SOURCE = "TREASURY_RECLASS";
 /**
  * ຜັງບັນຊີຕາມໂຄງສ້າງເງິນຄັງ — ລະຫັດໃນຜັງ = ລະຫັດເງິນຄັງທຸກຊັ້ນ:
  *   ໝວດ 102 → ປະເພດ 1022 → ສະກຸນເງິນ 10221 (USD) → ບັນຊີແທ້ 102211 (ລົງລາຍການໄດ້, ຜູກ TREASURY_ACCOUNT)
- * ໝວດຢູ່ພາຍໃຕ້ບັນຊີແມ່ຂອງ DEFAULT_CASH (ເຊັ່ນ 1100 ຊັບສິນໝູນວຽນ). ສາມຊັ້ນເທິງເປັນບັນຊີຫົວ (ລົງລາຍການບໍ່ໄດ້).
+ * ໝວດຢູ່ໃຕ້ບັນຊີຫົວທີ່ລະຫັດເປັນຕົ້ນຂອງມັນ (101 → 10 ຂອງຜັງມາດຕະຖານ); ບໍ່ມີ = ໃຕ້ບັນຊີແມ່ຂອງ DEFAULT_CASH (ເຊັ່ນ 1100).
+ * ສາມຊັ້ນເທິງເປັນບັນຊີຫົວ (ລົງລາຍການບໍ່ໄດ້).
  * ບັນຊີທີ່ສ້າງເປັນບັນຊີຂອງລະບົບ (is_system) — ລະຫັດປ່ຽນບໍ່ໄດ້ ແລະ ລຶບຈາກໜ້າຜັງບັນຊີບໍ່ໄດ້; ຊື່ຕາມເງິນຄັງສະເໝີ.
  *
  * ສ້າງອັນທີ່ຍັງບໍ່ມີ, ອັບເດດຊື່/ສະກຸນເງິນຂອງອັນທີ່ລະບົບສ້າງ, ຜູກບັນຊີເງິນຄັງທີ່ຍັງບໍ່ໄດ້ຜູກ. ບັນຊີເງິນຄັງທີ່ຫາກໍ່ຜູກ ແຕ່ມີຍອດ
@@ -44,7 +46,16 @@ const syncTreasuryGl = async (t, actorId) => {
         glMapping_1.default.findOne({ where: { source_type: "ROLE", source_key: "DEFAULT_CASH" }, transaction: t, raw: true }),
     ]);
     const byCode = new Map(chart.map((a) => [String(a.account_code), a]));
-    const rootParent = cashRole ? chart.find((a) => Number(a._uuid) === Number(cashRole.account_id))?.parent_id ?? null : null;
+    const cashParent = cashRole ? chart.find((a) => Number(a._uuid) === Number(cashRole.account_id))?.parent_id ?? null : null;
+    /** ບັນຊີແມ່ຂອງໝວດ (101/102…): ບັນຊີຫົວທີ່ລະຫັດຍາວສຸດ ທີ່ເປັນຕົ້ນຂອງລະຫັດໝວດ (10), ບໍ່ມີ = ບັນຊີແມ່ຂອງ DEFAULT_CASH */
+    const rootParentOf = (code) => {
+        for (let n = code.length - 1; n > 0; n--) {
+            const head = byCode.get(code.slice(0, n));
+            if (head && Number(head.is_postable) === 0 && Number(head.account_group) === 1)
+                return head._uuid;
+        }
+        return cashParent;
+    };
     // ---- ໂຄງສ້າງທີ່ຕ້ອງມີ (ລຽງຈາກຊັ້ນເທິງລົງລຸ່ມ ໃຫ້ບັນຊີແມ່ມີກ່ອນ) ----
     const nodes = [];
     const usedGroups = new Set();
@@ -79,7 +90,7 @@ const syncTreasuryGl = async (t, actorId) => {
     }
     let created = 0;
     for (const node of nodes) {
-        const parentId = node.parentCode ? byCode.get(node.parentCode)?._uuid ?? null : rootParent;
+        const parentId = node.parentCode ? byCode.get(node.parentCode)?._uuid ?? null : rootParentOf(node.code);
         const existing = byCode.get(node.code);
         if (!existing) {
             const row = await chartAccount_1.default.create({

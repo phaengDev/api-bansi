@@ -3,7 +3,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.reverseSource = exports.reverseEntry = exports.postSource = exports.activeEntryOf = exports.postEntry = exports.treasuryAccountId = exports.subCategoryAccountId = exports.categoryAccountId = exports.roleAccountId = exports.assertOpenPeriod = exports.periodLockReason = exports.lockDateOf = exports.closedFiscalOf = exports.rateOf = exports.isBaseCurrency = exports.glReady = exports.tablesReady = exports.round2 = exports.replyGlError = exports.GlError = exports.ROLES = exports.TYPES_BY_GROUP = exports.GROUP_SIDE = exports.BASE_CURRENCY = exports.CREDIT = exports.DEBIT = void 0;
+exports.reverseSource = exports.reverseEntry = exports.postSource = exports.activeEntryOf = exports.postEntry = exports.treasuryAccountId = exports.subCategoryAccountId = exports.categoryAccountId = exports.roleAccountId = exports.assertOpenPeriod = exports.periodLockReason = exports.lockDateOf = exports.closedFiscalOf = exports.rateOf = exports.isBaseCurrency = exports.glReady = exports.tablesReady = exports.round2 = exports.replyGlError = exports.GlError = exports.ROLES = exports.TYPES_BY_GROUP = exports.MIXED_CLASS = exports.CLASS_GROUP = exports.GROUP_NAME = exports.GROUP_SIDE = exports.BASE_CURRENCY = exports.CREDIT = exports.DEBIT = void 0;
 const sequelize_1 = require("sequelize");
 const moment_1 = __importDefault(require("moment"));
 const database_1 = __importDefault(require("../../config/database"));
@@ -21,7 +21,7 @@ const money_1 = require("../../utils/money");
 Object.defineProperty(exports, "round2", { enumerable: true, get: function () { return money_1.round2; } });
 const currencies_1 = require("../../queries/currencies");
 /**
- * ແກນຂອງລະບົບບັນຊີຄູ່ (double-entry): ຜັງບັນຊີ 5 ກຸ່ມ, ການຜູກບັນຊີ, ອັດຕາແລກປ່ຽນ, ການລັອກງວດ
+ * ແກນຂອງລະບົບບັນຊີຄູ່ (double-entry): ຜັງບັນຊີ (ກຸ່ມ 5 ປະເພດ ເກັບແຍກຈາກລະຫັດ), ການຜູກບັນຊີ, ອັດຕາແລກປ່ຽນ, ການລັອກງວດ
  * ແລະ ການລົງ/ກັບລາຍການໃບບັນທຶກ. ຍອດ debit/credit ເປັນສະກຸນຫຼັກ (LAK) ທຸກແຖວ.
  * ຕາຕະລາງສ້າງດ້ວຍ sql/create_gl_accounting.sql — ຍັງບໍ່ແລ່ນ (glReady() = false) ລາຍຮັບ/ລາຍຈ່າຍ ເຮັດວຽກຄືເກົ່າ
  */
@@ -30,6 +30,15 @@ exports.CREDIT = 2;
 exports.BASE_CURRENCY = "LAK";
 /** ກຸ່ມ → ຝັ່ງປົກກະຕິ: ຊັບສິນ/ລາຍຈ່າຍ = ໜີ້, ໜີ້ສິນ/ທຶນ/ລາຍຮັບ = ມີ */
 exports.GROUP_SIDE = { 1: exports.DEBIT, 2: exports.CREDIT, 3: exports.CREDIT, 4: exports.CREDIT, 5: exports.DEBIT };
+exports.GROUP_NAME = { 1: "ຊັບສິນ", 2: "ໜີ້ສິນ", 3: "ທຶນ", 4: "ລາຍຮັບ", 5: "ລາຍຈ່າຍ" };
+/**
+ * ໝວດໃນປື້ນບັນຊີ (ເລກທຳອິດຂອງລະຫັດ, ຜັງບັນຊີມາດຕະຖານລາວ 7 ໝວດ) → ກຸ່ມ 5 ປະເພດ ທີ່ແນະນຳ.
+ * ກຸ່ມເກັບແຍກຢູ່ account_group — ລະຫັດບໍ່ໄດ້ກຳນົດກຸ່ມ (ຜັງເກົ່າ 1000–5000 ຂອງບາງບໍລິສັດ ໃຊ້ເລກທຳອິດ = ກຸ່ມ).
+ * ໝວດ 5 (ບັນຊີພົວພັນ, ລໍຖ້າສະສາງ, ໂອນພາຍໃນ) ປົນກຸ່ມກັນ ຈຶ່ງບໍ່ມີໃນນີ້ — ຕ້ອງເລືອກເອງ
+ */
+exports.CLASS_GROUP = { "1": 1, "2": 1, "3": 3, "4": 2, "6": 5, "7": 4 };
+/** ໝວດທີ່ບັນຊີລູກຢູ່ຕ່າງກຸ່ມກັບບັນຊີແມ່ໄດ້ (ໝວດ 5: 50 ຊັບສິນ → 506 ລາຍຈ່າຍ, 51 ໜີ້ສິນ → 511 ຊັບສິນ) */
+exports.MIXED_CLASS = "5";
 /** ໝວດຍ່ອຍໃນໃບລາຍງານ ທີ່ແຕ່ລະກຸ່ມໃຊ້ໄດ້ */
 exports.TYPES_BY_GROUP = {
     1: ["CASH", "RECEIVABLE", "CURRENT_ASSET", "FIXED_ASSET", "NONCURRENT_ASSET"],

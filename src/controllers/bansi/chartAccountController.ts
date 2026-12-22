@@ -12,17 +12,19 @@ import Banks from "../../models/bankModel";
 import Currency from "../../models/currencyModel";
 import { actorOf, decodeId, pickFields, sendError } from "./bansiHelpers";
 import { CASH_CLASS_CODE } from "./journalHelpers";
-import { GROUP_SIDE, GlError, ROLES, TYPES_BY_GROUP, glReady } from "./glCore";
+import { CLASS_GROUP, GROUP_NAME, GROUP_SIDE, GlError, MIXED_CLASS, ROLES, TYPES_BY_GROUP, glReady } from "./glCore";
 import { rebuildFromDocuments } from "./glPosting";
+import { applyStandardChart, planStandardChart, type StandardPlan } from "./chartStandard";
 import { companySql } from "../../utils/tenant";
 
 /**
  * ຜັງບັນຊີ (tbl_chart_account) + ການຜູກບັນຊີ (tbl_gl_mapping) + ສະຖານະ/ລົງບັນຊີຍ້ອນຫຼັງ.
- * ກຸ່ມ = ຕົວເລກທຳອິດຂອງລະຫັດ (1 ຊັບສິນ … 5 ລາຍຈ່າຍ); ບັນຊີແມ່ຕ້ອງເປັນບັນຊີຫົວໃນກຸ່ມດຽວກັນ
+ * ລະຫັດຕາມປື້ນບັນຊີ (ເລກທຳອິດ = ໝວດ 1–7 ຂອງຜັງມາດຕະຖານລາວ); ກຸ່ມ 5 ປະເພດ (1 ຊັບສິນ … 5 ລາຍຈ່າຍ) ເກັບແຍກຢູ່ account_group.
+ * ບັນຊີແມ່ຕ້ອງເປັນບັນຊີຫົວໃນກຸ່ມດຽວກັນ — ຍົກເວັ້ນໝວດ 5 ທີ່ປົນກຸ່ມກັນ
  */
 
 const FIELDS = [
-  "account_code", "name_la", "name_en", "name_cn", "parent_id", "account_type", "normal_side",
+  "account_code", "name_la", "name_en", "name_cn", "parent_id", "account_group", "account_type", "normal_side",
   "is_postable", "currency_id", "description", "status",
 ] as const;
 
@@ -93,12 +95,19 @@ export const getChartAccountOption = async (_req: Request, res: Response) => {
 const prepare = async (body: Record<string, any>, existing?: any) => {
   const merged = { ...(existing ? existing.get({ plain: true }) : {}), ...body };
   const code = String(merged.account_code ?? "").trim();
-  if (!/^[1-5][0-9A-Za-z.\-]{0,19}$/.test(code)) {
-    throw new GlError("ລະຫັດບັນຊີຕ້ອງຂຶ້ນຕົ້ນດ້ວຍເລກກຸ່ມ 1–5 (1 ຊັບສິນ, 2 ໜີ້ສິນ, 3 ທຶນ, 4 ລາຍຮັບ, 5 ລາຍຈ່າຍ)");
+  if (!/^[1-9][0-9A-Za-z.\-]{0,19}$/.test(code)) {
+    throw new GlError("ລະຫັດບັນຊີຕ້ອງຂຶ້ນຕົ້ນດ້ວຍເລກ 1–9 (ເລກທຳອິດ = ໝວດໃນປື້ນບັນຊີ)");
   }
-  const group = Number(code[0]);
   const name = String(merged.name_la ?? "").trim();
   if (!name) throw new GlError("ກະລຸນາປ້ອນຊື່ບັນຊີ (ລາວ)");
+
+  const parentId = merged.parent_id ? Number(merged.parent_id) : null;
+  const parent: any = parentId ? await ChartAccount.findByPk(parentId) : null;
+  if (parentId && !parent) throw new GlError("ບໍ່ພົບບັນຊີແມ່");
+  // ກຸ່ມ (5 ປະເພດ) ເກັບແຍກຈາກລະຫັດ: ທີ່ເລືອກ (ຫຼື ເດີມ) → ກຸ່ມຂອງບັນຊີແມ່ → ກຸ່ມຕາມໝວດຂອງລະຫັດ (CLASS_GROUP)
+  const picked = Number(merged.account_group);
+  const group = picked >= 1 && picked <= 5 ? picked : parent ? Number(parent.account_group) : CLASS_GROUP[code[0]] ?? 0;
+  if (!group) throw new GlError("ກະລຸນາເລືອກກຸ່ມຂອງບັນຊີ (ຊັບສິນ, ໜີ້ສິນ, ທຶນ, ລາຍຮັບ, ລາຍຈ່າຍ)");
 
   if (existing && Number(existing.is_system) === 1) {
     if (code !== existing.account_code) throw new GlError("ບັນຊີຂອງລະບົບ ປ່ຽນລະຫັດບໍ່ໄດ້");
@@ -109,13 +118,13 @@ const prepare = async (body: Record<string, any>, existing?: any) => {
   });
   if (clash) throw new GlError(`ລະຫັດ ${code} ມີແລ້ວ`);
 
-  const parentId = merged.parent_id ? Number(merged.parent_id) : null;
-  if (parentId) {
+  if (parent) {
     if (existing && parentId === Number(existing._uuid)) throw new GlError("ບັນຊີແມ່ເປັນຕົວມັນເອງບໍ່ໄດ້");
-    const parent: any = await ChartAccount.findByPk(parentId);
-    if (!parent) throw new GlError("ບໍ່ພົບບັນຊີແມ່");
     if (Number(parent.is_postable) === 1) throw new GlError(`ບັນຊີແມ່ ${parent.account_code} ຕ້ອງເປັນບັນຊີຫົວ`);
-    if (Number(parent.account_group) !== group) throw new GlError(`ລະຫັດ ${code} ຢູ່ກຸ່ມ ${group} ແຕ່ບັນຊີແມ່ ${parent.account_code} ຢູ່ກຸ່ມ ${parent.account_group}`);
+    const mixed = code.startsWith(MIXED_CLASS) && String(parent.account_code).startsWith(MIXED_CLASS);
+    if (Number(parent.account_group) !== group && !mixed) {
+      throw new GlError(`ບັນຊີ ${code} ຢູ່ກຸ່ມ${GROUP_NAME[group]} ແຕ່ບັນຊີແມ່ ${parent.account_code} ຢູ່ກຸ່ມ${GROUP_NAME[Number(parent.account_group)] ?? ""} — ບັນຊີລູກຕ້ອງຢູ່ກຸ່ມດຽວກັບບັນຊີແມ່ (ຍົກເວັ້ນໝວດ 5)`);
+    }
     // ກັນວົງວຽນ: ບັນຊີແມ່ຕ້ອງບໍ່ແມ່ນລູກຫຼານຂອງບັນຊີນີ້
     if (existing) {
       for (let p: any = parent; p?.parent_id; p = await ChartAccount.findByPk(p.parent_id)) {
@@ -133,7 +142,14 @@ const prepare = async (body: Record<string, any>, existing?: any) => {
   if (existing) {
     const id = Number(existing._uuid);
     const lines = await JournalLine.count({ where: { account_id: id } });
-    if (lines && Number(existing.account_group) !== group) throw new GlError("ບັນຊີນີ້ມີລາຍການແລ້ວ — ປ່ຽນກຸ່ມ (ເລກທຳອິດຂອງລະຫັດ) ບໍ່ໄດ້");
+    if (Number(existing.account_group) !== group) {
+      if (lines) throw new GlError("ບັນຊີນີ້ມີລາຍການແລ້ວ — ປ່ຽນກຸ່ມບໍ່ໄດ້");
+      if (Number(existing.is_system) === 1 || (await GlMapping.count({ where: { account_id: id } }))) {
+        throw new GlError("ບັນຊີນີ້ຖືກຜູກຢູ່ (ຜັງບັນຊີ → ຜູກບັນຊີ) — ປ່ຽນກຸ່ມບໍ່ໄດ້");
+      }
+      const other = await ChartAccount.count({ where: { parent_id: id, account_group: { [Op.ne]: group } } });
+      if (other && !code.startsWith(MIXED_CLASS)) throw new GlError("ບັນຊີລູກຂອງບັນຊີນີ້ຢູ່ກຸ່ມເດີມ — ປ່ຽນກຸ່ມບັນຊີລູກກ່ອນ");
+    }
     if (lines && postable === 0) throw new GlError("ບັນຊີນີ້ມີລາຍການແລ້ວ — ປ່ຽນເປັນບັນຊີຫົວບໍ່ໄດ້");
     if (postable === 1 && (await ChartAccount.count({ where: { parent_id: id } }))) {
       throw new GlError("ບັນຊີນີ້ມີບັນຊີລູກ — ຕ້ອງເປັນບັນຊີຫົວ");
@@ -169,6 +185,36 @@ export const createChartAccount = async (req: Request, res: Response) => {
     res.status(200).json({ message: "Successfully created account", data: row });
   } catch (error) {
     fail(res, error, "Error creating account");
+  }
+};
+
+/** ສະຫຼຸບ plan ຂອງຜັງບັນຊີມາດຕະຖານ ສຳລັບໜ້າເວັບ */
+const standardSummary = (plan: StandardPlan) => ({
+  existing: plan.existing,
+  outside: plan.outside,
+  create: plan.create.map((c) => ({ code: c.code, name: c.name, group: c.group, postable: c.postable })),
+  reparent: plan.reparent.map(({ code, name, from, to }) => ({ code, name, from, to })),
+  conflicts: plan.conflicts,
+});
+
+/** GET /chart-account/standard — ສິ່ງທີ່ຈະເກີດ ຖ້ານຳເຂົ້າຜັງບັນຊີມາດຕະຖານລາວ (ບໍ່ບັນທຶກຫຍັງ) */
+export const getStandardChartPlan = async (_req: Request, res: Response) => {
+  try {
+    if (!(await glReady())) return notReady(res);
+    res.status(200).json({ data: standardSummary(await planStandardChart()) });
+  } catch (error) {
+    fail(res, error, "Error reading the standard chart of accounts");
+  }
+};
+
+/** POST /chart-account/standard — ນຳເຂົ້າຜັງບັນຊີມາດຕະຖານລາວ: ເພີ່ມບັນຊີທີ່ຍັງບໍ່ມີ ແລະ ຍ້າຍບັນຊີແມ່ (chartStandard.ts) */
+export const importStandardChart = async (_req: Request, res: Response) => {
+  try {
+    if (!(await glReady())) return notReady(res);
+    const plan = await ChartAccount.sequelize!.transaction((t) => applyStandardChart(t));
+    res.status(200).json({ message: "Imported the Lao standard chart of accounts", data: standardSummary(plan) });
+  } catch (error) {
+    fail(res, error, "Error importing the standard chart of accounts");
   }
 };
 

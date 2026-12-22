@@ -449,6 +449,8 @@ router.put("/expense/:id", (0, permission_1.requirePermission)("updates"), (0, u
 // ຜັງບັນຊີ
 router.get("/chart-account/fetch", chartAccountController_1.getChartAccounts);
 router.get("/chart-account/option", chartAccountController_1.getChartAccountOption);
+router.get("/chart-account/standard", chartAccountController_1.getStandardChartPlan);
+router.post("/chart-account/standard", (0, permission_1.requirePermission)("creates"), chartAccountController_1.importStandardChart);
 router.post("/chart-account/create", (0, permission_1.requirePermission)("creates"), chartAccountController_1.createChartAccount);
 router.put("/chart-account/:id", (0, permission_1.requirePermission)("updates"), auditRoutes_1.AUDIT.accountUpdate, chartAccountController_1.updateChartAccount);
 router.delete("/chart-account/:id", (0, permission_1.requirePermission)("deletes"), auditRoutes_1.AUDIT.accountDelete, chartAccountController_1.deleteChartAccount);
