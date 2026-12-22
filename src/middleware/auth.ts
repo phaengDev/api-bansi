@@ -203,5 +203,20 @@ export const verifyToken = async (req: Request, res: Response, next: NextFunctio
     return;
   }
   req.companyId = companyId;
-  runAsCompany(companyId, () => next());
+  runAsCompany(companyId, async () => {
+    // ບັນຊີຜູ້ໃຊ້ທີ່ຖືກປິດ / ລຶບ: token ທີ່ອອກໃຫ້ກ່ອນນັ້ນໃຊ້ບໍ່ໄດ້ທັນທີ (ຄື /user/session) — ເວັບອອກໄປ login ເມື່ອໄດ້ 401.
+    // activeAccount ຈຳໄວ້ (ແຖວ tbl_users ປ່ຽນ = ລືມທັນທີ) ແລະ ໃຊ້ຮ່ວມກັບການກວດສິດ / ເມນູ ຂອງ request ດຽວກັນ.
+    // token ຂອງ app ພະນັກງານ (typ employee) ບໍ່ຜ່ານບ່ອນນີ້: login ຂອງ app ກວດພະນັກງານເອງ
+    try {
+      if (!req.user!.typ && !(await activeAccount(req.user!.sub))) {
+        res.status(401).json({ status: "401", message: "ບັນຊີນີ້ຖືກປິດໃຊ້ງານ" });
+        return;
+      }
+    } catch (e) {
+      console.error("Error in verifyToken (account check):", e);
+      res.status(500).json({ message: "Error checking account" });
+      return;
+    }
+    next();
+  });
 };
