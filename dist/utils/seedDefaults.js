@@ -1,4 +1,37 @@
 "use strict";
+var __createBinding = (this && this.__createBinding) || (Object.create ? (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    var desc = Object.getOwnPropertyDescriptor(m, k);
+    if (!desc || ("get" in desc ? !m.__esModule : desc.writable || desc.configurable)) {
+      desc = { enumerable: true, get: function() { return m[k]; } };
+    }
+    Object.defineProperty(o, k2, desc);
+}) : (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    o[k2] = m[k];
+}));
+var __setModuleDefault = (this && this.__setModuleDefault) || (Object.create ? (function(o, v) {
+    Object.defineProperty(o, "default", { enumerable: true, value: v });
+}) : function(o, v) {
+    o["default"] = v;
+});
+var __importStar = (this && this.__importStar) || (function () {
+    var ownKeys = function(o) {
+        ownKeys = Object.getOwnPropertyNames || function (o) {
+            var ar = [];
+            for (var k in o) if (Object.prototype.hasOwnProperty.call(o, k)) ar[ar.length] = k;
+            return ar;
+        };
+        return ownKeys(o);
+    };
+    return function (mod) {
+        if (mod && mod.__esModule) return mod;
+        var result = {};
+        if (mod != null) for (var k = ownKeys(mod), i = 0; i < k.length; i++) if (k[i] !== "default") __createBinding(result, mod, k[i]);
+        __setModuleDefault(result, mod);
+        return result;
+    };
+})();
 var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
@@ -22,7 +55,7 @@ const fiscalYear_1 = __importDefault(require("../models/fiscalYear"));
 const journalType_1 = __importDefault(require("../models/journalType"));
 const docNumbering_1 = __importDefault(require("../models/docNumbering"));
 const paymentMethod_1 = __importDefault(require("../models/paymentMethod"));
-const typeUserModel_1 = __importDefault(require("../models/typeUserModel"));
+const typeUserModel_1 = __importStar(require("../models/typeUserModel"));
 const province_1 = __importDefault(require("../models/province"));
 const district_1 = __importDefault(require("../models/district"));
 const laoAddress_1 = require("./laoAddress");
@@ -94,15 +127,15 @@ const seedAccountingSettings = async () => {
         console.log(`🌱 tbl_payment_method: ${PAYMENT_METHODS.length} rows`);
     }
 };
-/** ລະດັບຜູ້ໃຊ້ (tbl_typeuser) — 1 ສູງສຸດ (ຄືບັນຊີທຳອິດ), 2 ທຳມະດາ, 3 ທົ່ວໄປ */
+/** ປະເພດຜູ້ໃຊ້ (tbl_typeuser) */
 const USER_TYPES = [
-    [1, "ສູງສຸດ"],
-    [2, "ທຳມະດາ"],
-    [3, "ທົ່ວໄປ"],
+    [typeUserModel_1.USER_TYPE.admin, "ຜູ້ດູແລລະບົບ"],
+    [typeUserModel_1.USER_TYPE.head, "ຫົວໜ້າສາຂາ"],
+    [typeUserModel_1.USER_TYPE.general, "ຜູ້ໃຊ້ທົ່ວໄປ"],
 ];
-/** ຊື່ທີ່ seed ຮຸ່ນກ່ອນໃສ່ໄວ້ (2 ປະເພດ / createAdmin) — ປ່ຽນເປັນຊື່ລະດັບໃໝ່ ເທື່ອດຽວ; ຊື່ທີ່ແກ້ເອງບໍ່ແຕະ */
-const OLD_TYPE_NAMES = ["ຜູ້ດູແລລະບົບ", "ຜູ້ໃຊ້ທົ່ວໄປ", "Admin"];
-/** ລະດັບຜູ້ໃຊ້ທັງ 3 (ສ້າງອັນທີ່ຍັງບໍ່ມີ) ແລະ ແຂວງ/ເມືອງ ຂອງລາວ (ສະເພາະຕອນຕາຕະລາງຍັງຫວ່າງ) */
+/** ຊື່ທີ່ seed ຮຸ່ນກ່ອນໃສ່ໄວ້ — ປ່ຽນເປັນຊື່ໃໝ່ ເທື່ອດຽວ; ຊື່ທີ່ແກ້ເອງບໍ່ແຕະ */
+const OLD_TYPE_NAMES = ["ສູງສຸດ", "ທຳມະດາ", "ທົ່ວໄປ", "Admin"];
+/** ປະເພດຜູ້ໃຊ້ທັງ 3 (ສ້າງອັນທີ່ຍັງບໍ່ມີ) ແລະ ແຂວງ/ເມືອງ ຂອງລາວ (ສະເພາະຕອນຕາຕະລາງຍັງຫວ່າງ) */
 const seedHrDefaults = async () => {
     const now = new Date();
     for (const [id, name] of USER_TYPES) {

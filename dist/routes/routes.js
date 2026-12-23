@@ -190,14 +190,13 @@ router.get("/audit/fetch", (0, menuAccess_1.requireMenu)(menuController_1.USER_A
 router.put("/currency/:id", (0, permission_1.requirePermission)("updates"), currencyController_1.updateCurrency);
 router.post("/currency/mt", (0, permission_1.requirePermission)("updates"), currencyController_1.updateCurrencyMt);
 // ========= ບັນຊີຜູ້ໃຊ້ — ສິດກວດຈາກ tbl_users (requirePermission); ປ່ຽນລະຫັດ: ຕົນເອງ (ໃສ່ລະຫັດເກົ່າ) ຫຼື ມີສິດແກ້ໄຂ
-// ຈັດການບັນຊີຜູ້ໃຊ້ = ຕ້ອງມີເມນູ ຕັ້ງຄ່າຂໍ້ມູນພື້ນຖານ ນຳ (ບໍ່ດັ່ງນັ້ນ ຜູ້ມີສິດແກ້ໄຂທຸກຄົນ ເພີ່ມສິດໃຫ້ຕົນເອງຜ່ານ API ໄດ້)
-const userAdmin = (0, menuAccess_1.requireMenu)(menuController_1.USER_ADMIN_MENU_PATH, "ທ່ານບໍ່ມີສິດຈັດການຜູ້ໃຊ້ລະບົບ");
-router.post("/user/create", userAdmin, (0, permission_1.requirePermission)("creates"), userController_1.createUser);
-router.post("/user/fetch", userAdmin, userController_1.getUsers);
-router.get("/user/:id", userAdmin, userController_1.getUserById);
+// ຈັດການບັນຊີຜູ້ໃຊ້ = ຜູ້ດູແລລະບົບ / ຫົວໜ້າສາຂາ ທີ່ມີເມນູ ຕັ້ງຄ່າຂໍ້ມູນພື້ນຖານ (ບໍ່ດັ່ງນັ້ນ ຜູ້ມີສິດແກ້ໄຂທຸກຄົນ ເພີ່ມສິດໃຫ້ຕົນເອງຜ່ານ API ໄດ້)
+router.post("/user/create", menuAccess_1.requireUserAdmin, (0, permission_1.requirePermission)("creates"), userController_1.createUser);
+router.post("/user/fetch", menuAccess_1.requireUserAdmin, userController_1.getUsers);
+router.get("/user/:id", menuAccess_1.requireUserAdmin, userController_1.getUserById);
 router.put("/user/password/:id", auditRoutes_1.AUDIT.userPassword, userController_1.updatePassword);
-router.put("/user/:id", userAdmin, (0, permission_1.requirePermission)("updates"), auditRoutes_1.AUDIT.userUpdate, userController_1.updateUser);
-router.delete("/user/:id", userAdmin, (0, permission_1.requirePermission)("deletes"), auditRoutes_1.AUDIT.userDelete, userController_1.deleteUser);
+router.put("/user/:id", menuAccess_1.requireUserAdmin, (0, permission_1.requirePermission)("updates"), auditRoutes_1.AUDIT.userUpdate, userController_1.updateUser);
+router.delete("/user/:id", menuAccess_1.requireUserAdmin, (0, permission_1.requirePermission)("deletes"), auditRoutes_1.AUDIT.userDelete, userController_1.deleteUser);
 // ========= ທະນາຄານ — ໂລໂກ້ field "logo" ຫຼື "logos"
 router.post("/bank/create", (0, permission_1.requirePermission)("creates"), (0, uploadFile_1.createUpload)('logo').fields([{ name: "logo", maxCount: 1 }, { name: "logos", maxCount: 1 }]), bankController_1.createBank);
 router.put("/bank/:id", (0, permission_1.requirePermission)("updates"), (0, uploadFile_1.createUpload)('logo').fields([{ name: "logo", maxCount: 1 }, { name: "logos", maxCount: 1 }]), bankController_1.updateBank);

@@ -2,6 +2,13 @@ import { DataTypes, Model, Optional } from "sequelize";
 import sequelize from "../config/database";
 import { autoSync } from "../utils/autoSync";
 
+/**
+ * ປະເພດຜູ້ໃຊ້ (tbl_users.type_user) — ກຳນົດວ່າໃຜຈັດການຫຍັງໄດ້ ບໍ່ກ່ຽວກັບເມນູທີ່ຕິກ:
+ * admin = ຜູ້ດູແລລະບົບ (ທຸກສາຂາ, ຈັດການທຸກບັນຊີ); head = ຫົວໜ້າສາຂາ (ສະເພາະສາຂາຕົນ, ສ້າງບັນຊີໃຫ້ພະນັກງານຂອງສາຂາ);
+ * general = ຜູ້ໃຊ້ທົ່ວໄປ (ເຮັດວຽກຕາມເມນູທີ່ຕິກ, ຈັດການບັນຊີຜູ້ໃຊ້ບໍ່ໄດ້)
+ */
+export const USER_TYPE = { admin: 1, head: 2, general: 3 } as const;
+
 // ✅ Define attributes
 interface TypeUserAttributes {
     _uuid: number;

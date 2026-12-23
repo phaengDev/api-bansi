@@ -239,7 +239,7 @@ const assetApprover = async (req) => {
 };
 /** ລາຍການຊັບສິນເປັນຂອງທັງບໍລິສັດ — ບັນຊີຂອງສາຂາ ແກ້ / ລຶບໄດ້ສະເພາະອັນທີ່ຕົນເອງເພີ່ມ */
 const mayEditItem = (req, item) => !(0, tenant_1.currentBranches)() || (!!item.createdbyid && Number(item.createdbyid) === Number((0, bansiHelpers_1.actorOf)(req)));
-const NOT_MY_ITEM = "ລາຍການນີ້ບໍ່ແມ່ນທ່ານເປັນຜູ້ເພີ່ມ — ໃຫ້ admin ຫຼັກເປັນຜູ້ແກ້";
+const NOT_MY_ITEM = "ລາຍການນີ້ບໍ່ແມ່ນທ່ານເປັນຜູ້ເພີ່ມ — ໃຫ້ຜູ້ດູແລລະບົບເປັນຜູ້ແກ້";
 const settingOf = async () => (await asset_1.AssetSetting.findOne()) ?? null;
 /** GET /asset/fetch — ລາຍການ + ຜູ້ຖືແຕ່ລະລາຍການ, ຕັ້ງຄ່າ, ສິດອະນຸມັດ, ຄຳຂໍທີ່ລໍຖ້າ */
 const getAssets = async (req, res) => {

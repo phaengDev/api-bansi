@@ -4,6 +4,7 @@ import moment from "moment";
 import sequelize from "../../config/database";
 import CrmQuote, { CrmActivity, CrmDocType, CrmFollower, CrmProject, CrmQuoteFile, CrmStage, CrmStageLog, CrmTeam } from "../../models/crm";
 import Partner from "../../models/partner";
+import { USER_TYPE } from "../../models/typeUserModel";
 import Employee from "../../models/employee";
 import Notification from "../../models/notification";
 import { currentUser, hasPermission } from "../../middleware/permission";
@@ -42,7 +43,7 @@ import { planOf } from "../../utils/plans";
  * - PUT  /crm/quote/:id/followers { employee_ids }              ຜູ້ຕິດຕາມນຳ — ຄົນທີ່ເພີ່ມໃໝ່ໄດ້ຮັບແຈ້ງເຕືອນ
  * - DELETE /crm/quote/:id                                       ລຶບໄດ້ສະເພາະຮ່າງທີ່ບໍ່ເຄີຍສົ່ງ (ອັນທີ່ສົ່ງແລ້ວ = ຍົກເລີກ)
  * - GET  /crm/summary                                          ລາຍງານການຂາຍ — crmReport.ts
- * ເຫັນໄດ້ (ເວັບ): ຜູ້ມີເມນູ CRM (CRM_MENUS) ຫຼື ລະດັບ "ສູງສຸດ" ເຫັນທຸກໃບຂອງບໍລິສັດ (scope=mine = ກັ່ນສະເພາະຂອງຕົນ);
+ * ເຫັນໄດ້ (ເວັບ): ຜູ້ມີເມນູ CRM (CRM_MENUS) ຫຼື ຜູ້ດູແລລະບົບ ເຫັນທຸກໃບຂອງບໍລິສັດ (scope=mine = ກັ່ນສະເພາະຂອງຕົນ);
  * ຄົນອື່ນ (ເຊັ່ນ ຜູ້ຕິດຕາມທີ່ບໍ່ມີເມນູ ເປີດຈາກແຈ້ງເຕືອນ) ເຫັນສະເພາະໃບທີ່ຕົນສ້າງ / ຮັບຜິດຊອບ / ຕິດຕາມ.
  * ບັນຊີຂອງສາຂາ (branch_scope) ທີ່ມີເມນູ: ເຫັນທຸກໃບຂອງສາຂາ (ຜູ້ຮັບຜິດຊອບ ຫຼື ຜູ້ສ້າງ ເປັນພະນັກງານຂອງສາຂາ); ໂປຣເຈັກ / ທີມ / ປະເພດ = ອ່ານຢ່າງດຽວ
  * ທຸກການປ່ຽນສະຖານະ ບັນທຶກເສັ້ນທາງ (crmStages.moveStage). ທີມ = crmTeamController.
@@ -57,8 +58,6 @@ export const QUOTE_ON_HOLD = 5;
 /** ຍັງເປີດຢູ່ (ແກ້ໄຂ / ບັນທຶກການຕິດຕາມໄດ້) */
 export const OPEN_STATUSES = [QUOTE_DRAFT, QUOTE_FOLLOWING, QUOTE_ON_HOLD];
 export const STATUS_TEXT: Record<number, string> = { 1: "ຮ່າງ", 2: "ກຳລັງຕິດຕາມ", 3: "ປິດໄດ້", 4: "ຍົກເລີກ", 5: "ພັກຕິດຕາມ" };
-/** ລະດັບຜູ້ໃຊ້ "ສູງສຸດ" — ເຫັນໃບສະເໜີລາຄາຂອງທຸກຄົນ */
-const TOP_USER_TYPE = 1;
 /** ມີເມນູໃດໜຶ່ງນີ້ = ເຫັນທຸກໃບຂອງບໍລິສັດ ແລະ ຈັດການທີມໄດ້ */
 export const CRM_MENUS = ["/crm/quotations"];
 /** ການຕິດຕາມທີ່ຜູ້ໃຊ້ບັນທຶກເອງ (ອັນອື່ນ — create, send, status — ລະບົບບັນທຶກ ລຶບບໍ່ໄດ້) */
@@ -125,7 +124,7 @@ const bodyOf = (req: Request) => {
 // ── ຜູ້ໃຊ້ ແລະ ສິດເຫັນ ────────────────────────────────────────────────────────────────
 
 /**
- * shared = ເຫັນທຸກໃບຂອງບໍລິສັດ (ມີເມນູ CRM ຫຼື ລະດັບສູງສຸດ) — branches ມີຄ່າ = ທຸກໃບຂອງສາຂາເຫຼົ່ານີ້;
+ * shared = ເຫັນທຸກໃບຂອງບໍລິສັດ (ມີເມນູ CRM ຫຼື ຜູ້ດູແລລະບົບ) — branches ມີຄ່າ = ທຸກໃບຂອງສາຂາເຫຼົ່ານີ້;
  * manage = ຈັດການທີມ / ໂປຣເຈັກ / ປະເພດເອກະສານ (ຂອງທັງບໍລິສັດ) ໄດ້
  */
 export type Viewer = { userId: number; employeeId: number | null; top: boolean; shared: boolean; manage: boolean; branches: number[] | null; canDelete: boolean };
@@ -134,8 +133,8 @@ export const viewerOf = async (req: Request): Promise<Viewer> => {
   const user = await currentUser(req);
   if (!user) throw new CrmError("ສະເພາະຜູ້ໃຊ້ລະບົບ", 403);
   const branches = readBranchScope(user.branch_scope);
-  // ບັນຊີຂອງສາຂາ ຕ້ອງມີເມນູ CRM ເຖິງວ່າລະດັບສູງສຸດ
-  const top = Number(user.type_user) === TOP_USER_TYPE && !branches;
+  // ບັນຊີຂອງສາຂາ ຕ້ອງມີເມນູ CRM ເຖິງຈະເປັນປະເພດໃດ
+  const top = Number(user.type_user) === USER_TYPE.admin && !branches;
   let shared = top;
   for (const menu of CRM_MENUS) {
     if (shared) break;
@@ -159,7 +158,7 @@ export const branchQuotesSql = ({ branches }: Pick<Viewer, "branches">, alias = 
 /** ຈັດການທີມ / ໂປຣເຈັກ / ປະເພດເອກະສານ ໄດ້ສະເພາະຜູ້ທີ່ເຫັນທຸກໃບຂອງບໍລິສັດ (ມີເມນູ CRM) */
 export const managerOf = async (req: Request) => {
   const viewer = await viewerOf(req);
-  if (!viewer.manage) throw new CrmError(viewer.shared ? "ໃຊ້ຮ່ວມກັນທັງບໍລິສັດ — ໃຫ້ admin ຫຼັກເປັນຜູ້ແກ້" : "ສະເພາະຜູ້ທີ່ມີເມນູ CRM", 403);
+  if (!viewer.manage) throw new CrmError(viewer.shared ? "ໃຊ້ຮ່ວມກັນທັງບໍລິສັດ — ໃຫ້ຜູ້ດູແລລະບົບເປັນຜູ້ແກ້" : "ສະເພາະຜູ້ທີ່ມີເມນູ CRM", 403);
   return viewer;
 };
 

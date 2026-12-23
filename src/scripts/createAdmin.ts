@@ -1,7 +1,7 @@
 import bcrypt from "bcryptjs";
 import sequelize from "../config/database";
 import Users from "../models/userModel";
-import TypeUser from "../models/typeUserModel";
+import TypeUser, { USER_TYPE } from "../models/typeUserModel";
 import { runAutoSync } from "../utils/autoSync";
 import { maxid } from "../utils";
 import Company from "../models/company";
@@ -27,10 +27,10 @@ const main = async () => {
     process.exit(1);
   }
 
-  // ລະດັບ 1 "ສູງສຸດ" — ສ້າງໃຫ້ຖ້າຍັງບໍ່ມີ (ຄືກັບ seedDefaults)
+  // ຜູ້ດູແລລະບົບ — ສ້າງປະເພດໃຫ້ຖ້າຍັງບໍ່ມີ (ຄືກັບ seedDefaults)
   const [typeUser] = await TypeUser.findOrCreate({
-    where: { _uuid: 1 },
-    defaults: { _uuid: 1, names: "ສູງສຸດ", status: 1 },
+    where: { _uuid: USER_TYPE.admin },
+    defaults: { _uuid: USER_TYPE.admin, names: "ຜູ້ດູແລລະບົບ", status: 1 },
   });
 
   const company = companyArg

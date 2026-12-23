@@ -1,9 +1,9 @@
 import { Request, Response } from "express";
 import { menuIdOf, menuRows } from "../queries/menus";
-import { activeAccount } from "../queries/session";
+import { activeAccount, type Account } from "../queries/session";
 import { currentCompanyId } from "../utils/tenant";
 import { blockedMenus, planOf } from "../utils/plans";
-import { BRANCH_MENUS, branchesOf } from "../middleware/branchAccess";
+import { BRANCH_MENUS, branchesOf, managesUsers } from "../middleware/branchAccess";
 import { HEAD_OFFICE } from "../utils/branchScope";
 import Branch from "../models/branch";
 
@@ -15,7 +15,10 @@ import Branch from "../models/branch";
 /** ເມນູທີ່ທຸກບັນຊີໄດ້ສະເໝີ ບໍ່ຢູ່ໃນການຕິກສິດ — ປະຕິທິນ (ວັນທີລາວ ບໍ່ມີຂໍ້ມູນຂອງບໍລິສັດ) */
 export const ALWAYS_ON_PATHS = ["/calendar"];
 
-/** ເມນູ ຕັ້ງຄ່າຂໍ້ມູນພື້ນຖານ — ມີໜ້າຜູ້ໃຊ້ລະບົບ, ຖອນອອກຈາກບັນຊີຂອງຕົນເອງບໍ່ໄດ້ (ກັນລັອກຕົວເອງອອກ) */
+/**
+ * ເມນູ ຕັ້ງຄ່າຂໍ້ມູນພື້ນຖານ — ມີໜ້າຜູ້ໃຊ້ລະບົບ, ຖອນອອກຈາກບັນຊີຂອງຕົນເອງບໍ່ໄດ້ (ກັນລັອກຕົວເອງອອກ).
+ * ບັນຊີຂອງສາຂາ: ມີແຕ່ໜ້າຜູ້ໃຊ້ລະບົບ ຈຶ່ງໄປກັບປະເພດ ຫົວໜ້າສາຂາ ບໍ່ແມ່ນການຕິກ
+ */
 export const USER_ADMIN_MENU_PATH = "/hr";
 
 /** ເມນູຂອງໂມດູນທີ່ບໍລິສັດນີ້ບໍ່ໄດ້ຊື້ (utils/plans) — ບໍ່ມີບໍລິສັດໃນ context = ບໍ່ປິດ */
@@ -71,18 +74,32 @@ export const parseMenuAccess = async (
 export const userAdminMenuId = () => menuIdOf(USER_ADMIN_MENU_PATH);
 
 /**
+ * ບັນຊີເປີດເມນູນີ້ໄດ້ບໍ: ຕາມທີ່ຕິກ (menu_access, NULL = ທຸກເມນູ). ບັນຊີຂອງສາຂາ = ສະເພາະເມນູທີ່ແຍກຕາມສາຂາແລ້ວ,
+ * ສ່ວນໜ້າຜູ້ໃຊ້ລະບົບ = ຫົວໜ້າສາຂາ. menuId null = ບໍ່ມີແຖວເມນູນັ້ນໃນ DB (ລຸ້ນເກົ່າ) ຈຶ່ງບໍ່ປິດ
+ */
+export const menuOpenTo = (user: Account, path: string, menuId: number | null) => {
+  if (branchesOf(user)) {
+    if (path === USER_ADMIN_MENU_PATH) return managesUsers(user);
+    if (!BRANCH_MENUS.includes(path)) return false;
+  }
+  const allowed = readMenuAccess(user.menu_access);
+  return !allowed || ALWAYS_ON_PATHS.includes(path) || menuId === null || allowed.includes(menuId);
+};
+
+/**
  * ເມນູທີ່ບັນຊີນີ້ເປີດໄດ້ (tbl_users.menu_access + ແພັກເກດຂອງບໍລິສັດ) — GET /menu/main ແລະ ຜູ້ຊ່ວຍ AI ຂອງເວັບ (ອ່ານຂໍ້ມູນສະເພາະເມນູທີ່ມີສິດ).
- * ບັນຊີຖືກປິດ / ລຶບ (token ຍັງບໍ່ໝົດອາຍຸ) = ບໍ່ມີເມນູ; all = ບໍ່ໄດ້ຈຳກັດ (ທຸກເມນູ ລວມທັງເມນູທີ່ເພີ່ມພາຍຫຼັງ)
+ * ບັນຊີຖືກປິດ / ລຶບ (token ຍັງບໍ່ໝົດອາຍຸ) = ບໍ່ມີເມນູ; all = ບໍ່ໄດ້ຈຳກັດ (ທຸກເມນູ ລວມທັງເມນູທີ່ເພີ່ມພາຍຫຼັງ; ບັນຊີຂອງສາຂາ = false ສະເໝີ)
  */
 export const allowedMenusOf = async (userId: unknown) => {
   const [user, active] = await Promise.all([activeAccount(userId), activeMenus()]);
-  if (!user) return { menus: [], all: false, branches: null };
+  if (!user) return { menus: [], all: false, branches: null, userAdmin: false };
   const branches = branchesOf(user);
-  // ຫົວໜ້າສາຂາ: ສະເພາະເມນູທີ່ແຍກຕາມສາຂາແລ້ວ (all = false ສະເໝີ)
-  const menus = branches ? active.filter((menu) => BRANCH_MENUS.includes(menu.path)) : active;
-  const allowed = readMenuAccess(user.menu_access);
-  if (!allowed) return { menus, all: !branches, branches };
-  return { menus: menus.filter((menu) => allowed.includes(Number(menu._uuid)) || ALWAYS_ON_PATHS.includes(menu.path)), all: false, branches };
+  return {
+    menus: active.filter((menu) => menuOpenTo(user, menu.path, Number(menu._uuid))),
+    all: !branches && !readMenuAccess(user.menu_access),
+    branches,
+    userAdmin: managesUsers(user),
+  };
 };
 
 /** ຊື່ຂອງສາຂາໃນຂອບເຂດ (ສຳນັກງານໃຫຍ່ກ່ອນ; name ຂອງມັນ = null — ໜ້າເວັບແປເອງ) */
@@ -97,23 +114,25 @@ const branchNames = async (ids: number[]) => {
 /**
  * GET /menu/main — ເມນູທີ່ຜູ້ໃຊ້ຄົນນີ້ເຂົ້າໄດ້ (ຕາມ menu_access) ພ້ອມສະຖານະລັອກ.
  * branches = ສາຂາທີ່ບັນຊີນີ້ຄຸມ ([{ _uuid (0 = ສຳນັກງານໃຫຍ່), name }]) — null = ທຸກສາຂາ.
+ * user_admin = ຈັດການບັນຊີຜູ້ໃຊ້ໄດ້ (ຜູ້ດູແລລະບົບ / ຫົວໜ້າສາຂາ).
  * all = true → ໄດ້ທຸກເມນູ (DB ຍັງບໍ່ມີແຖວເມນູ → ໜ້າເວັບໃຊ້ທຸກໜ້າຂອງຕົນເອງ); false + data ວ່າງ = ບໍ່ມີເມນູໃດເລີຍ
  */
 export const getMainMenus = async (req: Request, res: Response) => {
   try {
-    const { menus, all, branches } = await allowedMenusOf(req.user?.sub);
-    res.status(200).json({ data: menus, all, branches: branches && (await branchNames(branches)) });
+    const { menus, all, branches, userAdmin } = await allowedMenusOf(req.user?.sub);
+    res.status(200).json({ data: menus, all, branches: branches && (await branchNames(branches)), user_admin: userAdmin });
   } catch (error) {
     console.error("GET MAIN MENUS ERROR:", error);
     res.status(500).json({ error: "Internal server error" });
   }
 };
 
-/** GET /menu/all — ທຸກເມນູ (ຟອມຜູ້ໃຊ້ໃຊ້ຕິກສິດເຂົ້າເມນູ); branch_ok = ຫົວໜ້າສາຂາເປີດໄດ້. ຫົວໜ້າສາຂາໄດ້ສະເພາະເມນູທີ່ຕົນເອງມີ (ໃຫ້ຕໍ່ໄດ້) */
+/** GET /menu/all — ທຸກເມນູ (ຟອມຜູ້ໃຊ້ໃຊ້ຕິກສິດເຂົ້າເມນູ); branch_ok = ຕິກໃຫ້ບັນຊີຂອງສາຂາໄດ້. ຫົວໜ້າສາຂາໄດ້ສະເພາະເມນູທີ່ຕົນເອງມີ (ໃຫ້ຕໍ່ໄດ້) */
 export const getAllMainMenus = async (req: Request, res: Response) => {
   try {
     const { menus, branches } = await allowedMenusOf(req.user?.sub);
-    res.status(200).json({ data: (branches ? menus : await activeMenus()).map((menu) => ({ ...menu, branch_ok: BRANCH_MENUS.includes(menu.path) })) });
+    const rows = (branches ? menus : await activeMenus()).map((menu) => ({ ...menu, branch_ok: BRANCH_MENUS.includes(menu.path) && menu.path !== USER_ADMIN_MENU_PATH }));
+    res.status(200).json({ data: rows });
   } catch (error) {
     console.error("GET ALL MAIN MENUS ERROR:", error);
     res.status(500).json({ error: "Internal server error" });

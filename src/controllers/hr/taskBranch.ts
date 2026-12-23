@@ -35,7 +35,7 @@ export const manageableOf = async (tasks: TaskRef[], userId: number | null): Pro
   return (id) => allowed.has(Number(id));
 };
 
-export const OTHER_BRANCH = "ວຽກນີ້ admin ຫຼັກ ຫຼື ສາຂາອື່ນເປັນຜູ້ມອບໝາຍ — ເບິ່ງ ແລະ ຄອມເມັນໄດ້ ແຕ່ແກ້ໄຂບໍ່ໄດ້";
+export const OTHER_BRANCH = "ວຽກນີ້ຜູ້ດູແລລະບົບ ຫຼື ສາຂາອື່ນເປັນຜູ້ມອບໝາຍ — ເບິ່ງ ແລະ ຄອມເມັນໄດ້ ແຕ່ແກ້ໄຂບໍ່ໄດ້";
 
 export const canManageTask = async (task: TaskRef, userId: number | null) => (await manageableOf([task], userId))(task._uuid);
 

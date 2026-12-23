@@ -69,7 +69,7 @@ export const currencyChangeProblem = async (employeeId: number, effective: strin
   return `ປ່ຽນສະກຸນເງິນເດືອນມີຜົນໄດ້ສະເພາະມື້ທຳອິດຂອງຮອບເງິນເດືອນ — ເລືອກວັນທີ ${day(next.start)} (ຮອບ ${day(next.start)} – ${day(next.end)})`;
 };
 const OPEN = [MOVEMENT_PENDING, MOVEMENT_APPROVED];
-const MOVE_OUT = "ຍ້າຍພະນັກງານໄປສາຂາອື່ນ — ໃຫ້ admin ຫຼັກເປັນຜູ້ເຮັດ";
+const MOVE_OUT = "ຍ້າຍພະນັກງານໄປສາຂາອື່ນ — ໃຫ້ຜູ້ດູແລລະບົບເປັນຜູ້ເຮັດ";
 
 const text = (value: unknown, max: number) => String(value ?? "").trim().slice(0, max) || null;
 const day = (date: unknown) => moment(String(date), "YYYY-MM-DD").format("DD/MM/YYYY");

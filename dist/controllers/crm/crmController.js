@@ -42,6 +42,7 @@ const moment_1 = __importDefault(require("moment"));
 const database_1 = __importDefault(require("../../config/database"));
 const crm_1 = __importStar(require("../../models/crm"));
 const partner_1 = __importDefault(require("../../models/partner"));
+const typeUserModel_1 = require("../../models/typeUserModel");
 const employee_1 = __importDefault(require("../../models/employee"));
 const notification_1 = __importDefault(require("../../models/notification"));
 const permission_1 = require("../../middleware/permission");
@@ -79,7 +80,7 @@ const plans_1 = require("../../utils/plans");
  * - PUT  /crm/quote/:id/followers { employee_ids }              ຜູ້ຕິດຕາມນຳ — ຄົນທີ່ເພີ່ມໃໝ່ໄດ້ຮັບແຈ້ງເຕືອນ
  * - DELETE /crm/quote/:id                                       ລຶບໄດ້ສະເພາະຮ່າງທີ່ບໍ່ເຄີຍສົ່ງ (ອັນທີ່ສົ່ງແລ້ວ = ຍົກເລີກ)
  * - GET  /crm/summary                                          ລາຍງານການຂາຍ — crmReport.ts
- * ເຫັນໄດ້ (ເວັບ): ຜູ້ມີເມນູ CRM (CRM_MENUS) ຫຼື ລະດັບ "ສູງສຸດ" ເຫັນທຸກໃບຂອງບໍລິສັດ (scope=mine = ກັ່ນສະເພາະຂອງຕົນ);
+ * ເຫັນໄດ້ (ເວັບ): ຜູ້ມີເມນູ CRM (CRM_MENUS) ຫຼື ຜູ້ດູແລລະບົບ ເຫັນທຸກໃບຂອງບໍລິສັດ (scope=mine = ກັ່ນສະເພາະຂອງຕົນ);
  * ຄົນອື່ນ (ເຊັ່ນ ຜູ້ຕິດຕາມທີ່ບໍ່ມີເມນູ ເປີດຈາກແຈ້ງເຕືອນ) ເຫັນສະເພາະໃບທີ່ຕົນສ້າງ / ຮັບຜິດຊອບ / ຕິດຕາມ.
  * ບັນຊີຂອງສາຂາ (branch_scope) ທີ່ມີເມນູ: ເຫັນທຸກໃບຂອງສາຂາ (ຜູ້ຮັບຜິດຊອບ ຫຼື ຜູ້ສ້າງ ເປັນພະນັກງານຂອງສາຂາ); ໂປຣເຈັກ / ທີມ / ປະເພດ = ອ່ານຢ່າງດຽວ
  * ທຸກການປ່ຽນສະຖານະ ບັນທຶກເສັ້ນທາງ (crmStages.moveStage). ທີມ = crmTeamController.
@@ -93,8 +94,6 @@ exports.QUOTE_ON_HOLD = 5;
 /** ຍັງເປີດຢູ່ (ແກ້ໄຂ / ບັນທຶກການຕິດຕາມໄດ້) */
 exports.OPEN_STATUSES = [exports.QUOTE_DRAFT, exports.QUOTE_FOLLOWING, exports.QUOTE_ON_HOLD];
 exports.STATUS_TEXT = { 1: "ຮ່າງ", 2: "ກຳລັງຕິດຕາມ", 3: "ປິດໄດ້", 4: "ຍົກເລີກ", 5: "ພັກຕິດຕາມ" };
-/** ລະດັບຜູ້ໃຊ້ "ສູງສຸດ" — ເຫັນໃບສະເໜີລາຄາຂອງທຸກຄົນ */
-const TOP_USER_TYPE = 1;
 /** ມີເມນູໃດໜຶ່ງນີ້ = ເຫັນທຸກໃບຂອງບໍລິສັດ ແລະ ຈັດການທີມໄດ້ */
 exports.CRM_MENUS = ["/crm/quotations"];
 /** ການຕິດຕາມທີ່ຜູ້ໃຊ້ບັນທຶກເອງ (ອັນອື່ນ — create, send, status — ລະບົບບັນທຶກ ລຶບບໍ່ໄດ້) */
@@ -166,8 +165,8 @@ const viewerOf = async (req) => {
     if (!user)
         throw new CrmError("ສະເພາະຜູ້ໃຊ້ລະບົບ", 403);
     const branches = (0, branchScope_1.readBranchScope)(user.branch_scope);
-    // ບັນຊີຂອງສາຂາ ຕ້ອງມີເມນູ CRM ເຖິງວ່າລະດັບສູງສຸດ
-    const top = Number(user.type_user) === TOP_USER_TYPE && !branches;
+    // ບັນຊີຂອງສາຂາ ຕ້ອງມີເມນູ CRM ເຖິງຈະເປັນປະເພດໃດ
+    const top = Number(user.type_user) === typeUserModel_1.USER_TYPE.admin && !branches;
     let shared = top;
     for (const menu of exports.CRM_MENUS) {
         if (shared)
@@ -192,7 +191,7 @@ exports.branchQuotesSql = branchQuotesSql;
 const managerOf = async (req) => {
     const viewer = await (0, exports.viewerOf)(req);
     if (!viewer.manage)
-        throw new CrmError(viewer.shared ? "ໃຊ້ຮ່ວມກັນທັງບໍລິສັດ — ໃຫ້ admin ຫຼັກເປັນຜູ້ແກ້" : "ສະເພາະຜູ້ທີ່ມີເມນູ CRM", 403);
+        throw new CrmError(viewer.shared ? "ໃຊ້ຮ່ວມກັນທັງບໍລິສັດ — ໃຫ້ຜູ້ດູແລລະບົບເປັນຜູ້ແກ້" : "ສະເພາະຜູ້ທີ່ມີເມນູ CRM", 403);
     return viewer;
 };
 exports.managerOf = managerOf;

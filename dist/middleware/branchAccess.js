@@ -1,8 +1,9 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.enterBranches = exports.branchesOf = exports.BRANCH_MENUS = void 0;
+exports.enterBranches = exports.managesUsers = exports.branchesOf = exports.BRANCH_MENUS = void 0;
 const branchScope_1 = require("../utils/branchScope");
 const tenant_1 = require("../utils/tenant");
+const typeUserModel_1 = require("../models/typeUserModel");
 const menuAccess_1 = require("./menuAccess");
 /** ທຸກບັນຊີຂອງສາຂາ: ເມນູ, ຕັ້ງຄ່າ ແລະ ລາຍຊື່ກາງທີ່ໜ້າເວັບຕ້ອງໃຊ້ (ອ່ານຢ່າງດຽວ), ລາຍຊື່ພະນັກງານຂອງສາຂາ */
 const SHARED = [
@@ -27,7 +28,7 @@ const SHARED = [
     // ບັນຊີຂອງຕົນເອງ (ລະຫັດຜ່ານ) — ຂອງຄົນອື່ນຕ້ອງມີເມນູ /hr (userController ກວດເອງ)
     ["PUT", /^\/user\/password\/[^/]+$/],
 ];
-/** ເມນູ desktop ທີ່ແຍກຕາມສາຂາແລ້ວ → API ຂອງມັນ. ຕ້ອງຕິກໃນ menu_access ຂອງບັນຊີນັ້ນ */
+/** ເມນູ desktop ທີ່ແຍກຕາມສາຂາແລ້ວ → API ຂອງມັນ. ຕ້ອງຕິກໃນ menu_access ຂອງບັນຊີນັ້ນ (/hr = ຫົວໜ້າສາຂາ) */
 const BY_MENU = {
     "/calendar": [],
     // ສະເພາະໜ້າຜູ້ໃຊ້ລະບົບ: ບັນຊີຂອງພະນັກງານໃນສາຂາ ແລະ ສິດບໍ່ເກີນຕົນເອງ (controllers/userScope)
@@ -122,6 +123,9 @@ const matches = (rules, method, path) => rules.some(([verb, route]) => verb === 
 /** ຂອບເຂດສາຂາຂອງບັນຊີ — null = ທຸກສາຂາ (admin ຫຼັກ) */
 const branchesOf = (account) => (0, branchScope_1.readBranchScope)(account?.branch_scope);
 exports.branchesOf = branchesOf;
+/** ຈັດການບັນຊີຜູ້ໃຊ້ໄດ້ບໍ: ຜູ້ດູແລລະບົບ (ທຸກບັນຊີ) ຫຼື ຫົວໜ້າສາຂາ (ພະນັກງານຂອງສາຂາຕົນ — controllers/userScope). ຜູ້ໃຊ້ທົ່ວໄປ = ບໍ່ໄດ້ ເຖິງຕິກທຸກເມນູ */
+const managesUsers = (account) => Number(account?.type_user) === ((0, exports.branchesOf)(account) ? typeUserModel_1.USER_TYPE.head : typeUserModel_1.USER_TYPE.admin);
+exports.managesUsers = managesUsers;
 /** ເຮັດ request ຕໍ່ໃນຂອບເຂດສາຂາຂອງບັນຊີ (verifyToken) */
 const enterBranches = async (account, req, res, next) => {
     const branches = (0, exports.branchesOf)(account);

@@ -33,7 +33,7 @@ const manageableOf = async (tasks, userId) => {
     return (id) => allowed.has(Number(id));
 };
 exports.manageableOf = manageableOf;
-exports.OTHER_BRANCH = "ວຽກນີ້ admin ຫຼັກ ຫຼື ສາຂາອື່ນເປັນຜູ້ມອບໝາຍ — ເບິ່ງ ແລະ ຄອມເມັນໄດ້ ແຕ່ແກ້ໄຂບໍ່ໄດ້";
+exports.OTHER_BRANCH = "ວຽກນີ້ຜູ້ດູແລລະບົບ ຫຼື ສາຂາອື່ນເປັນຜູ້ມອບໝາຍ — ເບິ່ງ ແລະ ຄອມເມັນໄດ້ ແຕ່ແກ້ໄຂບໍ່ໄດ້";
 const canManageTask = async (task, userId) => (await (0, exports.manageableOf)([task], userId))(task._uuid);
 exports.canManageTask = canManageTask;
 /** false = ຕອບ 403 ໃຫ້ແລ້ວ */

@@ -1,6 +1,7 @@
 import { NextFunction, Request, Response } from "express";
 import { readBranchScope } from "../utils/branchScope";
 import { runInBranches } from "../utils/tenant";
+import { USER_TYPE } from "../models/typeUserModel";
 import { hasMenu } from "./menuAccess";
 import type { Account } from "../queries/session";
 
@@ -38,7 +39,7 @@ const SHARED: Rule[] = [
   ["PUT", /^\/user\/password\/[^/]+$/],
 ];
 
-/** ເມນູ desktop ທີ່ແຍກຕາມສາຂາແລ້ວ → API ຂອງມັນ. ຕ້ອງຕິກໃນ menu_access ຂອງບັນຊີນັ້ນ */
+/** ເມນູ desktop ທີ່ແຍກຕາມສາຂາແລ້ວ → API ຂອງມັນ. ຕ້ອງຕິກໃນ menu_access ຂອງບັນຊີນັ້ນ (/hr = ຫົວໜ້າສາຂາ) */
 const BY_MENU: Record<string, Rule[]> = {
   "/calendar": [],
   // ສະເພາະໜ້າຜູ້ໃຊ້ລະບົບ: ບັນຊີຂອງພະນັກງານໃນສາຂາ ແລະ ສິດບໍ່ເກີນຕົນເອງ (controllers/userScope)
@@ -135,6 +136,10 @@ const matches = (rules: Rule[], method: string, path: string) => rules.some(([ve
 
 /** ຂອບເຂດສາຂາຂອງບັນຊີ — null = ທຸກສາຂາ (admin ຫຼັກ) */
 export const branchesOf = (account: Pick<Account, "branch_scope"> | null | undefined) => readBranchScope(account?.branch_scope);
+
+/** ຈັດການບັນຊີຜູ້ໃຊ້ໄດ້ບໍ: ຜູ້ດູແລລະບົບ (ທຸກບັນຊີ) ຫຼື ຫົວໜ້າສາຂາ (ພະນັກງານຂອງສາຂາຕົນ — controllers/userScope). ຜູ້ໃຊ້ທົ່ວໄປ = ບໍ່ໄດ້ ເຖິງຕິກທຸກເມນູ */
+export const managesUsers = (account: Account | null | undefined) =>
+  Number(account?.type_user) === (branchesOf(account) ? USER_TYPE.head : USER_TYPE.admin);
 
 /** ເຮັດ request ຕໍ່ໃນຂອບເຂດສາຂາຂອງບັນຊີ (verifyToken) */
 export const enterBranches = async (account: Account | null, req: Request, res: Response, next: NextFunction) => {

@@ -3,7 +3,7 @@ import { seatLimitMessage } from "../middleware/planAccess";
 import { Op } from "sequelize";
 import bcrypt from "bcryptjs";
 import Users from "../models/userModel";
-import TypeUser from "../models/typeUserModel";
+import TypeUser, { USER_TYPE } from "../models/typeUserModel";
 import Employee from "../models/employee";
 import Department from "../models/department";
 import { maxid } from "../utils";
@@ -11,8 +11,8 @@ import { decodeId, sendError } from "./bansi/bansiHelpers";
 import { currentUser, hasPermission } from "../middleware/permission";
 import { profileUrl } from "./hr/hrHelpers";
 import { runAsSystem } from "../utils/tenant";
-import { USER_ADMIN_MENU_PATH, parseMenuAccess, readMenuAccess, userAdminMenuId } from "./menuController";
-import { hasMenu } from "../middleware/menuAccess";
+import { parseMenuAccess, readMenuAccess, userAdminMenuId } from "./menuController";
+import { isUserAdmin } from "../middleware/menuAccess";
 import Branch from "../models/branch";
 import { HEAD_OFFICE, readBranchScope } from "../utils/branchScope";
 import { NOT_MANAGEABLE, USER_APPROVALS, USER_FLAGS, branchActor, branchUserError, canManageUser, type BranchActor } from "./userScope";
@@ -24,8 +24,9 @@ import { NOT_MANAGEABLE, USER_APPROVALS, USER_FLAGS, branchActor, branchUserErro
  * ຕົນເອງປິດບັນຊີ, ຖອນສິດແກ້ໄຂ ຫຼື ລຶບບັນຊີຂອງຕົນເອງບໍ່ໄດ້ (ກັນລັອກຕົວເອງອອກຈາກລະບົບ).
  * ສິດອະນຸມັດຜ່ານ app (approve_leave / approve_correction / approve_advance / approve_movement / approve_asset / approve_overtime: 1 ໄດ້, 0 ບໍ່ໄດ້) ໃຊ້ໄດ້ສະເພາະບັນຊີທີ່ຜູກພະນັກງານ —
  * ບໍ່ຜູກ / ຖອນການຜູກ = ລ້າງເປັນ 0.
- * ຂອບເຂດສາຂາ (branch_scope): null = ທຸກສາຂາ (admin ຫຼັກ), array ຂອງ tbl_branch._uuid (0 = ສຳນັກງານໃຫຍ່) = ຫົວໜ້າສາຂາ;
- * ຈຳກັດບັນຊີຂອງຕົນເອງບໍ່ໄດ້ (ຈຶ່ງມີ admin ຫຼັກຢ່າງໜ້ອຍ 1 ບັນຊີສະເໝີ).
+ * ຂອບເຂດສາຂາ (branch_scope): null = ທຸກສາຂາ, array ຂອງ tbl_branch._uuid (0 = ສຳນັກງານໃຫຍ່) = ສະເພາະສາຂານັ້ນ.
+ * ປະເພດ (USER_TYPE): ຜູ້ດູແລລະບົບ = ທຸກສາຂາສະເໝີ, ຫົວໜ້າສາຂາ = ຕ້ອງມີສາຂາ, ຜູ້ໃຊ້ທົ່ວໄປ = ໄດ້ທັງສອງ;
+ * ປ່ຽນປະເພດຂອງບັນຊີຕົນເອງບໍ່ໄດ້ (ຈຶ່ງມີຜູ້ດູແລລະບົບຢ່າງໜ້ອຍ 1 ບັນຊີສະເໝີ).
  * ຫົວໜ້າສາຂາຈັດການໄດ້ສະເພາະບັນຊີຂອງພະນັກງານໃນສາຂາຕົນເອງ ແລະ ໃຫ້ສິດບໍ່ເກີນຕົນເອງ (./userScope); can_manage ບອກໜ້າເວັບ.
  * ເມນູທີ່ໃຊ້ໄດ້ (menu_access): null = ທຸກເມນູ, array ຂອງ tbl_main_menu._uuid = ສະເພາະເມນູນັ້ນ (ສົ່ງອອກເປັນ array ຫຼື null);
  * ບັນຊີຂອງຕົນເອງຕ້ອງມີເມນູ ຕັ້ງຄ່າຂໍ້ມູນພື້ນຖານ ສະເໝີ (ບ່ອນຈັດການຜູ້ໃຊ້)
@@ -109,6 +110,13 @@ const parseBranchScope = async (input: unknown): Promise<{ value: string | null 
   const branches = ids.filter((id) => id !== HEAD_OFFICE);
   if (ids.some((id) => !Number.isInteger(id) || id < 0) || (await Branch.count({ where: { _uuid: branches } })) !== branches.length) return { error: "ບໍ່ພົບສາຂາທີ່ເລືອກ" };
   return { value: JSON.stringify(ids) };
+};
+
+/** ປະເພດ ແລະ ສາຂາ ຂອງບັນຊີຫຼັງບັນທຶກ ຕ້ອງໄປນຳກັນ — ຄືນຂໍ້ຄວາມຜິດພາດ ຫຼື null */
+const typeScopeError = ({ type_user, branch_scope }: Pick<UserInput, "type_user" | "branch_scope">) => {
+  if (type_user === USER_TYPE.admin && branch_scope) return "ຜູ້ດູແລລະບົບເຫັນທຸກສາຂາ — ຖ້າຈະໃຫ້ເຫັນສະເພາະສາຂາ ໃຫ້ເລືອກປະເພດ ຫົວໜ້າສາຂາ ຫຼື ຜູ້ໃຊ້ທົ່ວໄປ";
+  if (type_user === USER_TYPE.head && !branch_scope) return "ກະລຸນາເລືອກສາຂາທີ່ຫົວໜ້າສາຂານີ້ຄຸມ";
+  return null;
 };
 
 /** ເອົາສະເພາະຖັນທີ່ແກ້ໄດ້ ແລະ ກວດຄ່າ — ລະຫັດຜ່ານບໍ່ຜ່ານທາງນີ້ (ໃຊ້ /user/password/:id) */
@@ -196,7 +204,7 @@ export const createUser = async (req: Request, res: Response) => {
       return;
     }
     const actor = await actorOf(req);
-    const defaults = { status: 1, creates: DENY, updates: DENY, deletes: DENY, ...(actor ? { branch_scope: actor.branches, menu_access: actor.menuIds } : {}) };
+    const defaults = { status: 1, creates: DENY, updates: DENY, deletes: DENY, ...(actor ? { type_user: USER_TYPE.general, branch_scope: actor.branches, menu_access: actor.menuIds } : {}) };
     const input = await parseInput({ ...defaults, ...body }, undefined, actor);
     if ("error" in input) {
       res.status(400).json({ message: input.error });
@@ -204,6 +212,11 @@ export const createUser = async (req: Request, res: Response) => {
     }
     if (!input.user_name || !input.phones || !input.type_user) {
       res.status(400).json({ message: "ກະລຸນາປ້ອນຊື່, ເບີໂທ ແລະ ເລືອກປະເພດຜູ້ໃຊ້" });
+      return;
+    }
+    const mismatch = typeScopeError(input);
+    if (mismatch) {
+      res.status(400).json({ message: mismatch });
       return;
     }
     const refused = actor && (await branchUserError(actor, input));
@@ -262,7 +275,8 @@ export const updateUser = async (req: Request<{ id: string }>, res: Response) =>
       res.status(400).json({ message: input.error });
       return;
     }
-    const refused = actor && (await branchUserError(actor, { ...row.get({ plain: true }), ...input }));
+    const next = { ...row.get({ plain: true }), ...input };
+    const refused = actor && (await branchUserError(actor, next));
     if (refused) {
       res.status(403).json({ message: refused });
       return;
@@ -271,8 +285,13 @@ export const updateUser = async (req: Request<{ id: string }>, res: Response) =>
       res.status(400).json({ message: "ປິດບັນຊີ ຫຼື ຖອນສິດແກ້ໄຂ ຂອງຕົນເອງບໍ່ໄດ້" });
       return;
     }
-    if (id === selfId(req) && input.branch_scope) {
-      res.status(400).json({ message: "ຈຳກັດສາຂາຂອງບັນຊີຕົນເອງບໍ່ໄດ້ — ໃຫ້ admin ຫຼັກຄົນອື່ນເປັນຜູ້ຕັ້ງ" });
+    if (id === selfId(req) && next.type_user !== Number(row.type_user)) {
+      res.status(400).json({ message: "ປ່ຽນປະເພດຂອງບັນຊີຕົນເອງບໍ່ໄດ້ — ໃຫ້ຜູ້ດູແລລະບົບຄົນອື່ນເປັນຜູ້ຕັ້ງ" });
+      return;
+    }
+    const mismatch = input.type_user !== undefined || input.branch_scope !== undefined ? typeScopeError(next) : null;
+    if (mismatch) {
+      res.status(400).json({ message: mismatch });
       return;
     }
     if (id === selfId(req) && input.menu_access) {
@@ -290,8 +309,7 @@ export const updateUser = async (req: Request<{ id: string }>, res: Response) =>
         return;
       }
     }
-    const linked = input.employee_id !== undefined ? input.employee_id : row.employee_id;
-    await row.update({ ...dropApprovalsIfUnlinked(input, linked), updatedAt: new Date() } as any);
+    await row.update({ ...dropApprovalsIfUnlinked(input, next.employee_id), updatedAt: new Date() } as any);
     const saved = await findFull(id);
     res.status(200).json({ message: "User updated successfully", data: saved && (await presentFor(actor, saved)) });
   } catch (error) {
@@ -319,7 +337,7 @@ export const updatePassword = async (req: Request<{ id: string }>, res: Response
         res.status(400).json({ message: "ລະຫັດຜ່ານປັດຈຸບັນບໍ່ຖືກຕ້ອງ" });
         return;
       }
-    } else if (!hasPermission(actor, "updates") || !(await hasMenu(req, USER_ADMIN_MENU_PATH))) {
+    } else if (!hasPermission(actor, "updates") || !(await isUserAdmin(req))) {
       res.status(403).json({ message: "ທ່ານບໍ່ມີສິດປ່ຽນລະຫັດຜ່ານຂອງຜູ້ໃຊ້ອື່ນ" });
       return;
     } else {

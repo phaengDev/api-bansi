@@ -16,7 +16,7 @@ import FiscalYear from "../models/fiscalYear";
 import JournalType from "../models/journalType";
 import DocNumbering from "../models/docNumbering";
 import PaymentMethod from "../models/paymentMethod";
-import TypeUser from "../models/typeUserModel";
+import TypeUser, { USER_TYPE } from "../models/typeUserModel";
 import Province from "../models/province";
 import District from "../models/district";
 import { LAO_DISTRICTS, LAO_PROVINCES } from "./laoAddress";
@@ -100,16 +100,16 @@ const seedAccountingSettings = async () => {
   }
 };
 
-/** ລະດັບຜູ້ໃຊ້ (tbl_typeuser) — 1 ສູງສຸດ (ຄືບັນຊີທຳອິດ), 2 ທຳມະດາ, 3 ທົ່ວໄປ */
+/** ປະເພດຜູ້ໃຊ້ (tbl_typeuser) */
 const USER_TYPES: [number, string][] = [
-  [1, "ສູງສຸດ"],
-  [2, "ທຳມະດາ"],
-  [3, "ທົ່ວໄປ"],
+  [USER_TYPE.admin, "ຜູ້ດູແລລະບົບ"],
+  [USER_TYPE.head, "ຫົວໜ້າສາຂາ"],
+  [USER_TYPE.general, "ຜູ້ໃຊ້ທົ່ວໄປ"],
 ];
-/** ຊື່ທີ່ seed ຮຸ່ນກ່ອນໃສ່ໄວ້ (2 ປະເພດ / createAdmin) — ປ່ຽນເປັນຊື່ລະດັບໃໝ່ ເທື່ອດຽວ; ຊື່ທີ່ແກ້ເອງບໍ່ແຕະ */
-const OLD_TYPE_NAMES = ["ຜູ້ດູແລລະບົບ", "ຜູ້ໃຊ້ທົ່ວໄປ", "Admin"];
+/** ຊື່ທີ່ seed ຮຸ່ນກ່ອນໃສ່ໄວ້ — ປ່ຽນເປັນຊື່ໃໝ່ ເທື່ອດຽວ; ຊື່ທີ່ແກ້ເອງບໍ່ແຕະ */
+const OLD_TYPE_NAMES = ["ສູງສຸດ", "ທຳມະດາ", "ທົ່ວໄປ", "Admin"];
 
-/** ລະດັບຜູ້ໃຊ້ທັງ 3 (ສ້າງອັນທີ່ຍັງບໍ່ມີ) ແລະ ແຂວງ/ເມືອງ ຂອງລາວ (ສະເພາະຕອນຕາຕະລາງຍັງຫວ່າງ) */
+/** ປະເພດຜູ້ໃຊ້ທັງ 3 (ສ້າງອັນທີ່ຍັງບໍ່ມີ) ແລະ ແຂວງ/ເມືອງ ຂອງລາວ (ສະເພາະຕອນຕາຕະລາງຍັງຫວ່າງ) */
 const seedHrDefaults = async () => {
   const now = new Date();
   for (const [id, name] of USER_TYPES) {

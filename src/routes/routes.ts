@@ -10,7 +10,7 @@ import { requirePermission } from "../middleware/permission";
 import { hideSalaryFields, requireSalaryAccess } from "../middleware/salaryAccess";
 import { AUDIT } from "../middleware/auditRoutes";
 import { createRecurringFromExpense, deleteRecurringExpense, getRecurringExpenses, updateRecurringExpense } from "../controllers/bansi/recurringExpenseController";
-import { requireMenu } from "../middleware/menuAccess";
+import { requireMenu, requireUserAdmin } from "../middleware/menuAccess";
 import {
   cancelLoanPayment, createLoan, deleteLoan, getAccrualRuns, getLoan, getLoans, payLoan, previewAccrual, previewLoan, runAccrual, undoAccrual, updateLoan,
 } from "../controllers/bansi/loanController";
@@ -308,14 +308,13 @@ router.put("/currency/:id", requirePermission("updates"), updateCurrency);
 router.post("/currency/mt", requirePermission("updates"), updateCurrencyMt);
 
 // ========= ບັນຊີຜູ້ໃຊ້ — ສິດກວດຈາກ tbl_users (requirePermission); ປ່ຽນລະຫັດ: ຕົນເອງ (ໃສ່ລະຫັດເກົ່າ) ຫຼື ມີສິດແກ້ໄຂ
-// ຈັດການບັນຊີຜູ້ໃຊ້ = ຕ້ອງມີເມນູ ຕັ້ງຄ່າຂໍ້ມູນພື້ນຖານ ນຳ (ບໍ່ດັ່ງນັ້ນ ຜູ້ມີສິດແກ້ໄຂທຸກຄົນ ເພີ່ມສິດໃຫ້ຕົນເອງຜ່ານ API ໄດ້)
-const userAdmin = requireMenu(USER_ADMIN_MENU_PATH, "ທ່ານບໍ່ມີສິດຈັດການຜູ້ໃຊ້ລະບົບ");
-router.post("/user/create", userAdmin, requirePermission("creates"), createUser);
-router.post("/user/fetch", userAdmin, getUsers);
-router.get("/user/:id", userAdmin, getUserById);
+// ຈັດການບັນຊີຜູ້ໃຊ້ = ຜູ້ດູແລລະບົບ / ຫົວໜ້າສາຂາ ທີ່ມີເມນູ ຕັ້ງຄ່າຂໍ້ມູນພື້ນຖານ (ບໍ່ດັ່ງນັ້ນ ຜູ້ມີສິດແກ້ໄຂທຸກຄົນ ເພີ່ມສິດໃຫ້ຕົນເອງຜ່ານ API ໄດ້)
+router.post("/user/create", requireUserAdmin, requirePermission("creates"), createUser);
+router.post("/user/fetch", requireUserAdmin, getUsers);
+router.get("/user/:id", requireUserAdmin, getUserById);
 router.put("/user/password/:id", AUDIT.userPassword, updatePassword);
-router.put("/user/:id", userAdmin, requirePermission("updates"), AUDIT.userUpdate, updateUser);
-router.delete("/user/:id", userAdmin, requirePermission("deletes"), AUDIT.userDelete, deleteUser);
+router.put("/user/:id", requireUserAdmin, requirePermission("updates"), AUDIT.userUpdate, updateUser);
+router.delete("/user/:id", requireUserAdmin, requirePermission("deletes"), AUDIT.userDelete, deleteUser);
 
 // ========= ທະນາຄານ — ໂລໂກ້ field "logo" ຫຼື "logos"
 router.post("/bank/create", requirePermission("creates"), createUpload('logo').fields([{ name: "logo", maxCount: 1 }, { name: "logos", maxCount: 1 }]), createBank);

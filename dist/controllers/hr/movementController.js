@@ -109,7 +109,7 @@ const currencyChangeProblem = async (employeeId, effective) => {
 };
 exports.currencyChangeProblem = currencyChangeProblem;
 const OPEN = [employeeMovement_1.MOVEMENT_PENDING, employeeMovement_1.MOVEMENT_APPROVED];
-const MOVE_OUT = "ຍ້າຍພະນັກງານໄປສາຂາອື່ນ — ໃຫ້ admin ຫຼັກເປັນຜູ້ເຮັດ";
+const MOVE_OUT = "ຍ້າຍພະນັກງານໄປສາຂາອື່ນ — ໃຫ້ຜູ້ດູແລລະບົບເປັນຜູ້ເຮັດ";
 const text = (value, max) => String(value ?? "").trim().slice(0, max) || null;
 const day = (date) => (0, moment_1.default)(String(date), "YYYY-MM-DD").format("DD/MM/YYYY");
 const same = (a, b) => (a === null || a === undefined || a === "" ? null : String(a)) === (b === null || b === undefined || b === "" ? null : String(b));

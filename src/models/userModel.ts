@@ -65,7 +65,7 @@ class Users extends Model<UserAttributes, UserCreationAttributes>
      */
     public menu_access!: string | null;
     /**
-     * ຂອບເຂດສາຂາ — NULL = ທຸກສາຂາ (admin ຫຼັກ), JSON array ຂອງ tbl_branch._uuid (0 = ສຳນັກງານໃຫຍ່) = ຫົວໜ້າສາຂາ:
+     * ຂອບເຂດສາຂາ — NULL = ທຸກສາຂາ (admin ຫຼັກ), JSON array ຂອງ tbl_branch._uuid (0 = ສຳນັກງານໃຫຍ່) = ບັນຊີຂອງສາຂາ (ຫົວໜ້າ / ຜູ້ໃຊ້ທົ່ວໄປ):
      * ເຫັນ / ຈັດການໄດ້ສະເພາະພະນັກງານຂອງສາຂາເຫຼົ່ານັ້ນ (utils/branchScope, middleware/branchAccess)
      */
     public branch_scope!: string | null;

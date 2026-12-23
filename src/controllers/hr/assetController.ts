@@ -212,7 +212,7 @@ const assetApprover = async (req: Request) => {
 /** ລາຍການຊັບສິນເປັນຂອງທັງບໍລິສັດ — ບັນຊີຂອງສາຂາ ແກ້ / ລຶບໄດ້ສະເພາະອັນທີ່ຕົນເອງເພີ່ມ */
 const mayEditItem = (req: Request, item: Pick<AssetItem, "createdbyid">) =>
   !currentBranches() || (!!item.createdbyid && Number(item.createdbyid) === Number(actorOf(req)));
-const NOT_MY_ITEM = "ລາຍການນີ້ບໍ່ແມ່ນທ່ານເປັນຜູ້ເພີ່ມ — ໃຫ້ admin ຫຼັກເປັນຜູ້ແກ້";
+const NOT_MY_ITEM = "ລາຍການນີ້ບໍ່ແມ່ນທ່ານເປັນຜູ້ເພີ່ມ — ໃຫ້ຜູ້ດູແລລະບົບເປັນຜູ້ແກ້";
 
 const settingOf = async () => (await AssetSetting.findOne()) ?? null;
 

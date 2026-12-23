@@ -1,4 +1,37 @@
 "use strict";
+var __createBinding = (this && this.__createBinding) || (Object.create ? (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    var desc = Object.getOwnPropertyDescriptor(m, k);
+    if (!desc || ("get" in desc ? !m.__esModule : desc.writable || desc.configurable)) {
+      desc = { enumerable: true, get: function() { return m[k]; } };
+    }
+    Object.defineProperty(o, k2, desc);
+}) : (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    o[k2] = m[k];
+}));
+var __setModuleDefault = (this && this.__setModuleDefault) || (Object.create ? (function(o, v) {
+    Object.defineProperty(o, "default", { enumerable: true, value: v });
+}) : function(o, v) {
+    o["default"] = v;
+});
+var __importStar = (this && this.__importStar) || (function () {
+    var ownKeys = function(o) {
+        ownKeys = Object.getOwnPropertyNames || function (o) {
+            var ar = [];
+            for (var k in o) if (Object.prototype.hasOwnProperty.call(o, k)) ar[ar.length] = k;
+            return ar;
+        };
+        return ownKeys(o);
+    };
+    return function (mod) {
+        if (mod && mod.__esModule) return mod;
+        var result = {};
+        if (mod != null) for (var k = ownKeys(mod), i = 0; i < k.length; i++) if (k[i] !== "default") __createBinding(result, mod, k[i]);
+        __setModuleDefault(result, mod);
+        return result;
+    };
+})();
 var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
@@ -8,7 +41,7 @@ const planAccess_1 = require("../middleware/planAccess");
 const sequelize_1 = require("sequelize");
 const bcryptjs_1 = __importDefault(require("bcryptjs"));
 const userModel_1 = __importDefault(require("../models/userModel"));
-const typeUserModel_1 = __importDefault(require("../models/typeUserModel"));
+const typeUserModel_1 = __importStar(require("../models/typeUserModel"));
 const employee_1 = __importDefault(require("../models/employee"));
 const department_1 = __importDefault(require("../models/department"));
 const utils_1 = require("../utils");
@@ -28,8 +61,9 @@ const userScope_1 = require("./userScope");
  * ຕົນເອງປິດບັນຊີ, ຖອນສິດແກ້ໄຂ ຫຼື ລຶບບັນຊີຂອງຕົນເອງບໍ່ໄດ້ (ກັນລັອກຕົວເອງອອກຈາກລະບົບ).
  * ສິດອະນຸມັດຜ່ານ app (approve_leave / approve_correction / approve_advance / approve_movement / approve_asset / approve_overtime: 1 ໄດ້, 0 ບໍ່ໄດ້) ໃຊ້ໄດ້ສະເພາະບັນຊີທີ່ຜູກພະນັກງານ —
  * ບໍ່ຜູກ / ຖອນການຜູກ = ລ້າງເປັນ 0.
- * ຂອບເຂດສາຂາ (branch_scope): null = ທຸກສາຂາ (admin ຫຼັກ), array ຂອງ tbl_branch._uuid (0 = ສຳນັກງານໃຫຍ່) = ຫົວໜ້າສາຂາ;
- * ຈຳກັດບັນຊີຂອງຕົນເອງບໍ່ໄດ້ (ຈຶ່ງມີ admin ຫຼັກຢ່າງໜ້ອຍ 1 ບັນຊີສະເໝີ).
+ * ຂອບເຂດສາຂາ (branch_scope): null = ທຸກສາຂາ, array ຂອງ tbl_branch._uuid (0 = ສຳນັກງານໃຫຍ່) = ສະເພາະສາຂານັ້ນ.
+ * ປະເພດ (USER_TYPE): ຜູ້ດູແລລະບົບ = ທຸກສາຂາສະເໝີ, ຫົວໜ້າສາຂາ = ຕ້ອງມີສາຂາ, ຜູ້ໃຊ້ທົ່ວໄປ = ໄດ້ທັງສອງ;
+ * ປ່ຽນປະເພດຂອງບັນຊີຕົນເອງບໍ່ໄດ້ (ຈຶ່ງມີຜູ້ດູແລລະບົບຢ່າງໜ້ອຍ 1 ບັນຊີສະເໝີ).
  * ຫົວໜ້າສາຂາຈັດການໄດ້ສະເພາະບັນຊີຂອງພະນັກງານໃນສາຂາຕົນເອງ ແລະ ໃຫ້ສິດບໍ່ເກີນຕົນເອງ (./userScope); can_manage ບອກໜ້າເວັບ.
  * ເມນູທີ່ໃຊ້ໄດ້ (menu_access): null = ທຸກເມນູ, array ຂອງ tbl_main_menu._uuid = ສະເພາະເມນູນັ້ນ (ສົ່ງອອກເປັນ array ຫຼື null);
  * ບັນຊີຂອງຕົນເອງຕ້ອງມີເມນູ ຕັ້ງຄ່າຂໍ້ມູນພື້ນຖານ ສະເໝີ (ບ່ອນຈັດການຜູ້ໃຊ້)
@@ -89,6 +123,14 @@ const parseBranchScope = async (input) => {
     if (ids.some((id) => !Number.isInteger(id) || id < 0) || (await branch_1.default.count({ where: { _uuid: branches } })) !== branches.length)
         return { error: "ບໍ່ພົບສາຂາທີ່ເລືອກ" };
     return { value: JSON.stringify(ids) };
+};
+/** ປະເພດ ແລະ ສາຂາ ຂອງບັນຊີຫຼັງບັນທຶກ ຕ້ອງໄປນຳກັນ — ຄືນຂໍ້ຄວາມຜິດພາດ ຫຼື null */
+const typeScopeError = ({ type_user, branch_scope }) => {
+    if (type_user === typeUserModel_1.USER_TYPE.admin && branch_scope)
+        return "ຜູ້ດູແລລະບົບເຫັນທຸກສາຂາ — ຖ້າຈະໃຫ້ເຫັນສະເພາະສາຂາ ໃຫ້ເລືອກປະເພດ ຫົວໜ້າສາຂາ ຫຼື ຜູ້ໃຊ້ທົ່ວໄປ";
+    if (type_user === typeUserModel_1.USER_TYPE.head && !branch_scope)
+        return "ກະລຸນາເລືອກສາຂາທີ່ຫົວໜ້າສາຂານີ້ຄຸມ";
+    return null;
 };
 /** ເອົາສະເພາະຖັນທີ່ແກ້ໄດ້ ແລະ ກວດຄ່າ — ລະຫັດຜ່ານບໍ່ຜ່ານທາງນີ້ (ໃຊ້ /user/password/:id) */
 const parseInput = async (body, exceptId, actor = null) => {
@@ -187,7 +229,7 @@ const createUser = async (req, res) => {
             return;
         }
         const actor = await actorOf(req);
-        const defaults = { status: 1, creates: DENY, updates: DENY, deletes: DENY, ...(actor ? { branch_scope: actor.branches, menu_access: actor.menuIds } : {}) };
+        const defaults = { status: 1, creates: DENY, updates: DENY, deletes: DENY, ...(actor ? { type_user: typeUserModel_1.USER_TYPE.general, branch_scope: actor.branches, menu_access: actor.menuIds } : {}) };
         const input = await parseInput({ ...defaults, ...body }, undefined, actor);
         if ("error" in input) {
             res.status(400).json({ message: input.error });
@@ -195,6 +237,11 @@ const createUser = async (req, res) => {
         }
         if (!input.user_name || !input.phones || !input.type_user) {
             res.status(400).json({ message: "ກະລຸນາປ້ອນຊື່, ເບີໂທ ແລະ ເລືອກປະເພດຜູ້ໃຊ້" });
+            return;
+        }
+        const mismatch = typeScopeError(input);
+        if (mismatch) {
+            res.status(400).json({ message: mismatch });
             return;
         }
         const refused = actor && (await (0, userScope_1.branchUserError)(actor, input));
@@ -255,7 +302,8 @@ const updateUser = async (req, res) => {
             res.status(400).json({ message: input.error });
             return;
         }
-        const refused = actor && (await (0, userScope_1.branchUserError)(actor, { ...row.get({ plain: true }), ...input }));
+        const next = { ...row.get({ plain: true }), ...input };
+        const refused = actor && (await (0, userScope_1.branchUserError)(actor, next));
         if (refused) {
             res.status(403).json({ message: refused });
             return;
@@ -264,8 +312,13 @@ const updateUser = async (req, res) => {
             res.status(400).json({ message: "ປິດບັນຊີ ຫຼື ຖອນສິດແກ້ໄຂ ຂອງຕົນເອງບໍ່ໄດ້" });
             return;
         }
-        if (id === selfId(req) && input.branch_scope) {
-            res.status(400).json({ message: "ຈຳກັດສາຂາຂອງບັນຊີຕົນເອງບໍ່ໄດ້ — ໃຫ້ admin ຫຼັກຄົນອື່ນເປັນຜູ້ຕັ້ງ" });
+        if (id === selfId(req) && next.type_user !== Number(row.type_user)) {
+            res.status(400).json({ message: "ປ່ຽນປະເພດຂອງບັນຊີຕົນເອງບໍ່ໄດ້ — ໃຫ້ຜູ້ດູແລລະບົບຄົນອື່ນເປັນຜູ້ຕັ້ງ" });
+            return;
+        }
+        const mismatch = input.type_user !== undefined || input.branch_scope !== undefined ? typeScopeError(next) : null;
+        if (mismatch) {
+            res.status(400).json({ message: mismatch });
             return;
         }
         if (id === selfId(req) && input.menu_access) {
@@ -283,8 +336,7 @@ const updateUser = async (req, res) => {
                 return;
             }
         }
-        const linked = input.employee_id !== undefined ? input.employee_id : row.employee_id;
-        await row.update({ ...dropApprovalsIfUnlinked(input, linked), updatedAt: new Date() });
+        await row.update({ ...dropApprovalsIfUnlinked(input, next.employee_id), updatedAt: new Date() });
         const saved = await findFull(id);
         res.status(200).json({ message: "User updated successfully", data: saved && (await presentFor(actor, saved)) });
     }
@@ -314,7 +366,7 @@ const updatePassword = async (req, res) => {
                 return;
             }
         }
-        else if (!(0, permission_1.hasPermission)(actor, "updates") || !(await (0, menuAccess_1.hasMenu)(req, menuController_1.USER_ADMIN_MENU_PATH))) {
+        else if (!(0, permission_1.hasPermission)(actor, "updates") || !(await (0, menuAccess_1.isUserAdmin)(req))) {
             res.status(403).json({ message: "ທ່ານບໍ່ມີສິດປ່ຽນລະຫັດຜ່ານຂອງຜູ້ໃຊ້ອື່ນ" });
             return;
         }
