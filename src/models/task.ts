@@ -1,6 +1,7 @@
 import { DataTypes, Model } from "sequelize";
 import sequelize from "../config/database";
 import { autoSync } from "../utils/autoSync";
+import { branchScoped } from "../utils/branchScope";
 import { companyScoped } from "../utils/tenant";
 
 /**
@@ -89,5 +90,6 @@ Task.init(
 );
 
 companyScoped(Task);
+branchScoped(Task, "task");
 autoSync(Task);
 export default Task;

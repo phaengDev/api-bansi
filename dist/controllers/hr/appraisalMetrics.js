@@ -16,6 +16,7 @@ const userModel_1 = __importDefault(require("../../models/userModel"));
 const workPlanModel_1 = require("../../models/workPlanModel");
 const taskParts_1 = require("../../models/taskParts");
 const appraisal_1 = require("../../models/appraisal");
+const tenant_1 = require("../../utils/tenant");
 const payCycle_1 = require("./payCycle");
 const payrollRules_1 = require("./payrollRules");
 const workCalendar_1 = require("./workCalendar");
@@ -266,7 +267,11 @@ const previousOf = async (ids, round) => {
 };
 const EMPLOYEE_ATTRS = ["_uuid", "first_name", "last_name", "emp_code", "start_date", "end_date", "work_status", "branch_id", "shift_id", "attendance_mode"];
 /** ຕົວເລກຂອງຫຼາຍຄົນໃນຮອບດຽວ (ອ່ານເທື່ອດຽວຕໍ່ຕາຕະລາງ) */
-const metricsFor = async (round, employeeIds) => {
+const metricsFor = (round, employeeIds) => 
+// ຜູ້ເອີ້ນກວດແລ້ວວ່າເຫັນຄົນເຫຼົ່ານີ້ໄດ້ — ຕົວເລກຕ້ອງຄືກັນ ບໍ່ວ່າ admin ຫຼັກ ຫຼື ບັນຊີຂອງສາຂາເປັນຜູ້ເປີດ
+(0, tenant_1.acrossBranches)(() => computeMetrics(round, employeeIds));
+exports.metricsFor = metricsFor;
+const computeMetrics = async (round, employeeIds) => {
     const { start, end, until, days } = (0, exports.periodOf)(round);
     const employees = await employee_1.default.findAll({
         where: { _uuid: { [sequelize_1.Op.in]: employeeIds } },
@@ -300,7 +305,6 @@ const metricsFor = async (round, employeeIds) => {
             computed_at: computedAt,
         }]));
 };
-exports.metricsFor = metricsFor;
 /** ອັດຕາ → ຄະແນນ 1–5 */
 const rateScore = (rate) => (rate >= 0.9 ? 5 : rate >= 0.75 ? 4 : rate >= 0.6 ? 3 : rate >= 0.4 ? 2 : 1);
 /**

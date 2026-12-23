@@ -12,6 +12,8 @@ import Position from "../../models/position";
 import Task from "../../models/task";
 import Users from "../../models/userModel";
 import { currentUser, hasPermission } from "../../middleware/permission";
+import { ownPeople, type OwnPeople } from "../../utils/branchPeople";
+import { acrossBranches } from "../../utils/tenant";
 import { sendError } from "../bansi/bansiHelpers";
 import { selfEmployee, selfEmployeeId } from "./attendanceController";
 import { profileUrl } from "./hrHelpers";
@@ -22,7 +24,9 @@ import { atLao, clockOf, nowLao, todayLao } from "./workCalendar";
 /**
  * ສ່ວນກາງຂອງການປະຊຸມ — ໃຜເຮັດຫຍັງໄດ້, ຂໍ້ມູນທີ່ສົ່ງໃຫ້ໜ້າເວັບ, ໄທມ໌ໄລນ໌, ແຈ້ງເຕືອນ. ໃຊ້ຮ່ວມກັນ 2 ທາງ:
  * - /meeting/me…  ພະນັກງານ (ຂອງຂ້ອຍ / app): ສະເພາະປະຊຸມທີ່ຕົນເອງເປັນ ປະທານ, ເລຂາ, ຜູ້ນັດ ຫຼື ຜູ້ເຂົ້າຮ່ວມ
- * - /meeting…     HR ທີ່ມີເມນູ "ການປະຊຸມ": ທຸກປະຊຸມຂອງບໍລິສັດ; ປະຊຸມລັບທີ່ບໍ່ກ່ຽວກັບຕົນ = ເຫັນແຕ່ເວລາ ແລະ ການເຂົ້າ
+ * - /meeting…     HR ທີ່ມີເມນູ "ການປະຊຸມ": ທຸກປະຊຸມຂອງບໍລິສັດ; ປະຊຸມລັບທີ່ບໍ່ກ່ຽວກັບຕົນ = ເຫັນແຕ່ເວລາ ແລະ ການເຂົ້າ.
+ *   ບັນຊີຂອງສາຂາ: ເຫັນສະເພາະປະຊຸມທີ່ມີຄົນຂອງສາຂາ; ຈັດການໄດ້ສະເພາະທີ່ຄົນຂອງສາຂາເປັນປະທານ ຫຼື ຜູ້ນັດ (rightsOf).
+ *   ເຊີນຄົນສາຂາອື່ນໄດ້ (ຄືຫົວໜ້າທີມໃນ /meeting/me) ຈຶ່ງອ່ານພະນັກງານທັງບໍລິສັດ
  * ຂໍ້ມູນຂອງບໍລິສັດອື່ນບໍ່ມາຮອດບ່ອນນີ້ (companyScoped ກັ່ນທຸກ query) — ລະຫັດຂອງບໍລິສັດອື່ນ = "ບໍ່ພົບ"
  */
 
@@ -37,6 +41,8 @@ export type Viewer = {
   hr: boolean;
   employeeId: number | null;
   userId: number | null;
+  /** ພະນັກງານຂອງສາຂາ (ບັນຊີທີ່ຈຳກັດສາຂາ) — null = ທັງບໍລິສັດ */
+  own: OwnPeople;
   /** ຊື່ທີ່ບັນທຶກໃນການສົ່ງ / ອະນຸມັດ ແລະ ແຈ້ງເຕືອນ */
   name: string;
 };
@@ -48,21 +54,26 @@ const hrViewer = async (req: Request): Promise<Viewer> => {
   const user = await currentUser(req);
   if (!user) throw new MeetingError("ບັນຊີຜູ້ໃຊ້ຖືກປິດໃຊ້ງານ", 401);
   const employeeId = await selfEmployeeId(req);
-  const employee = employeeId ? await Employee.findByPk(employeeId, { attributes: ["first_name", "last_name"] }) : null;
-  return { hr: true, employeeId, userId: user.user_uuid, name: fullName(employee) || user.user_name };
+  const [employee, own] = await Promise.all([
+    employeeId ? acrossBranches(() => Employee.findByPk(employeeId, { attributes: ["first_name", "last_name"] })) : null,
+    ownPeople(),
+  ]);
+  return { hr: true, employeeId, userId: user.user_uuid, own, name: fullName(employee) || user.user_name };
 };
 
 const meViewer = async (req: Request): Promise<Viewer> => {
   const self = await selfEmployee(req, []);
   if ("code" in self) throw new MeetingError(self.message, self.code);
   const user = await currentUser(req);
-  return { hr: false, employeeId: self.employee._uuid, userId: user?.user_uuid ?? null, name: fullName(self.employee) };
+  return { hr: false, employeeId: self.employee._uuid, userId: user?.user_uuid ?? null, own: null, name: fullName(self.employee) };
 };
 
 type Handler = (req: Request<any>, res: Response, viewer: Viewer) => Promise<unknown>;
 const run = (viewerOf: (req: Request) => Promise<Viewer>, handler: Handler) => async (req: Request<any>, res: Response) => {
   try {
-    await handler(req, res, await viewerOf(req));
+    const viewer = await viewerOf(req);
+    // ຂອບເຂດສາຂາຢູ່ໃນ viewer.own ແລ້ວ — ຄົນ, ຫ້ອງ ແລະ ເວລາຊ້ອນ ຕ້ອງອ່ານທັງບໍລິສັດ
+    await acrossBranches(() => handler(req, res, viewer));
   } catch (error) {
     if (error instanceof MeetingError) {
       res.status(error.code).json({ message: error.message });
@@ -163,21 +174,33 @@ export type Rights = {
   minutes: boolean;
 };
 
-export const rightsOf = (m: Meeting, invitedIds: Iterable<number>, viewer: Viewer): Rights => {
+/** ມີຄົນຂອງສາຂາຢູ່ໃນປະຊຸມນີ້ບໍ (ປະທານ, ເລຂາ, ຜູ້ນັດ ຫຼື ຜູ້ເຂົ້າຮ່ວມ); ບໍ່ຈຳກັດສາຂາ = true */
+const hasOwnPeople = (m: Meeting, invitedIds: Iterable<number>, { own }: Viewer) =>
+  !own || [m.chair_id, m.secretary_id, m.created_by_employee_id, ...invitedIds].some((id) => own.has(Number(id)));
+
+export const rightsOf = (m: Meeting, people: Iterable<number>, viewer: Viewer): Rights => {
   const me = viewer.employeeId;
+  const invitedIds = [...people];
   const chair = !!me && Number(m.chair_id) === me;
   const secretary = !!me && Number(m.secretary_id) === me;
   const creator = (!!me && Number(m.created_by_employee_id) === me) || (!!viewer.userId && Number(m.createdbyid) === viewer.userId);
-  const invited = !!me && new Set([...invitedIds].map(Number)).has(me);
-  const hrOpen = viewer.hr && Number(m.is_private) !== 1;
+  const invited = !!me && new Set(invitedIds.map(Number)).has(me);
+  const open = viewer.hr && Number(m.is_private) !== 1;
+  // ບັນຊີຂອງສາຂາ ຈັດການແທນໄດ້ສະເພາະປະຊຸມຂອງສາຂາ; ປະຊຸມຂອງສາຂາອື່ນທີ່ເຊີນຄົນຂອງຕົນ = ເຫັນຄືຜູ້ເຂົ້າຮ່ວມ
+  const hrOpen = open && (!viewer.own || viewer.own.has(Number(m.chair_id)) || viewer.own.has(Number(m.created_by_employee_id)));
+  const guestOf = open && !hrOpen && hasOwnPeople(m, invitedIds, viewer);
   const manage = chair || secretary || creator || hrOpen;
-  const content = manage || invited;
+  const content = manage || invited || guestOf;
   return {
     chair, secretary, creator, invited, manage, content,
     approve: chair || hrOpen,
-    minutes: manage || (invited && Number(m.minutes_status) === MINUTES_APPROVED),
+    minutes: manage || ((invited || guestOf) && Number(m.minutes_status) === MINUTES_APPROVED),
   };
 };
+
+/** ຢູ່ໃນລາຍການຂອງຄົນນີ້ບໍ: HR ທັງບໍລິສັດ = ທຸກອັນ; ບັນຊີຂອງສາຂາ = ມີຄົນຂອງສາຂາ ຫຼື ກ່ຽວກັບຕົນເອງ */
+export const concerns = (m: Meeting, invitedIds: number[], viewer: Viewer) =>
+  rightsOf(m, invitedIds, viewer).content || (viewer.hr && hasOwnPeople(m, invitedIds, viewer));
 
 /**
  * ປະຊຸມ + ສິດຂອງຄົນເບິ່ງ. ບໍ່ພົບ / ບໍລິສັດອື່ນ / ບໍ່ໄດ້ຖືກເຊີນ = 404 ຄືກັນ (ບໍ່ບອກວ່າມີປະຊຸມນັ້ນຢູ່).
@@ -188,7 +211,7 @@ export const findMeeting = async (id: number, viewer: Viewer, need: "view" | "co
   if (!meeting) throw new MeetingError("ບໍ່ພົບການປະຊຸມ", 404);
   const people = await MeetingPerson.findAll({ where: { meeting_id: id }, order: [["_uuid", "ASC"]], transaction: t });
   const rights = rightsOf(meeting, people.map((p) => p.employee_id), viewer);
-  if (!viewer.hr && !rights.content) throw new MeetingError("ບໍ່ພົບການປະຊຸມ", 404);
+  if (!concerns(meeting, people.map((p) => Number(p.employee_id)), viewer)) throw new MeetingError("ບໍ່ພົບການປະຊຸມ", 404);
   if (need === "content" && !rights.content) throw new MeetingError("ປະຊຸມລັບ — ເບິ່ງໄດ້ສະເພາະຜູ້ຖືກເຊີນ", 403);
   if (need === "manage" && !rights.manage) throw new MeetingError("ສະເພາະ ປະທານ, ເລຂາ ຫຼື ຜູ້ນັດປະຊຸມ", 403);
   if (need === "approve" && !rights.approve) throw new MeetingError("ສະເພາະປະທານຂອງການປະຊຸມ", 403);

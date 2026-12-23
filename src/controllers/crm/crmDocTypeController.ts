@@ -18,7 +18,7 @@ const DEFAULT_ICON = "fa-file-lines";
 export const getDocTypes = async (req: Request, res: Response) => {
   try {
     const viewer = await viewerOf(req);
-    res.status(200).json({ data: await docTypes(), can_manage: viewer.shared });
+    res.status(200).json({ data: await docTypes(), can_manage: viewer.manage });
   } catch (error) {
     fail(res, error, "Error getting CRM document types");
   }

@@ -10,6 +10,7 @@ import Users from "../../models/userModel";
 import { WorkPlan } from "../../models/workPlanModel";
 import { TaskAssignee, TaskComment, TaskItem } from "../../models/taskParts";
 import { Appraisal, AppraisalRound, APPRAISAL_CONFIRMED, type CriterionKind } from "../../models/appraisal";
+import { acrossBranches } from "../../utils/tenant";
 import { datesBetween } from "./payCycle";
 import { loadPayrollSettings } from "./payrollRules";
 import { attendanceByEmployee, noScanOf, todayLao } from "./workCalendar";
@@ -312,7 +313,11 @@ const previousOf = async (ids: number[], round: Pick<AppraisalRound, "_uuid" | "
 const EMPLOYEE_ATTRS = ["_uuid", "first_name", "last_name", "emp_code", "start_date", "end_date", "work_status", "branch_id", "shift_id", "attendance_mode"];
 
 /** ຕົວເລກຂອງຫຼາຍຄົນໃນຮອບດຽວ (ອ່ານເທື່ອດຽວຕໍ່ຕາຕະລາງ) */
-export const metricsFor = async (round: AppraisalRound, employeeIds: number[]) => {
+export const metricsFor = (round: AppraisalRound, employeeIds: number[]) =>
+  // ຜູ້ເອີ້ນກວດແລ້ວວ່າເຫັນຄົນເຫຼົ່ານີ້ໄດ້ — ຕົວເລກຕ້ອງຄືກັນ ບໍ່ວ່າ admin ຫຼັກ ຫຼື ບັນຊີຂອງສາຂາເປັນຜູ້ເປີດ
+  acrossBranches(() => computeMetrics(round, employeeIds));
+
+const computeMetrics = async (round: AppraisalRound, employeeIds: number[]) => {
   const { start, end, until, days } = periodOf(round);
   const employees = await Employee.findAll({
     where: { _uuid: { [Op.in]: employeeIds } },

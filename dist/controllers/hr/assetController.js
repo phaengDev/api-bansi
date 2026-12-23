@@ -60,6 +60,7 @@ const payCurrency_1 = require("./payCurrency");
 const payCycle_1 = require("./payCycle");
 const advanceController_1 = require("./advanceController");
 const workCalendar_1 = require("./workCalendar");
+const tenant_1 = require("../../utils/tenant");
 const assetRules_1 = require("./assetRules");
 const assetCategories_1 = require("./assetCategories");
 /**
@@ -221,7 +222,8 @@ const usageOf = async (itemIds) => {
     const where = { [sequelize_1.Op.or]: [{ status: asset_1.ISSUE_HOLDING }, { status: asset_1.ISSUE_RETURNED, return_condition: asset_1.CONDITION_LOST }] };
     if (itemIds)
         where.item_id = { [sequelize_1.Op.in]: itemIds };
-    const rows = await asset_1.AssetIssue.findAll({ where, attributes: ["item_id", "qty", "status"], raw: true });
+    // ຂອງອັນດຽວກັນ ສາຂາອື່ນອາດຖືຢູ່ — ນັບທັງບໍລິສັດ ບໍ່ດັ່ງນັ້ນ ຈະເບີກຊ້ຳ
+    const rows = await (0, tenant_1.acrossBranches)(() => asset_1.AssetIssue.findAll({ where, attributes: ["item_id", "qty", "status"], raw: true }));
     const held = new Map();
     const lost = new Map();
     for (const r of rows) {
@@ -235,6 +237,9 @@ const assetApprover = async (req) => {
     const user = await (0, session_1.activeAccount)((0, bansiHelpers_1.actorOf)(req));
     return user && Number(user.approve_asset) === 1 ? user : null;
 };
+/** ລາຍການຊັບສິນເປັນຂອງທັງບໍລິສັດ — ບັນຊີຂອງສາຂາ ແກ້ / ລຶບໄດ້ສະເພາະອັນທີ່ຕົນເອງເພີ່ມ */
+const mayEditItem = (req, item) => !(0, tenant_1.currentBranches)() || (!!item.createdbyid && Number(item.createdbyid) === Number((0, bansiHelpers_1.actorOf)(req)));
+const NOT_MY_ITEM = "ລາຍການນີ້ບໍ່ແມ່ນທ່ານເປັນຜູ້ເພີ່ມ — ໃຫ້ admin ຫຼັກເປັນຜູ້ແກ້";
 const settingOf = async () => (await asset_1.AssetSetting.findOne()) ?? null;
 /** GET /asset/fetch — ລາຍການ + ຜູ້ຖືແຕ່ລະລາຍການ, ຕັ້ງຄ່າ, ສິດອະນຸມັດ, ຄຳຂໍທີ່ລໍຖ້າ */
 const getAssets = async (req, res) => {
@@ -267,6 +272,9 @@ const getAssets = async (req, res) => {
                     lost,
                     available: Number(item.status) === asset_1.ITEM_ACTIVE ? Math.max(0, (Number(item.quantity) || 0) - held - lost) : 0,
                     holders: holders.get(id) ?? [],
+                    /** ທີ່ສາຂາອື່ນຖືຢູ່ (ບັນຊີຂອງສາຂາ ບໍ່ເຫັນວ່າແມ່ນໃຜ) */
+                    held_elsewhere: (0, tenant_1.currentBranches)() ? Math.max(0, held - (holders.get(id) ?? []).reduce((sum, h) => sum + h.qty, 0)) : 0,
+                    can_edit: mayEditItem(req, item),
                 };
             }),
             categories: cats.active,
@@ -422,6 +430,10 @@ const updateAssetItem = async (req, res) => {
             res.status(404).json({ message: "ບໍ່ພົບຊັບສິນ" });
             return;
         }
+        if (!mayEditItem(req, item)) {
+            res.status(403).json({ message: NOT_MY_ITEM });
+            return;
+        }
         const cats = await (0, assetCategories_1.assetCategories)();
         const parsed = itemInput(req.body || {}, !!item.fixed_asset_id, cats, item.category);
         if ("error" in parsed) {
@@ -463,11 +475,15 @@ const deleteAssetItem = async (req, res) => {
             res.status(404).json({ message: "ບໍ່ພົບຊັບສິນ" });
             return;
         }
+        if (!mayEditItem(req, item)) {
+            res.status(403).json({ message: NOT_MY_ITEM });
+            return;
+        }
         if (item.fixed_asset_id) {
             res.status(400).json({ message: "ລາຍການນີ້ມາຈາກທະບຽນຊັບສົມບັດຄົງທີ່ — ລຶບຢູ່ທະບຽນ ຫຼື ຕັ້ງເຊົາໃຊ້" });
             return;
         }
-        if (await asset_1.AssetIssue.count({ where: { item_id: item._uuid } })) {
+        if (await (0, tenant_1.acrossBranches)(() => asset_1.AssetIssue.count({ where: { item_id: item._uuid } }))) {
             res.status(400).json({ message: "ເຄີຍເບີກແລ້ວ — ຕັ້ງເປັນເຊົາໃຊ້ແທນ (ເກັບປະຫວັດໄວ້)" });
             return;
         }

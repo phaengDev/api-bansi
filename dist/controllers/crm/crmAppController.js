@@ -90,6 +90,8 @@ const appViewerOf = async (req) => {
         employeeId,
         top: false,
         shared: false,
+        manage: false,
+        branches: null,
         canDelete: false,
     };
 };

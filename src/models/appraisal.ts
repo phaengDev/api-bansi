@@ -1,6 +1,7 @@
 import { DataTypes, Model } from "sequelize";
 import sequelize from "../config/database";
 import { autoSync } from "../utils/autoSync";
+import { branchScoped } from "../utils/branchScope";
 import { companyScoped } from "../utils/tenant";
 import Employee from "./employee";
 
@@ -190,3 +191,4 @@ for (const model of [AppraisalCriterion, AppraisalRound, Appraisal, AppraisalAiU
   companyScoped(model);
   autoSync(model);
 }
+branchScoped(Appraisal);

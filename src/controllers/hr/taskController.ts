@@ -18,6 +18,8 @@ import { notify } from "./notificationController";
 import { buildOrg } from "./orgController";
 import { WORKING, todayLao } from "./workCalendar";
 import { activeAccount } from "../../queries/session";
+import { acrossBranches, currentBranches } from "../../utils/tenant";
+import { OTHER_BRANCH, assigneeError, canManageTask, manageableOf, requireManage } from "./taskBranch";
 
 /**
  * ມອບໝາຍວຽກ:
@@ -80,7 +82,7 @@ const isOverdue = (r: { status: unknown; due_date: unknown }, today: string) =>
  * ວຽກ → JSON: ຜູ້ຮັບຜິດຊອບ (ຫົວໜ້າວຽກກ່ອນ), ຈຳນວນລາຍການຍ່ອຍ + ເອກະສານ, ດາວ, ເກີນກຳນົດ, ຜູ້ຕິດຕາມ (ຄິວລີທີ່ບໍ່ join = null);
  * withItems = ສົ່ງລາຍການຍ່ອຍ + ເອກະສານທັງໝົດນຳ
  */
-const present = (row: Task, today: string, starred = false, withItems = false) => {
+const present = (row: Task, today: string, starred = false, withItems = false, canManage = true) => {
   const { assignees = [], items = [], files = [], comments = [], follower, ...r }: any = row.get({ plain: true });
   return {
     ...r,
@@ -106,6 +108,8 @@ const present = (row: Task, today: string, starred = false, withItems = false) =
     comments_total: comments.length,
     starred,
     overdue: isOverdue(r, today),
+    /** false = ວຽກຂອງສາຂາອື່ນ (ບັນຊີຂອງສາຂາ ເບິ່ງ / ຄອມເມັນໄດ້ ແຕ່ແກ້ບໍ່ໄດ້ — taskBranch) */
+    can_manage: canManage,
     ...quadrantOf(r),
   };
 };
@@ -208,8 +212,9 @@ const timelineOf = async (task: Task) => {
 
 const reply = async (req: Request, res: Response, id: number, message: string) => {
   const row = await findFull(id);
-  const stars = await starredBy(Number(actorOf(req)), [id]);
-  res.status(200).json({ message, data: row && { ...present(row, todayLao(), stars.has(id), true), timeline: await timelineOf(row) } });
+  const userId = Number(actorOf(req)) || null;
+  const [stars, canManage] = await Promise.all([starredBy(Number(userId), [id]), row ? canManageTask(row, userId) : false]);
+  res.status(200).json({ message, data: row && { ...present(row, todayLao(), stars.has(id), true, canManage), timeline: await timelineOf(row) } });
 };
 
 /** ແຈ້ງຜູ້ຮັບຜິດຊອບວ່າໄດ້ຮັບມອບໝາຍວຽກ — ເດັ້ງຂຶ້ນຈໍມືຖື; from = ຊື່ຫົວໜ້າທີ່ມອບໝາຍຈາກ app */
@@ -332,10 +337,10 @@ export const getTasks = async (req: Request, res: Response) => {
       Task.findAll({ where: { archived: 0 }, attributes: ["status", "due_date"], raw: true }),
       Task.count({ where: { archived: 1 } }),
     ]);
-    const stars = await starredBy(Number(actorOf(req)));
+    const [stars, canManage] = await Promise.all([starredBy(Number(actorOf(req))), manageableOf(rows, Number(actorOf(req)) || null)]);
     const countOf = (status: number) => open.filter((r: any) => Number(r.status) === status).length;
     res.status(200).json({
-      data: rows.map((r) => present(r, today, stars.has(r._uuid))),
+      data: rows.map((r) => present(r, today, stars.has(r._uuid), false, canManage(r._uuid))),
       summary: {
         total: open.length,
         pending: countOf(TASK_PENDING),
@@ -360,13 +365,14 @@ export const getTask = async (req: Request<{ id: string }>, res: Response) => {
       res.status(404).json({ message: "ບໍ່ພົບວຽກ" });
       return;
     }
-    const [stars, creator, comments, timeline] = await Promise.all([
+    const [stars, creator, comments, timeline, canManage] = await Promise.all([
       starredBy(Number(actorOf(req)), [id]),
       row.createdbyid ? Users.findByPk(row.createdbyid, { attributes: ["user_name"] }) : null,
       commentsOf(id, { userId: Number(actorOf(req)) }),
       timelineOf(row),
+      canManageTask(row, Number(actorOf(req)) || null),
     ]);
-    res.status(200).json({ data: { ...present(row, todayLao(), stars.has(id), true), createdby_name: creator?.user_name ?? null, comments, timeline } });
+    res.status(200).json({ data: { ...present(row, todayLao(), stars.has(id), true, canManage), createdby_name: creator?.user_name ?? null, comments, timeline } });
   } catch (error) {
     sendError(res, error, "Error getting task");
   }
@@ -409,10 +415,13 @@ const parseTask = async (body: any, currentIds: number[] = []): Promise<TaskInpu
   const assigneeIds = [...new Set((Array.isArray(body.assignee_ids) ? body.assignee_ids : []).map(Number).filter((n: number) => n > 0))] as number[];
   if (!assigneeIds.length) return { error: "ກະລຸນາເລືອກຜູ້ຮັບຜິດຊອບຢ່າງໜ້ອຍ 1 ຄົນ" };
   if (assigneeIds.length > MAX_ASSIGNEES) return { error: `ຜູ້ຮັບຜິດຊອບໄດ້ບໍ່ເກີນ ${MAX_ASSIGNEES} ຄົນ` };
-  const employees = await Employee.findAll({ where: { _uuid: { [Op.in]: assigneeIds } }, attributes: ["_uuid", "emp_code", "first_name", "work_status"] });
+  const employees = await acrossBranches(() =>
+    Employee.findAll({ where: { _uuid: { [Op.in]: assigneeIds } }, attributes: ["_uuid", "emp_code", "first_name", "work_status"] }));
   if (employees.length !== assigneeIds.length) return { error: "ບໍ່ພົບພະນັກງານບາງຄົນ" };
   const resigned = employees.find((e) => Number(e.work_status) !== WORKING && !currentIds.includes(e._uuid));
   if (resigned) return { error: `${resigned.emp_code} ${resigned.first_name} ລາອອກແລ້ວ — ມອບໝາຍວຽກໃໝ່ບໍ່ໄດ້` };
+  const outside = await assigneeError(assigneeIds, currentIds);
+  if (outside) return { error: outside };
   const lead = Number(body.lead_id);
   const leadId = assigneeIds.includes(lead) ? lead : assigneeIds[0];
 
@@ -552,6 +561,7 @@ export const updateTask = async (req: Request<{ id: string }>, res: Response) =>
   try {
     const row = await Task.findByPk(Number(decodeId(req)), { transaction: t, lock: t.LOCK.UPDATE });
     if (!row) return fail(404, "ບໍ່ພົບວຽກ");
+    if (!(await canManageTask(row, Number(actorOf(req)) || null))) return fail(403, OTHER_BRANCH);
     const current = await TaskAssignee.findAll({ where: { task_id: row._uuid }, attributes: ["employee_id", "is_lead"], raw: true, transaction: t });
     const input = await parseTask(req.body || {}, current.map((a: any) => Number(a.employee_id)));
     if ("error" in input) return fail(400, input.error);
@@ -601,6 +611,7 @@ export const updateTaskStatus = async (req: Request<{ id: string }>, res: Respon
       res.status(400).json({ message: "ສະຖານະບໍ່ຖືກຕ້ອງ" });
       return;
     }
+    if (!(await requireManage(res, row, Number(actorOf(req)) || null))) return;
     const changed = status !== Number(row.status);
     await row.update({ ...statusFields(row, status), updatedbyid: Number(actorOf(req)) || null, updatedAt: new Date() });
     if (changed) await logTask(row._uuid, "update", byUser(req), { fields: ["status"], status });
@@ -640,6 +651,16 @@ export const bulkTasks = async (req: Request, res: Response) => {
     const ids = [...new Set((Array.isArray(body.ids) ? body.ids : []).map(Number).filter((n: number) => n > 0))] as number[];
     if (!ids.length) return fail("ກະລຸນາເລືອກວຽກຢ່າງໜ້ອຍ 1 ລາຍການ");
     const actor = Number(actorOf(req)) || null;
+    // ບັນຊີຂອງສາຂາ: ທຸກວຽກທີ່ເລືອກຕ້ອງເຫັນ ແລະ ແກ້ໄດ້ — ບໍ່ດັ່ງນັ້ນ ບໍ່ເຮັດຈັກອັນ
+    if (currentBranches()) {
+      const picked = await Task.findAll({ where: { _uuid: { [Op.in]: ids } }, attributes: ["_uuid", "assigned_by_employee_id", "createdbyid"], transaction: t });
+      const canManage = await manageableOf(picked, actor);
+      if (picked.length !== ids.length || picked.some((task) => !canManage(task._uuid))) {
+        await t.rollback();
+        res.status(403).json({ message: OTHER_BRANCH });
+        return;
+      }
+    }
     const where = { _uuid: { [Op.in]: ids } };
     const action = String(body.action ?? "");
     if (action === "status") {
@@ -662,8 +683,11 @@ export const bulkTasks = async (req: Request, res: Response) => {
         return;
       }
       removedFiles = await TaskFile.findAll({ where: { task_id: { [Op.in]: ids } }, attributes: ["file_name"], transaction: t });
-      for (const model of [TaskAssignee, TaskItem, TaskStar, TaskFile, TaskComment, TaskLog] as const) await (model as any).destroy({ where: { task_id: { [Op.in]: ids } }, transaction: t });
-      await Task.destroy({ where, transaction: t });
+      // ກວດສິດແລ້ວຂ້າງເທິງ — ລຶບຜູ້ຮັບຜິດຊອບກ່ອນ ແລ້ວວຽກນັ້ນບໍ່ "ກ່ຽວກັບສາຂາ" ອີກ ຈຶ່ງລຶບແບບບໍ່ກັ່ນ
+      await acrossBranches(async () => {
+        for (const model of [TaskAssignee, TaskItem, TaskStar, TaskFile, TaskComment, TaskLog] as const) await (model as any).destroy({ where: { task_id: { [Op.in]: ids } }, transaction: t });
+        await Task.destroy({ where, transaction: t });
+      });
     } else {
       return fail("ການກະທຳບໍ່ຖືກຕ້ອງ");
     }
@@ -698,6 +722,8 @@ export const updateTaskItem = async (req: Request<{ id: string }>, res: Response
       res.status(404).json({ message: "ບໍ່ພົບລາຍການຍ່ອຍ" });
       return;
     }
+    const owner = await Task.findByPk(item.task_id);
+    if (owner && !(await requireManage(res, owner, Number(actorOf(req)) || null))) return;
     await setItemDone(item, req.body?.done === true || Number(req.body?.done) === 1, null, byUser(req));
     await reply(req, res, item.task_id, "Successfully updated task item");
   } catch (error) {
@@ -713,9 +739,14 @@ export const uploadTaskFiles = async (req: Request<{ id: string }>, res: Respons
   const discard = () => files.forEach((f) => removeQuietly(f.path));
   try {
     const taskId = Number(decodeId(req));
-    if (!(await Task.count({ where: { _uuid: taskId } }))) {
+    const task = await Task.findByPk(taskId);
+    if (!task) {
       discard();
       res.status(404).json({ message: "ບໍ່ພົບວຽກ" });
+      return;
+    }
+    if (!(await requireManage(res, task, Number(actorOf(req)) || null))) {
+      discard();
       return;
     }
     if (!files.length) {
@@ -770,6 +801,8 @@ export const deleteTaskFile = async (req: Request<{ id: string }>, res: Response
       res.status(404).json({ message: "ບໍ່ພົບເອກະສານ" });
       return;
     }
+    const owner = await Task.findByPk(file.task_id);
+    if (owner && !(await requireManage(res, owner, Number(actorOf(req)) || null))) return;
     await file.destroy();
     removeQuietly(path.join(TASK_FILE_DIR, path.basename(file.file_name)));
     await logTask(file.task_id, "file_del", byUser(req), { note: file.original_name });
@@ -815,7 +848,9 @@ const commentsOf = async (taskId: number, viewer: CommentViewer) => {
   });
   // ຊື່ຂອງຄົນທີ່ຖືກແຈ້ງເຖິງ (to_ids) — ໂຫຼດເທື່ອດຽວທັງລາຍການ
   const toIds = [...new Set(rows.flatMap((row) => idsOf(row.to_ids)))];
-  const people = toIds.length ? await Employee.findAll({ where: { _uuid: { [Op.in]: toIds } }, attributes: ["_uuid", "first_name", "last_name"], raw: true }) : [];
+  const people = toIds.length
+    ? await acrossBranches(() => Employee.findAll({ where: { _uuid: { [Op.in]: toIds } }, attributes: ["_uuid", "first_name", "last_name"], raw: true }))
+    : [];
   const nameOf = new Map(people.map((e: any) => [Number(e._uuid), [e.first_name, e.last_name].filter(Boolean).join(" ")]));
   return rows.map((row) => {
     const c: any = row.get({ plain: true });
@@ -912,6 +947,9 @@ export const deleteTaskComment = async (req: Request<{ id: string }>, res: Respo
       res.status(403).json({ message: "ລຶບໄດ້ສະເພາະຄອມເມັນຂອງຕົນເອງ" });
       return;
     }
+    // ຄອມເມັນຂອງຄົນອື່ນ ໃນວຽກຂອງສາຂາອື່ນ = ລຶບບໍ່ໄດ້ ເຖິງຈະມີສິດລຶບ
+    const task = comment.user_id === userId ? null : await Task.findByPk(comment.task_id);
+    if (task && !(await requireManage(res, task, userId))) return;
     await comment.destroy();
     res.status(200).json({ message: "Successfully deleted comment", data: await commentsOf(comment.task_id, { userId }) });
   } catch (error) {

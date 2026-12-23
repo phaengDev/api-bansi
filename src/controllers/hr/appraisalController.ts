@@ -9,6 +9,7 @@ import {
   CRITERION_KINDS, ROUND_CLOSED, ROUND_DELETED, ROUND_OPEN, type CriterionKind,
 } from "../../models/appraisal";
 import { actorOf, decodeId, sendError, toDateOnly } from "../bansi/bansiHelpers";
+import { acrossBranches } from "../../utils/tenant";
 import { profileUrl } from "./hrHelpers";
 import { notify } from "./notificationController";
 import { fullName } from "./approvers";
@@ -271,7 +272,8 @@ export const getRounds = async (_req: Request, res: Response) => {
 const reviewersOf = async (employees: { _uuid: number; reports_to_id: number | null }[]) => {
   const bossIds = [...new Set(employees.map((e) => Number(e.reports_to_id)).filter(Boolean))];
   const working = bossIds.length
-    ? new Set((await Employee.findAll({ where: { _uuid: { [Op.in]: bossIds }, work_status: WORKING }, attributes: ["_uuid"], raw: true })).map((e: any) => Number(e._uuid)))
+    // ຫົວໜ້າສາຍງານອາດຢູ່ສາຂາອື່ນ
+    ? new Set((await acrossBranches(() => Employee.findAll({ where: { _uuid: { [Op.in]: bossIds }, work_status: WORKING }, attributes: ["_uuid"], raw: true }))).map((e: any) => Number(e._uuid)))
     : new Set<number>();
   return new Map(employees.map((e) => [e._uuid, e.reports_to_id && working.has(Number(e.reports_to_id)) ? Number(e.reports_to_id) : null]));
 };

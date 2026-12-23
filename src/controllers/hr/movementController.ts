@@ -23,6 +23,8 @@ import { MOVEMENT_COLUMNS, MOVEMENT_FIELDS, fieldsOf, type MovementField } from 
 import { todayLao } from "./workCalendar";
 import { forEachCompany } from "../../utils/tenantSchema";
 import { activeAccount } from "../../queries/session";
+import { inBranches, readBranchScope } from "../../utils/branchScope";
+import { currentBranches } from "../../utils/tenant";
 import { payFxOfCompany, payrollSetting } from "./payrollRules";
 import { currencyKeys, moneyText } from "./payCurrency";
 import { currencyMap } from "../../queries/currencies";
@@ -67,6 +69,7 @@ export const currencyChangeProblem = async (employeeId: number, effective: strin
   return `ປ່ຽນສະກຸນເງິນເດືອນມີຜົນໄດ້ສະເພາະມື້ທຳອິດຂອງຮອບເງິນເດືອນ — ເລືອກວັນທີ ${day(next.start)} (ຮອບ ${day(next.start)} – ${day(next.end)})`;
 };
 const OPEN = [MOVEMENT_PENDING, MOVEMENT_APPROVED];
+const MOVE_OUT = "ຍ້າຍພະນັກງານໄປສາຂາອື່ນ — ໃຫ້ admin ຫຼັກເປັນຜູ້ເຮັດ";
 
 const text = (value: unknown, max: number) => String(value ?? "").trim().slice(0, max) || null;
 const day = (date: unknown) => moment(String(date), "YYYY-MM-DD").format("DD/MM/YYYY");
@@ -293,6 +296,7 @@ const parseInput = async (req: Request, existing: EmployeeMovement | null): Prom
   }
   if (body.branch_id !== undefined) {
     if (body.branch_id && !(await Branch.findByPk(Number(body.branch_id)))) return { error: "ບໍ່ພົບສາຂາ" };
+    if (!inBranches(currentBranches(), id(body.branch_id))) return { error: MOVE_OUT, code: 403 };
     want("branch", body.branch_id, id);
   }
   // ສະກຸນເງິນເດືອນ: ທຽບຕາມສະກຸນແທ້ (ບໍ່ໄດ້ຕັ້ງ = ຂອງບໍລິສັດ) — ເລືອກສະກຸນດຽວກັບປັດຈຸບັນ = ບໍ່ປ່ຽນ
@@ -477,6 +481,11 @@ const decide = async (req: Request<{ id: string }>, res: Response, approve: bool
     }
     if (approver.employee_id && Number(approver.employee_id) === Number(row.employee_id)) {
       res.status(403).json({ message: "ອະນຸມັດການເຄື່ອນໄຫວຂອງຕົນເອງບໍ່ໄດ້ — ໃຫ້ຜູ້ມີສິດຄົນອື່ນເປັນຜູ້ອະນຸມັດ" });
+      return;
+    }
+    // ຍ້າຍອອກຈາກສາຂາທີ່ຕົນຄຸມ (ເວັບ ແລະ app) = ການຕັດສິນຂອງ admin ຫຼັກ
+    if (approve && fieldsOf(row).includes("branch") && !inBranches(readBranchScope(approver.branch_scope), row.to_branch_id)) {
+      res.status(403).json({ message: MOVE_OUT });
       return;
     }
     if (approve && fieldsOf(row).some((f) => MONEY_FIELDS.includes(f))) {

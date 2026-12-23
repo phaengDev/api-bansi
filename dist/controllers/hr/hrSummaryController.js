@@ -129,11 +129,11 @@ const getHrPending = async (_req, res) => {
             attendanceRequest_1.default.count({ where: { status: PENDING } }),
             (0, advanceController_1.advancePendingCounts)(),
             (0, exports.expiringItems)(),
-            // ເອກະສານບໍລິສັດ / ການປະເມີນ = ຂອງ admin ຫຼັກ (ຫົວໜ້າສາຂາບໍ່ມີເມນູ)
+            // ເອກະສານບໍລິສັດ = ຂອງ admin ຫຼັກ
             (0, tenant_1.currentBranches)() ? 0 : (0, companyDocumentController_1.companyDocsDue)(),
             (0, movementController_1.pendingMovements)(),
             (0, resignationController_1.pendingResignations)(),
-            (0, tenant_1.currentBranches)() ? 0 : (0, appraisalController_1.pendingAppraisals)(),
+            (0, appraisalController_1.pendingAppraisals)(),
             // ຄຳຂໍເບີກຊັບສິນ: ລໍຖ້າອະນຸມັດ + ອະນຸມັດແລ້ວ ລໍ HR ເບີກໃຫ້
             asset_1.AssetRequest.count({ where: { status: { [sequelize_1.Op.in]: [asset_1.REQUEST_PENDING, asset_1.REQUEST_APPROVED] } } }),
             // ຄຳຂໍ OT / ແລກກະ ທີ່ HR ຕັດສິນໄດ້ດຽວນີ້ (ບໍ່ລໍເພື່ອນ / ຫົວໜ້າທີມ)

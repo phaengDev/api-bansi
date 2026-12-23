@@ -3,7 +3,7 @@ import { Op, Transaction } from "sequelize";
 import sequelize from "../../config/database";
 import CrmQuote, { CrmProject, CrmStage } from "../../models/crm";
 import { decodeId } from "../bansi/bansiHelpers";
-import { CrmError, fail, idList, managerOf, OPEN_STATUSES, rollback, STATUS_TEXT, text, viewerOf } from "./crmController";
+import { CrmError, fail, idList, managerOf, OPEN_STATUSES, rollback, STATUS_TEXT, text, viewerOf, visibleWhere } from "./crmController";
 import {
   createStages, DEFAULT_STAGES, inStageOrder, KIND_COLORS, PROJECT_ACTIVE, PROJECT_CLOSED, quotesPerStage, REQUIRED_KINDS, STAGE_KINDS, stagesOf,
 } from "./crmProjects";
@@ -73,14 +73,14 @@ export const getProjects = async (req: Request, res: Response) => {
       ? await CrmStage.findAll({ where: { project_id: { [Op.in]: ids }, removed: 0 }, order: [["sort_order", "ASC"], ["_uuid", "ASC"]], raw: true }) as any[]
       : [];
     // ຈຳນວນໃບ = ຂອງທັງບໍລິສັດ — ສະເພາະຜູ້ທີ່ເຫັນທຸກໃບ
-    const counts = viewer.shared ? await quotesPerStage(ids) : new Map<number, number>();
+    const counts = viewer.shared ? await quotesPerStage(ids, undefined, await visibleWhere(viewer, "all")) : new Map<number, number>();
     res.status(200).json({
       data: rows.map((r) => {
         const own = stages.filter((s) => Number(s.project_id) === Number(r._uuid)).map((s) => ({ ...s, quotes: counts.get(Number(s._uuid)) ?? 0 }));
         const total = (list: any[]) => list.reduce((sum, s) => sum + s.quotes, 0);
         return { ...r, stages: own, quotes: total(own), open: total(own.filter((s) => OPEN_STATUSES.includes(Number(s.status)))) };
       }),
-      can_manage: viewer.shared,
+      can_manage: viewer.manage,
     });
   } catch (error) {
     fail(res, error, "Error getting CRM projects");

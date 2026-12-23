@@ -11,6 +11,7 @@ const department_1 = __importDefault(require("../../models/department"));
 const position_1 = __importDefault(require("../../models/position"));
 const appraisal_1 = require("../../models/appraisal");
 const bansiHelpers_1 = require("../bansi/bansiHelpers");
+const tenant_1 = require("../../utils/tenant");
 const hrHelpers_1 = require("./hrHelpers");
 const notificationController_1 = require("./notificationController");
 const approvers_1 = require("./approvers");
@@ -270,7 +271,8 @@ exports.getRounds = getRounds;
 const reviewersOf = async (employees) => {
     const bossIds = [...new Set(employees.map((e) => Number(e.reports_to_id)).filter(Boolean))];
     const working = bossIds.length
-        ? new Set((await employee_1.default.findAll({ where: { _uuid: { [sequelize_1.Op.in]: bossIds }, work_status: workCalendar_1.WORKING }, attributes: ["_uuid"], raw: true })).map((e) => Number(e._uuid)))
+        // ຫົວໜ້າສາຍງານອາດຢູ່ສາຂາອື່ນ
+        ? new Set((await (0, tenant_1.acrossBranches)(() => employee_1.default.findAll({ where: { _uuid: { [sequelize_1.Op.in]: bossIds }, work_status: workCalendar_1.WORKING }, attributes: ["_uuid"], raw: true }))).map((e) => Number(e._uuid)))
         : new Set();
     return new Map(employees.map((e) => [e._uuid, e.reports_to_id && working.has(Number(e.reports_to_id)) ? Number(e.reports_to_id) : null]));
 };

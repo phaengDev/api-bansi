@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.branchScoped = exports.BranchScopeError = exports.viaLeave = exports.ofBranches = exports.inBranches = exports.readBranchScope = exports.HEAD_OFFICE = void 0;
+exports.branchScoped = exports.BranchScopeError = exports.viaLeave = exports.branchPeopleSql = exports.ofBranches = exports.inBranches = exports.readBranchScope = exports.HEAD_OFFICE = void 0;
 const sequelize_1 = require("sequelize");
 const tenant_1 = require("./tenant");
 /**
@@ -47,6 +47,27 @@ const employeesSql = (scope) => {
 const ofBranches = (scope) => (scope ? { employee_id: { [sequelize_1.Op.in]: (0, sequelize_1.literal)(employeesSql(scope)) } } : {});
 exports.ofBranches = ofBranches;
 const viaEmployee = (scope) => (0, exports.ofBranches)(scope);
+/**
+ * ແຖວທີ່ຖັນເຫຼົ່ານີ້ (ພະນັກງານ) ຫຼື ຜູ້ສ້າງ (creator = user_uuid) ເປັນຄົນຂອງສາຂາ — ວຽກ, ໃບສະເໜີລາຄາ: ບໍ່ມີ employee_id ດຽວ.
+ * alias = ຊື່ຕາຕະລາງໃນ SQL ດິບ
+ */
+const branchPeopleSql = (scope, columns, creator, alias = "") => {
+    const people = employeesSql(scope);
+    const at = alias ? `${alias}.` : "";
+    return [
+        ...columns.map((column) => `${at}${column} IN ${people}`),
+        ...(creator ? [`${at}${creator} IN (SELECT user_uuid FROM tbl_users WHERE employee_id IN ${people})`] : []),
+    ].join(" OR ");
+};
+exports.branchPeopleSql = branchPeopleSql;
+/** ວຽກທີ່ກ່ຽວກັບຄົນຂອງສາຂາ: ຜູ້ຮັບຜິດຊອບ, ຜູ້ມອບໝາຍ, ຜູ້ຕິດຕາມ ຫຼື ຜູ້ສ້າງ */
+const tasksSql = (scope) => {
+    const company = (0, tenant_1.currentCompanyId)();
+    return `(SELECT _uuid FROM (SELECT _uuid FROM tbl_task WHERE (${(0, exports.branchPeopleSql)(scope, ["assigned_by_employee_id", "follower_employee_id"], "createdbyid")}`
+        + ` OR _uuid IN (SELECT task_id FROM tbl_task_assignee WHERE employee_id IN ${employeesSql(scope)}))${company ? ` AND company_id = ${Number(company)}` : ""}) AS branch_task)`;
+};
+const viaTask = (scope) => ({ task_id: { [sequelize_1.Op.in]: (0, sequelize_1.literal)(tasksSql(scope)) } });
+const taskWhere = (scope) => ({ _uuid: { [sequelize_1.Op.in]: (0, sequelize_1.literal)(tasksSql(scope)) } });
 /** ແຖວຍ່ອຍຂອງຄຳຂໍລາພັກ (ໄຟລ໌ໃບລາ) */
 const viaLeave = (scope) => ({
     leave_id: { [sequelize_1.Op.in]: (0, sequelize_1.literal)(`(SELECT _uuid FROM tbl_leave_request WHERE employee_id IN ${employeesSql(scope)})`) },
@@ -67,12 +88,16 @@ const assertEmployees = async (employee, scope, ids, transaction) => {
     if (found !== wanted.length)
         throw new BranchScopeError();
 };
+const WHERE_OF = {
+    employee: employeeWhere, employee_id: viaEmployee, leave_id: exports.viaLeave, task: taskWhere, task_id: viaTask,
+};
 /**
- * ໝາຍ model ວ່າເປັນຂໍ້ມູນຂອງສາຂາ. "employee" = tbl_employee ເອງ, "employee_id" = ແຖວຂອງພະນັກງານ, "leave_id" = ໄຟລ໌ໃບລາ.
+ * ໝາຍ model ວ່າເປັນຂໍ້ມູນຂອງສາຂາ. "employee" = tbl_employee ເອງ, "employee_id" = ແຖວຂອງພະນັກງານ, "leave_id" = ໄຟລ໌ໃບລາ,
+ * "task" = tbl_task (ກ່ຽວກັບຄົນຂອງສາຂາ), "task_id" = ແຖວຍ່ອຍຂອງວຽກ — 2 ອັນນີ້ກັ່ນການເຫັນ; ໃຜແກ້ໄດ້ = taskBranch.ts.
  * include ບໍ່ຖືກກັ່ນ (ຊື່ຫົວໜ້າ / ຜູ້ອະນຸມັດສາຂາອື່ນ ຍັງສະແດງໄດ້) — ແຖວຫຼັກຖືກກັ່ນແລ້ວ
  */
 const branchScoped = (model, kind = "employee_id") => {
-    const whereOf = kind === "employee" ? employeeWhere : kind === "leave_id" ? exports.viaLeave : viaEmployee;
+    const whereOf = WHERE_OF[kind];
     const filter = (options) => {
         const scope = (0, tenant_1.currentBranches)();
         if (scope)

@@ -3,73 +3,147 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.enterBranches = exports.branchesOf = exports.BRANCH_MENUS = void 0;
 const branchScope_1 = require("../utils/branchScope");
 const tenant_1 = require("../utils/tenant");
-/**
- * ຫົວໜ້າສາຂາ (tbl_users.branch_scope ບໍ່ແມ່ນ NULL) ໃຊ້ໄດ້ສະເພາະ API ໃນລາຍການນີ້ — ນອກນັ້ນ = 403 (ບັນຊີ, ເງິນເດືອນ,
- * ຂໍ້ມູນບໍລິສັດ, ໂມດູນທີ່ຍັງບໍ່ແຍກສາຂາ). API ໃໝ່ທີ່ບໍ່ໄດ້ເພີ່ມໃສ່ນີ້ ຈຶ່ງປິດໄວ້ກ່ອນສະເໝີ.
- * ແຖວທີ່ເຫັນ / ແກ້ໄດ້ ຖືກກັ່ນຕາມສາຂາໃນຊັ້ນ model (utils/branchScope). ໜ້າຂອງຕົນເອງ (/…/me) ບໍ່ຜ່ານບ່ອນນີ້
- */
-/** ເມນູ desktop ທີ່ຫົວໜ້າສາຂາເປີດໄດ້ (ຍັງຕ້ອງຕິກໃນ menu_access). /hr = ສະເພາະໜ້າຜູ້ໃຊ້ລະບົບ (ບັນຊີຂອງພະນັກງານຕົນເອງ — userScope) */
-exports.BRANCH_MENUS = ["/hr", "/hr/employees", "/hr/attendance", "/calendar"];
-const READ = [
-    /^\/menu\/(?:main|all)$/,
-    // ບັນຊີຂອງພະນັກງານໃນສາຂາ (ໝາຍເລກ base64)
-    /^\/user\/[^/]+$/,
-    // ຕັ້ງຄ່າ / ລາຍຊື່ກາງ ທີ່ໜ້າເວັບຕ້ອງໃຊ້ (ອ່ານຢ່າງດຽວ)
-    /^\/company(?:\/plan)?$/,
-    /^\/account-setting$/,
-    /^\/address\/province$/,
-    /^\/bank(?:\/fetch)?$/,
-    /^\/(?:department|position|hr-option|branch)\/(?:fetch|option)$/,
-    /^\/(?:skill|holiday|leave-type|shift)\/fetch$/,
-    /^\/payroll\/cycle$/,
-    /^\/hr\/pending$/,
-    // ໂຄງຮ່າງ (ຟອມພະນັກງານເລືອກຫົວໜ້າສາຍງານ) — ທັງບໍລິສັດ ຄືທີ່ພະນັກງານທຸກຄົນເຫັນໃນ app: ຫົວໜ້າອາດຢູ່ສາຂາອື່ນ
-    /^\/org\/chart$/,
-    /^\/ai\/status$/,
-    // ຂໍ້ມູນພະນັກງານຂອງສາຂາ
-    /^\/employee\/(?:fetch|expiring|option|attendance-mode)$/,
-    /^\/employee\/(?:summary|salary-history|document\/download|resume-line\/file)\/[^/]+$/,
-    /^\/movement\/(?:fetch|file\/[^/]+)$/,
-    /^\/leave\/(?:quota|file\/download)\/[^/]+$/,
-    /^\/overtime\/offday$/,
-];
-const WRITE = [
+const menuAccess_1 = require("./menuAccess");
+/** ທຸກບັນຊີຂອງສາຂາ: ເມນູ, ຕັ້ງຄ່າ ແລະ ລາຍຊື່ກາງທີ່ໜ້າເວັບຕ້ອງໃຊ້ (ອ່ານຢ່າງດຽວ), ລາຍຊື່ພະນັກງານຂອງສາຂາ */
+const SHARED = [
+    // ເວັບກວດ token ທຸກເທື່ອທີ່ເປີດ — ບັນຊີທີ່ບໍ່ມີເມນູ /hr ກໍຕ້ອງຜ່ານ
+    ["GET", /^\/user\/session$/],
+    ["GET", /^\/menu\/main$/],
     ["POST", /^\/menu-lock\/verify$/],
+    ["GET", /^\/company(?:\/plan)?$/],
+    ["GET", /^\/account-setting$/],
+    ["GET", /^\/currency$/],
+    ["GET", /^\/address\/province$/],
+    ["GET", /^\/bank(?:\/fetch)?$/],
+    ["GET", /^\/(?:department|position|hr-option|branch)\/(?:fetch|option)$/],
+    ["GET", /^\/(?:skill|holiday|leave-type|shift)\/fetch$/],
+    ["GET", /^\/payroll\/cycle$/],
+    ["GET", /^\/hr\/pending$/],
+    // ໂຄງຮ່າງ (ຟອມພະນັກງານເລືອກຫົວໜ້າສາຍງານ) — ທັງບໍລິສັດ ຄືທີ່ພະນັກງານທຸກຄົນເຫັນໃນ app: ຫົວໜ້າອາດຢູ່ສາຂາອື່ນ
+    ["GET", /^\/org\/chart$/],
+    ["GET", /^\/employee\/option$/],
+    ["GET", /^\/ai\/status$/],
     ["POST", /^\/ai\/chat$/],
-    // ບັນຊີຜູ້ໃຊ້: ສະເພາະຂອງພະນັກງານໃນສາຂາ ແລະ ສິດບໍ່ເກີນຕົນເອງ (controllers/userScope)
-    ["POST", /^\/user\/(?:fetch|create)$/],
-    ["PUT", /^\/user\/(?:password\/)?[^/]+$/],
-    ["DELETE", /^\/user\/[^/]+$/],
-    ["POST", /^\/employee\/(?:create|resume\/[^/]+|document\/[^/]+)$/],
-    ["PUT", /^\/employee\/(?:skills|resume-line|attendance-mode|document|app-password)\/[^/]+$/],
-    // PUT /employee/bulk (ແລະ ນຳເຂົ້າ Excel) = ສະເພາະ admin ຫຼັກ
-    ["PUT", /^\/employee\/(?!bulk$)[^/]+$/],
-    ["DELETE", /^\/employee\/(?:(?:resume-line|document)\/)?[^/]+$/],
-    ["POST", /^\/attendance\/(?:daily|monthly|records|save)$/],
-    ["DELETE", /^\/attendance\/[^/]+$/],
-    ["POST", /^\/leave\/(?:fetch|balance|create)$/],
-    ["PUT", /^\/leave\/(?:quota|approve|reject|revoke)\/[^/]+$/],
-    ["POST", /^\/correction\/fetch$/],
-    ["PUT", /^\/correction\/(?:approve|reject)\/[^/]+$/],
-    ["POST", /^\/overtime\/(?:fetch|create|request\/fetch)$/],
-    ["PUT", /^\/overtime\/(?:offday\/skip|request\/(?:approve|reject)\/[^/]+|[^/]+)$/],
-    ["DELETE", /^\/overtime\/[^/]+$/],
-    ["POST", /^\/swap\/fetch$/],
-    ["PUT", /^\/swap\/(?:approve|reject)\/[^/]+$/],
-    ["POST", /^\/shift\/roster(?:\/save)?$/],
+    // ບັນຊີຂອງຕົນເອງ (ລະຫັດຜ່ານ) — ຂອງຄົນອື່ນຕ້ອງມີເມນູ /hr (userController ກວດເອງ)
+    ["PUT", /^\/user\/password\/[^/]+$/],
 ];
-const allowed = (method, path) => (method === "GET" || method === "HEAD" ? READ.some((route) => route.test(path)) : WRITE.some(([verb, route]) => verb === method && route.test(path)));
+/** ເມນູ desktop ທີ່ແຍກຕາມສາຂາແລ້ວ → API ຂອງມັນ. ຕ້ອງຕິກໃນ menu_access ຂອງບັນຊີນັ້ນ */
+const BY_MENU = {
+    "/calendar": [],
+    // ສະເພາະໜ້າຜູ້ໃຊ້ລະບົບ: ບັນຊີຂອງພະນັກງານໃນສາຂາ ແລະ ສິດບໍ່ເກີນຕົນເອງ (controllers/userScope)
+    "/hr": [
+        ["GET", /^\/menu\/all$/],
+        ["GET", /^\/user\/[^/]+$/],
+        ["POST", /^\/user\/(?:fetch|create)$/],
+        ["PUT", /^\/user\/[^/]+$/],
+        ["DELETE", /^\/user\/[^/]+$/],
+    ],
+    "/hr/employees": [
+        ["GET", /^\/employee\/(?:fetch|expiring|attendance-mode)$/],
+        ["GET", /^\/employee\/(?:summary|salary-history|document\/download|resume-line\/file)\/[^/]+$/],
+        ["POST", /^\/employee\/(?:create|resume\/[^/]+|document\/[^/]+)$/],
+        ["PUT", /^\/employee\/(?:skills|resume-line|attendance-mode|document|app-password)\/[^/]+$/],
+        // PUT /employee/bulk (ແລະ ນຳເຂົ້າ Excel) = ສະເພາະ admin ຫຼັກ
+        ["PUT", /^\/employee\/(?!bulk$)[^/]+$/],
+        ["DELETE", /^\/employee\/(?:(?:resume-line|document)\/)?[^/]+$/],
+        ["GET", /^\/movement\/(?:fetch|file\/[^/]+)$/],
+        ["GET", /^\/leave\/quota\/[^/]+$/],
+        ["PUT", /^\/leave\/quota\/[^/]+$/],
+    ],
+    "/hr/attendance": [
+        ["GET", /^\/employee\/attendance-mode$/],
+        ["PUT", /^\/employee\/attendance-mode\/[^/]+$/],
+        ["POST", /^\/attendance\/(?:daily|monthly|records|save)$/],
+        ["DELETE", /^\/attendance\/[^/]+$/],
+        ["GET", /^\/leave\/(?:quota|file\/download)\/[^/]+$/],
+        ["POST", /^\/leave\/(?:fetch|balance|create)$/],
+        ["PUT", /^\/leave\/(?:quota|approve|reject|revoke)\/[^/]+$/],
+        ["POST", /^\/correction\/fetch$/],
+        ["PUT", /^\/correction\/(?:approve|reject)\/[^/]+$/],
+        ["GET", /^\/overtime\/offday$/],
+        ["POST", /^\/overtime\/(?:fetch|create|request\/fetch)$/],
+        ["PUT", /^\/overtime\/(?:offday\/skip|request\/(?:approve|reject)\/[^/]+|[^/]+)$/],
+        ["DELETE", /^\/overtime\/[^/]+$/],
+        ["POST", /^\/swap\/fetch$/],
+        ["PUT", /^\/swap\/(?:approve|reject)\/[^/]+$/],
+        ["POST", /^\/shift\/roster(?:\/save)?$/],
+    ],
+    "/hr/movements": [
+        ["GET", /^\/movement\/(?:fetch|(?:file|current)\/[^/]+)$/],
+        ["POST", /^\/movement\/create$/],
+        ["PUT", /^\/movement\/(?:(?:approve|reject|cancel)\/)?[^/]+$/],
+    ],
+    // ອັດຕາເງິນຊົດເຊີຍ (PUT /resignation/setting) = admin ຫຼັກ
+    "/hr/resignations": [
+        ["GET", /^\/resignation\/(?:fetch|preview|setting|file\/[^/]+)$/],
+        ["POST", /^\/resignation\/create$/],
+        ["PUT", /^\/resignation\/(?:(?:approve|reject|cancel)\/)?(?!setting$)[^/]+$/],
+    ],
+    // ລາຍການຊັບສິນເປັນຂອງທັງບໍລິສັດ (ແກ້ / ລຶບໄດ້ສະເພາະທີ່ຕົນເອງເພີ່ມ — assetController); ຕັ້ງຄ່າ / ປະເພດ = admin ຫຼັກ
+    "/hr/assets": [
+        ["GET", /^\/asset\/(?:fetch|issues|requests|setting|issue\/[^/]+\/return-info)$/],
+        ["POST", /^\/asset\/(?:item|item\/bulk|issue)$/],
+        ["PUT", /^\/asset\/(?:item\/[^/]+|issue\/[^/]+(?:\/(?:return|undo-return))?|request\/(?:approve|reject)\/[^/]+)$/],
+        ["DELETE", /^\/asset\/(?:item|issue)\/[^/]+$/],
+    ],
+    // ຮອບ ແລະ ເກນ ເປັນຂອງທັງບໍລິສັດ: ອ່ານ + ເພີ່ມຄົນຂອງສາຂາ; ສ້າງ / ແກ້ / ລຶບຮອບ = admin ຫຼັກ
+    "/hr/appraisals": [
+        ["GET", /^\/appraisal\/(?:round\/)?[^/]+$/],
+        ["POST", /^\/appraisal\/round\/[^/]+\/people$/],
+        ["POST", /^\/appraisal\/(?!round\/)[^/]+\/analyze$/],
+        ["PUT", /^\/appraisal\/(?!(?:round|criteria)(?:\/|$))[^/]+(?:\/(?:confirm|return|unconfirm|exclude|include))?$/],
+    ],
+    // ຫ້ອງປະຊຸມ ແລະ ຕັ້ງຄ່າ = admin ຫຼັກ; ປະຊຸມທີ່ເຫັນ / ຈັດການໄດ້ = meetingKit.rightsOf
+    "/hr/meetings": [
+        ["GET", /^\/meeting\/(?:file\/)?[^/]+$/],
+        ["POST", /^\/meeting\/(?:create|check|(?!room\/)[^/]+\/(?:note|action|file))$/],
+        ["PUT", /^\/meeting\/(?!(?:setting|room)(?:\/|$))[^/]+(?:\/(?:cancel|start|end|attendance|minutes|submit|approve|return|reopen|note\/[^/]+))?$/],
+        ["DELETE", /^\/meeting\/(?:file\/[^/]+|(?!(?:room|file)\/)[^/]+\/(?:note|action)\/[^/]+)$/],
+    ],
+    // ໂປຣເຈັກຂອງວຽກເປັນຂອງທັງບໍລິສັດ: ອ່ານຢ່າງດຽວ
+    "/hr/tasks": [
+        ["GET", /^\/task\/(?:project\/fetch|file\/download\/[^/]+|[^/]+)$/],
+        ["POST", /^\/task\/(?:fetch|create|bulk|(?:file|comment)\/[^/]+)$/],
+        ["PUT", /^\/task\/(?:(?:status|star|item)\/)?[^/]+$/],
+        ["DELETE", /^\/task\/(?:file|comment)\/[^/]+$/],
+    ],
+    // ລູກຄ້າເປັນຂອງທັງບໍລິສັດ (ອ່ານ + ເພີ່ມໃໝ່ — ບໍ່ມີຍອດໜີ້); ໂປຣເຈັກ, ທີມຂາຍ, ປະເພດເອກະສານ = ອ່ານຢ່າງດຽວ
+    "/crm/quotations": [
+        ["GET", /^\/crm\/(?:summary|quote\/[^/]+|file\/[^/]+|(?:project|doc-type|team)\/fetch)$/],
+        ["POST", /^\/crm\/quote\/(?:create|[^/]+\/(?:activity|files))$/],
+        ["PUT", /^\/crm\/(?:quote\/[^/]+(?:\/(?:status|followers))?|activity\/[^/]+)$/],
+        ["DELETE", /^\/crm\/(?:quote|activity|file)\/[^/]+$/],
+        ["GET", /^\/partner\/fetch$/],
+        ["POST", /^\/partner\/create$/],
+    ],
+};
+exports.BRANCH_MENUS = Object.keys(BY_MENU);
+const matches = (rules, method, path) => rules.some(([verb, route]) => verb === method && route.test(path));
 /** ຂອບເຂດສາຂາຂອງບັນຊີ — null = ທຸກສາຂາ (admin ຫຼັກ) */
 const branchesOf = (account) => (0, branchScope_1.readBranchScope)(account?.branch_scope);
 exports.branchesOf = branchesOf;
 /** ເຮັດ request ຕໍ່ໃນຂອບເຂດສາຂາຂອງບັນຊີ (verifyToken) */
-const enterBranches = (account, req, res, next) => {
+const enterBranches = async (account, req, res, next) => {
     const branches = (0, exports.branchesOf)(account);
     if (!branches)
         return next();
     const path = req.path.length > 1 ? req.path.replace(/\/+$/, "") : req.path;
-    if (!allowed(req.method, path)) {
-        res.status(403).json({ code: "BRANCH_ONLY", message: "ບັນຊີຫົວໜ້າສາຂາ ໃຊ້ໄດ້ສະເພາະຂໍ້ມູນພະນັກງານຂອງສາຂາຕົນເອງ" });
+    const method = req.method === "HEAD" ? "GET" : req.method;
+    try {
+        let open = matches(SHARED, method, path);
+        for (const menu of exports.BRANCH_MENUS) {
+            if (open)
+                break;
+            open = matches(BY_MENU[menu], method, path) && (await (0, menuAccess_1.hasMenu)(req, menu));
+        }
+        if (!open) {
+            res.status(403).json({ code: "BRANCH_ONLY", message: "ບັນຊີນີ້ໃຊ້ໄດ້ສະເພາະເມນູທີ່ໄດ້ຮັບ ແລະ ຂໍ້ມູນຂອງສາຂາຕົນເອງ" });
+            return;
+        }
+    }
+    catch (error) {
+        console.error("enterBranches", error);
+        res.status(500).json({ message: "Error checking branch access" });
         return;
     }
     return (0, tenant_1.runInBranches)(branches, () => next());

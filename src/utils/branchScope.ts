@@ -45,6 +45,28 @@ const employeesSql = (scope: number[]) => {
 export const ofBranches = (scope: number[] | null): WhereOptions => (scope ? { employee_id: { [Op.in]: literal(employeesSql(scope)) } } : {});
 
 const viaEmployee = (scope: number[]) => ofBranches(scope);
+/**
+ * ແຖວທີ່ຖັນເຫຼົ່ານີ້ (ພະນັກງານ) ຫຼື ຜູ້ສ້າງ (creator = user_uuid) ເປັນຄົນຂອງສາຂາ — ວຽກ, ໃບສະເໜີລາຄາ: ບໍ່ມີ employee_id ດຽວ.
+ * alias = ຊື່ຕາຕະລາງໃນ SQL ດິບ
+ */
+export const branchPeopleSql = (scope: number[], columns: string[], creator: string | null, alias = "") => {
+  const people = employeesSql(scope);
+  const at = alias ? `${alias}.` : "";
+  return [
+    ...columns.map((column) => `${at}${column} IN ${people}`),
+    ...(creator ? [`${at}${creator} IN (SELECT user_uuid FROM tbl_users WHERE employee_id IN ${people})`] : []),
+  ].join(" OR ");
+};
+
+/** ວຽກທີ່ກ່ຽວກັບຄົນຂອງສາຂາ: ຜູ້ຮັບຜິດຊອບ, ຜູ້ມອບໝາຍ, ຜູ້ຕິດຕາມ ຫຼື ຜູ້ສ້າງ */
+const tasksSql = (scope: number[]) => {
+  const company = currentCompanyId();
+  return `(SELECT _uuid FROM (SELECT _uuid FROM tbl_task WHERE (${branchPeopleSql(scope, ["assigned_by_employee_id", "follower_employee_id"], "createdbyid")}`
+    + ` OR _uuid IN (SELECT task_id FROM tbl_task_assignee WHERE employee_id IN ${employeesSql(scope)}))${company ? ` AND company_id = ${Number(company)}` : ""}) AS branch_task)`;
+};
+const viaTask = (scope: number[]): WhereOptions => ({ task_id: { [Op.in]: literal(tasksSql(scope)) } });
+const taskWhere = (scope: number[]): WhereOptions => ({ _uuid: { [Op.in]: literal(tasksSql(scope)) } });
+
 /** ແຖວຍ່ອຍຂອງຄຳຂໍລາພັກ (ໄຟລ໌ໃບລາ) */
 export const viaLeave = (scope: number[]): WhereOptions => ({
   leave_id: { [Op.in]: literal(`(SELECT _uuid FROM tbl_leave_request WHERE employee_id IN ${employeesSql(scope)})`) },
@@ -66,14 +88,18 @@ const assertEmployees = async (employee: ModelStatic<any>, scope: number[], ids:
   if (found !== wanted.length) throw new BranchScopeError();
 };
 
-type Kind = "employee" | "employee_id" | "leave_id";
+type Kind = "employee" | "employee_id" | "leave_id" | "task" | "task_id";
+const WHERE_OF: Record<Kind, (scope: number[]) => WhereOptions> = {
+  employee: employeeWhere, employee_id: viaEmployee, leave_id: viaLeave, task: taskWhere, task_id: viaTask,
+};
 
 /**
- * ໝາຍ model ວ່າເປັນຂໍ້ມູນຂອງສາຂາ. "employee" = tbl_employee ເອງ, "employee_id" = ແຖວຂອງພະນັກງານ, "leave_id" = ໄຟລ໌ໃບລາ.
+ * ໝາຍ model ວ່າເປັນຂໍ້ມູນຂອງສາຂາ. "employee" = tbl_employee ເອງ, "employee_id" = ແຖວຂອງພະນັກງານ, "leave_id" = ໄຟລ໌ໃບລາ,
+ * "task" = tbl_task (ກ່ຽວກັບຄົນຂອງສາຂາ), "task_id" = ແຖວຍ່ອຍຂອງວຽກ — 2 ອັນນີ້ກັ່ນການເຫັນ; ໃຜແກ້ໄດ້ = taskBranch.ts.
  * include ບໍ່ຖືກກັ່ນ (ຊື່ຫົວໜ້າ / ຜູ້ອະນຸມັດສາຂາອື່ນ ຍັງສະແດງໄດ້) — ແຖວຫຼັກຖືກກັ່ນແລ້ວ
  */
 export const branchScoped = <M extends ModelStatic<any>>(model: M, kind: Kind = "employee_id"): M => {
-  const whereOf = kind === "employee" ? employeeWhere : kind === "leave_id" ? viaLeave : viaEmployee;
+  const whereOf = WHERE_OF[kind];
   const filter = (options: any) => {
     const scope = currentBranches();
     if (scope) options.where = and(options.where, whereOf(scope));

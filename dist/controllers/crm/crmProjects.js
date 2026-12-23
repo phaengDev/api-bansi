@@ -131,11 +131,11 @@ const backfillProjects = async () => {
 };
 exports.backfillProjects = backfillProjects;
 /** ຈຳນວນໃບໃນແຕ່ລະຂັ້ນ (id ຂັ້ນ → ຈຳນວນ) */
-const quotesPerStage = async (projectIds, t) => {
+const quotesPerStage = async (projectIds, t, visible = {}) => {
     if (!projectIds.length)
         return new Map();
     const rows = (await crm_1.default.findAll({
-        where: { project_id: { [sequelize_1.Op.in]: projectIds } },
+        where: { [sequelize_1.Op.and]: [{ project_id: { [sequelize_1.Op.in]: projectIds } }, visible] },
         attributes: ["stage_id", [database_1.default.fn("COUNT", database_1.default.col("_uuid")), "n"]],
         group: ["stage_id"],
         transaction: t,

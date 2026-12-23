@@ -17,6 +17,7 @@ import { canSeeSalary } from "../../middleware/salaryAccess";
 import { DOCUMENT_DIR, originalNameOf, profileUrl, removeQuietly } from "./hrHelpers";
 import { notify } from "./notificationController";
 import { fullName, notifyApprovers } from "./approvers";
+import { higherAccountError } from "../userScope";
 import { syncDraftPayrolls } from "./payrollController";
 import { lockedPeriodOn, payrollPeriodResolver } from "./payCycle";
 import { RESIGNED, WORKING, todayLao } from "./workCalendar";
@@ -451,6 +452,12 @@ const decide = async (req: Request<{ id: string }>, res: Response, approve: bool
     if (approve) {
       if (!employee || Number(employee.work_status) !== WORKING) {
         res.status(400).json({ message: "ພະນັກງານນີ້ລາອອກແລ້ວ" });
+        return;
+      }
+      // ອອກ = ປິດບັນຊີຜູ້ໃຊ້ນຳ — ຫົວໜ້າສາຂາປິດບັນຊີທີ່ໃຫຍ່ກວ່າຕົນບໍ່ໄດ້
+      const higher = await higherAccountError(approver, employee._uuid);
+      if (higher) {
+        res.status(403).json({ message: higher });
         return;
       }
       const locked = await lockedProblem(String(row.last_day));

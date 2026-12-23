@@ -4,6 +4,7 @@ import moment from "moment";
 import CrmQuote, { CrmActivity, CrmStage, CrmStageLog } from "../../models/crm";
 import Employee from "../../models/employee";
 import Users from "../../models/userModel";
+import { acrossBranches } from "../../utils/tenant";
 import { BUSINESS_OFFSET } from "../bansi/journalHelpers";
 import { todayLao } from "../hr/workCalendar";
 import {
@@ -277,7 +278,7 @@ export const getCrmSummary = async (req: Request, res: Response) => {
     // ຄົນທີ່ບັນທຶກການຕິດຕາມໃນໄລຍະ — ຮູບ / ຊື່ ຂອງຄົນທີ່ບໍ່ໄດ້ເປັນຜູ້ຮັບຜິດຊອບໃບໃດ ໂຫຼດຕື່ມ
     const heat = heatOf(acts.filter((a) => within(a.day, heatStart, heatEnd)), heatEnd);
     const authors = [...new Set([...acts.map((a) => a.author), ...heat.people.keys()].filter((id) => id && !leaders.has(id)))];
-    const people = authors.length ? await Employee.findAll({ where: { _uuid: { [Op.in]: authors } }, attributes: employeeAttrs }) : [];
+    const people = authors.length ? await acrossBranches(() => Employee.findAll({ where: { _uuid: { [Op.in]: authors } }, attributes: employeeAttrs })) : [];
     const personById = new Map(people.map((e) => [Number(e._uuid), personOf(e)]));
     const findPerson = (id: number) => leaders.get(id)?.owner ?? personById.get(id) ?? null;
     for (const a of acts) {

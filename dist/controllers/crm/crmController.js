@@ -36,7 +36,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.scheduleCrmReminders = exports.remindDueFollowUps = exports.updateFollowers = exports.deleteActivity = exports.updateActivity = exports.addActivity = exports.recordActivity = exports.changeQuoteStatus = exports.applyStatus = exports.ACTIONS = exports.deleteQuote = exports.updateQuote = exports.createQuote = exports.quoteName = exports.getQuote = exports.getQuotes = exports.activitiesInclude = exports.lastActivities = exports.presentQuote = exports.followerInclude = exports.quoteIncludes = exports.ownerInclude = exports.partnerInclude = exports.personOf = exports.employeeAttrs = exports.loadVisible = exports.loadVisibleById = exports.visibleWhere = exports.teamWhere = exports.managerOf = exports.viewerOf = exports.rollback = exports.quietly = exports.fail = exports.CrmError = exports.idList = exports.text = exports.WORKING = exports.USER_KINDS = exports.CRM_MENUS = exports.STATUS_TEXT = exports.OPEN_STATUSES = exports.QUOTE_ON_HOLD = exports.QUOTE_LOST = exports.QUOTE_WON = exports.QUOTE_FOLLOWING = exports.QUOTE_DRAFT = void 0;
+exports.scheduleCrmReminders = exports.remindDueFollowUps = exports.updateFollowers = exports.deleteActivity = exports.updateActivity = exports.addActivity = exports.recordActivity = exports.changeQuoteStatus = exports.applyStatus = exports.ACTIONS = exports.deleteQuote = exports.updateQuote = exports.createQuote = exports.quoteName = exports.getQuote = exports.getQuotes = exports.activitiesInclude = exports.lastActivities = exports.presentQuote = exports.followerInclude = exports.quoteIncludes = exports.ownerInclude = exports.partnerInclude = exports.personOf = exports.employeeAttrs = exports.loadVisible = exports.loadVisibleById = exports.visibleWhere = exports.teamWhere = exports.managerOf = exports.branchQuotesSql = exports.viewerOf = exports.rollback = exports.quietly = exports.fail = exports.CrmError = exports.idList = exports.text = exports.WORKING = exports.USER_KINDS = exports.CRM_MENUS = exports.STATUS_TEXT = exports.OPEN_STATUSES = exports.QUOTE_ON_HOLD = exports.QUOTE_LOST = exports.QUOTE_WON = exports.QUOTE_FOLLOWING = exports.QUOTE_DRAFT = void 0;
 const sequelize_1 = require("sequelize");
 const moment_1 = __importDefault(require("moment"));
 const database_1 = __importDefault(require("../../config/database"));
@@ -46,6 +46,7 @@ const employee_1 = __importDefault(require("../../models/employee"));
 const notification_1 = __importDefault(require("../../models/notification"));
 const permission_1 = require("../../middleware/permission");
 const branchScope_1 = require("../../utils/branchScope");
+const branchPeople_1 = require("../../utils/branchPeople");
 const menuAccess_1 = require("../../middleware/menuAccess");
 const crmDocTypes_1 = require("./crmDocTypes");
 const crmProjects_1 = require("./crmProjects");
@@ -80,6 +81,7 @@ const plans_1 = require("../../utils/plans");
  * - GET  /crm/summary                                          ລາຍງານການຂາຍ — crmReport.ts
  * ເຫັນໄດ້ (ເວັບ): ຜູ້ມີເມນູ CRM (CRM_MENUS) ຫຼື ລະດັບ "ສູງສຸດ" ເຫັນທຸກໃບຂອງບໍລິສັດ (scope=mine = ກັ່ນສະເພາະຂອງຕົນ);
  * ຄົນອື່ນ (ເຊັ່ນ ຜູ້ຕິດຕາມທີ່ບໍ່ມີເມນູ ເປີດຈາກແຈ້ງເຕືອນ) ເຫັນສະເພາະໃບທີ່ຕົນສ້າງ / ຮັບຜິດຊອບ / ຕິດຕາມ.
+ * ບັນຊີຂອງສາຂາ (branch_scope) ທີ່ມີເມນູ: ເຫັນທຸກໃບຂອງສາຂາ (ຜູ້ຮັບຜິດຊອບ ຫຼື ຜູ້ສ້າງ ເປັນພະນັກງານຂອງສາຂາ); ໂປຣເຈັກ / ທີມ / ປະເພດ = ອ່ານຢ່າງດຽວ
  * ທຸກການປ່ຽນສະຖານະ ບັນທຶກເສັ້ນທາງ (crmStages.moveStage). ທີມ = crmTeamController.
  * ມື້ນັດຕິດຕາມ (next_follow_up) ຮອດ → ແຈ້ງເຕືອນເຈົ້າຂອງ + ຜູ້ຕິດຕາມ (scheduleCrmReminders)
  */
@@ -163,8 +165,9 @@ const viewerOf = async (req) => {
     const user = await (0, permission_1.currentUser)(req);
     if (!user)
         throw new CrmError("ສະເພາະຜູ້ໃຊ້ລະບົບ", 403);
-    // ຫົວໜ້າສາຂາ ບໍ່ແມ່ນຜູ້ເຫັນທຸກໃບ ເຖິງວ່າລະດັບສູງສຸດ (CRM ບໍ່ແຍກສາຂາ)
-    const top = Number(user.type_user) === TOP_USER_TYPE && !(0, branchScope_1.readBranchScope)(user.branch_scope);
+    const branches = (0, branchScope_1.readBranchScope)(user.branch_scope);
+    // ບັນຊີຂອງສາຂາ ຕ້ອງມີເມນູ CRM ເຖິງວ່າລະດັບສູງສຸດ
+    const top = Number(user.type_user) === TOP_USER_TYPE && !branches;
     let shared = top;
     for (const menu of exports.CRM_MENUS) {
         if (shared)
@@ -176,15 +179,20 @@ const viewerOf = async (req) => {
         employeeId: Number(user.employee_id) > 0 ? Number(user.employee_id) : null,
         top,
         shared,
+        manage: shared && !branches,
+        branches,
         canDelete: (0, permission_1.hasPermission)(user, "deletes"),
     };
 };
 exports.viewerOf = viewerOf;
-/** ຈັດການທີມ / ໂປຣເຈັກ / ປະເພດເອກະສານ ໄດ້ສະເພາະຜູ້ທີ່ເຫັນທຸກໃບ (ມີເມນູ CRM) */
+/** ໃບຂອງສາຂາ (SQL ດິບ; alias ຂອງ tbl_crm_quote) — ບໍ່ຈຳກັດສາຂາ = "1=1" */
+const branchQuotesSql = ({ branches }, alias = "") => (branches ? `(${(0, branchScope_1.branchPeopleSql)(branches, ["owner_id"], "createdbyid", alias)})` : "1=1");
+exports.branchQuotesSql = branchQuotesSql;
+/** ຈັດການທີມ / ໂປຣເຈັກ / ປະເພດເອກະສານ ໄດ້ສະເພາະຜູ້ທີ່ເຫັນທຸກໃບຂອງບໍລິສັດ (ມີເມນູ CRM) */
 const managerOf = async (req) => {
     const viewer = await (0, exports.viewerOf)(req);
-    if (!viewer.shared)
-        throw new CrmError("ສະເພາະຜູ້ທີ່ມີເມນູ CRM", 403);
+    if (!viewer.manage)
+        throw new CrmError(viewer.shared ? "ໃຊ້ຮ່ວມກັນທັງບໍລິສັດ — ໃຫ້ admin ຫຼັກເປັນຜູ້ແກ້" : "ສະເພາະຜູ້ທີ່ມີເມນູ CRM", 403);
     return viewer;
 };
 exports.managerOf = managerOf;
@@ -200,9 +208,12 @@ const teamWhere = (value) => {
 exports.teamWhere = teamWhere;
 /** ເງື່ອນໄຂໃບທີ່ເຫັນໄດ້ — scope "mine" = ສະເພາະທີ່ກ່ຽວກັບຕົນເອງ ເຖິງຈະເຫັນທັງໝົດໄດ້ */
 const visibleWhere = async (viewer, scope) => {
-    if (viewer.shared && scope !== "mine")
+    const all = viewer.shared && scope !== "mine";
+    if (all && !viewer.branches)
         return {};
     const ors = [{ createdbyid: viewer.userId }];
+    if (all)
+        ors.push((0, sequelize_1.literal)((0, exports.branchQuotesSql)(viewer, "`CrmQuote`")));
     if (viewer.employeeId) {
         ors.push({ owner_id: viewer.employeeId });
         const followed = await followedIds(viewer.employeeId);
@@ -355,7 +366,7 @@ const readProject = async (value, t, currentId) => {
     return project;
 };
 /** body → ຖັນຂອງໃບ (ກວດຄ່າ). ຂອງເດີມທີ່ບໍ່ປ່ຽນ (ລູກຄ້າທີ່ປິດແລ້ວ, ພະນັກງານທີ່ລາອອກ) ຮັກສາໄວ້ໄດ້ */
-const readQuote = async (body, t, current) => {
+const readQuote = async (body, viewer, t, current) => {
     const partnerId = Number(body.partner_id ?? current?.partner_id);
     const partner = partnerId > 0 ? await partner_1.default.findOne({ where: { _uuid: partnerId }, transaction: t }) : null;
     if (!partner)
@@ -386,6 +397,9 @@ const readQuote = async (body, t, current) => {
         if (Number(owner.work_status) !== exports.WORKING)
             throw new CrmError("ພະນັກງານທີ່ຮັບຜິດຊອບລາອອກແລ້ວ");
     }
+    // ບໍ່ມີຜູ້ຮັບຜິດຊອບ = ບໍ່ຮູ້ວ່າແມ່ນໃບຂອງສາຂາໃດ — ຄົນອື່ນໃນສາຂາຈະບໍ່ເຫັນ
+    if (viewer.branches && !ownerId && !(current ? null : viewer.employeeId))
+        throw new CrmError("ກະລຸນາເລືອກຜູ້ຮັບຜິດຊອບ");
     // ທີມ: ບໍ່ສົ່ງ = ຄືເດີມ (ໃບໃໝ່ = undefined → ທີມຂອງຜູ້ຮັບຜິດຊອບ); ທີມທີ່ປິດແລ້ວ ເລືອກໃໝ່ບໍ່ໄດ້ ແຕ່ຮັກສາຂອງເດີມໄວ້ໄດ້
     let teamId = current ? current.team_id ?? null : undefined;
     if (body.team_id !== undefined) {
@@ -423,9 +437,13 @@ const readFollowers = async (value, ownerId, t, existing = []) => {
         throw new CrmError(`ຜູ້ຕິດຕາມໄດ້ບໍ່ເກີນ ${MAX_FOLLOWERS} ຄົນ`);
     if (!ids.length)
         return [];
-    const found = await employee_1.default.findAll({ where: { _uuid: { [sequelize_1.Op.in]: ids } }, attributes: ["_uuid", "work_status"], transaction: t, raw: true });
+    // ບັນຊີຂອງສາຂາ: ເພີ່ມໄດ້ສະເພາະຄົນຂອງສາຂາ; ຄົນສາຂາອື່ນທີ່ຕິດຕາມຢູ່ແລ້ວ ຢູ່ຕໍ່
+    const [found, own] = await Promise.all([
+        (0, tenant_1.acrossBranches)(() => employee_1.default.findAll({ where: { _uuid: { [sequelize_1.Op.in]: ids } }, attributes: ["_uuid", "work_status"], transaction: t, raw: true })),
+        (0, branchPeople_1.ownPeople)(),
+    ]);
     return found
-        .filter((e) => Number(e.work_status) === exports.WORKING || existing.includes(Number(e._uuid)))
+        .filter((e) => (Number(e.work_status) === exports.WORKING && (!own || own.has(Number(e._uuid)))) || existing.includes(Number(e._uuid)))
         .map((e) => Number(e._uuid));
 };
 /** ປ່ຽນຜູ້ຕິດຕາມ — ຄືນຄົນທີ່ເພີ່ມໃໝ່ (ໄວ້ແຈ້ງເຕືອນ) */
@@ -477,7 +495,7 @@ const createQuote = async (req, res) => {
     }
     const t = await database_1.default.transaction();
     try {
-        const fields = await readQuote(body, t);
+        const fields = await readQuote(body, viewer, t);
         // ບໍ່ເລືອກເຈົ້າຂອງ = ຜູ້ສ້າງ (ຖ້າຜູກກັບພະນັກງານ); ບໍ່ເລືອກທີມ = ທີມຂອງເຈົ້າຂອງ
         const ownerId = fields.owner_id ?? viewer.employeeId;
         const teamId = fields.team_id === undefined ? await (0, crmTeams_1.defaultTeamOf)(ownerId, t) : fields.team_id;
@@ -543,7 +561,7 @@ const updateQuote = async (req, res) => {
         const row = await (0, exports.loadVisible)(req, viewer, t);
         if (!exports.OPEN_STATUSES.includes(Number(row.status)))
             throw new CrmError("ໃບທີ່ປິດແລ້ວແກ້ໄຂບໍ່ໄດ້ — ເປີດຕິດຕາມຄືນກ່ອນ");
-        const fields = await readQuote(body, t, row);
+        const fields = await readQuote(body, viewer, t, row);
         const previousOwner = row.owner_id;
         await row.update({ ...fields, updatedbyid: viewer.userId, updatedAt: new Date() }, { transaction: t });
         if (body.project_id && Number(body.project_id) !== Number(row.project_id))

@@ -42,6 +42,7 @@ const moment_1 = __importDefault(require("moment"));
 const crm_1 = __importStar(require("../../models/crm"));
 const employee_1 = __importDefault(require("../../models/employee"));
 const userModel_1 = __importDefault(require("../../models/userModel"));
+const tenant_1 = require("../../utils/tenant");
 const journalHelpers_1 = require("../bansi/journalHelpers");
 const workCalendar_1 = require("../hr/workCalendar");
 const crmController_1 = require("./crmController");
@@ -316,7 +317,7 @@ const getCrmSummary = async (req, res) => {
         // ຄົນທີ່ບັນທຶກການຕິດຕາມໃນໄລຍະ — ຮູບ / ຊື່ ຂອງຄົນທີ່ບໍ່ໄດ້ເປັນຜູ້ຮັບຜິດຊອບໃບໃດ ໂຫຼດຕື່ມ
         const heat = heatOf(acts.filter((a) => within(a.day, heatStart, heatEnd)), heatEnd);
         const authors = [...new Set([...acts.map((a) => a.author), ...heat.people.keys()].filter((id) => id && !leaders.has(id)))];
-        const people = authors.length ? await employee_1.default.findAll({ where: { _uuid: { [sequelize_1.Op.in]: authors } }, attributes: crmController_1.employeeAttrs }) : [];
+        const people = authors.length ? await (0, tenant_1.acrossBranches)(() => employee_1.default.findAll({ where: { _uuid: { [sequelize_1.Op.in]: authors } }, attributes: crmController_1.employeeAttrs })) : [];
         const personById = new Map(people.map((e) => [Number(e._uuid), (0, crmController_1.personOf)(e)]));
         const findPerson = (id) => leaders.get(id)?.owner ?? personById.get(id) ?? null;
         for (const a of acts) {

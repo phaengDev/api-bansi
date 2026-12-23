@@ -65,14 +65,14 @@ exports.membersInclude = {
     include: [{ model: employee_1.default, as: "employee", attributes: crmController_1.employeeAttrs }],
 };
 /** ຕົວເລກຂອງແຕ່ລະທີມ: ໃບທີ່ເປີດຢູ່ (+ ຍອດແຍກສະກຸນ), ປິດໄດ້ 12 ເດືອນ, ໃບທັງໝົດ */
-const teamStats = async () => {
+const teamStats = async (viewer) => {
     const since = (0, moment_1.default)((0, workCalendar_1.todayLao)()).subtract(12, "months").toDate();
     const rows = await database_1.default.query(`SELECT team_id, currency_id, COUNT(*) AS n,
             SUM(status IN (:open)) AS open_n,
             SUM(CASE WHEN status IN (:open) THEN total ELSE 0 END) AS open_total,
             SUM(status = :won AND status_at >= :since) AS won_n
        FROM tbl_crm_quote
-      WHERE ${(0, tenant_1.companySql)()} AND team_id IS NOT NULL
+      WHERE ${(0, tenant_1.companySql)()} AND ${(0, crmController_1.branchQuotesSql)(viewer)} AND team_id IS NOT NULL
       GROUP BY team_id, currency_id`, { type: sequelize_1.QueryTypes.SELECT, replacements: { open: crmController_1.OPEN_STATUSES, won: crmController_1.QUOTE_WON, since } });
     const stats = new Map();
     for (const r of rows) {
@@ -137,8 +137,8 @@ const getTeams = async (req, res) => {
             order: [["status", "ASC"], ["name", "ASC"]],
         });
         // ຕົວເລກຂອງທີມ = ຍອດລວມຂອງທຸກໃບ — ສະເພາະຜູ້ທີ່ເຫັນທຸກໃບ
-        const stats = viewer.shared ? await teamStats() : new Map();
-        res.status(200).json({ data: rows.map((r) => presentTeam(r, stats.get(r._uuid))), can_manage: viewer.shared });
+        const stats = viewer.shared ? await teamStats(viewer) : new Map();
+        res.status(200).json({ data: rows.map((r) => presentTeam(r, stats.get(r._uuid))), can_manage: viewer.manage });
     }
     catch (error) {
         (0, crmController_1.fail)(res, error, "Error getting CRM teams");

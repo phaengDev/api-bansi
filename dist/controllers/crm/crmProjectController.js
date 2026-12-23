@@ -112,14 +112,14 @@ const getProjects = async (req, res) => {
             ? await crm_1.CrmStage.findAll({ where: { project_id: { [sequelize_1.Op.in]: ids }, removed: 0 }, order: [["sort_order", "ASC"], ["_uuid", "ASC"]], raw: true })
             : [];
         // ຈຳນວນໃບ = ຂອງທັງບໍລິສັດ — ສະເພາະຜູ້ທີ່ເຫັນທຸກໃບ
-        const counts = viewer.shared ? await (0, crmProjects_1.quotesPerStage)(ids) : new Map();
+        const counts = viewer.shared ? await (0, crmProjects_1.quotesPerStage)(ids, undefined, await (0, crmController_1.visibleWhere)(viewer, "all")) : new Map();
         res.status(200).json({
             data: rows.map((r) => {
                 const own = stages.filter((s) => Number(s.project_id) === Number(r._uuid)).map((s) => ({ ...s, quotes: counts.get(Number(s._uuid)) ?? 0 }));
                 const total = (list) => list.reduce((sum, s) => sum + s.quotes, 0);
                 return { ...r, stages: own, quotes: total(own), open: total(own.filter((s) => crmController_1.OPEN_STATUSES.includes(Number(s.status)))) };
             }),
-            can_manage: viewer.shared,
+            can_manage: viewer.manage,
         });
     }
     catch (error) {

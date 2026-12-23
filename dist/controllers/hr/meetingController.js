@@ -67,10 +67,11 @@ const myMeetings = async (me, range, extra = {}) => {
         order: listOrder,
     });
 };
-/** GET /meeting/fetch — HR: ທຸກປະຊຸມຂອງບໍລິສັດໃນຊ່ວງ */
+/** GET /meeting/fetch — HR: ທຸກປະຊຸມຂອງບໍລິສັດໃນຊ່ວງ (ບັນຊີຂອງສາຂາ: ທີ່ມີຄົນຂອງສາຂາ) */
 exports.getMeetings = (0, meetingKit_1.asHr)(async (req, res, viewer) => {
     const { from, to } = readRange(req);
-    const rows = await meeting_1.Meeting.findAll({ where: { meeting_date: { [sequelize_1.Op.between]: [from, to] } }, include: listInclude, order: listOrder });
+    const all = await meeting_1.Meeting.findAll({ where: { meeting_date: { [sequelize_1.Op.between]: [from, to] } }, include: listInclude, order: listOrder });
+    const rows = all.filter((m) => (0, meetingKit_1.concerns)(m, (m.people ?? []).map((p) => Number(p.employee_id)), viewer));
     res.status(200).json({ data: await (0, meetingKit_1.presentList)(rows, viewer), from, to, today: (0, workCalendar_1.todayLao)(), can_create: await (0, meetingKit_1.canCreate)(req, viewer) });
 });
 /** GET /meeting/me — ປະຊຸມຂອງຂ້ອຍໃນຊ່ວງ */

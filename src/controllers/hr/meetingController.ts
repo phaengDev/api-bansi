@@ -14,7 +14,7 @@ import Position from "../../models/position";
 import { toDateOnly } from "../bansi/bansiHelpers";
 import { profileUrl } from "./hrHelpers";
 import {
-  MeetingError, asHr, asMe, busyOf, canCreate, dayText, detailOf, findMeeting, fullName, idList, inTransaction, lateMinutes, logMeeting, notifyPeople,
+  MeetingError, asHr, asMe, busyOf, canCreate, concerns, dayText, detailOf, findMeeting, fullName, idList, inTransaction, lateMinutes, logMeeting, notifyPeople,
   numberId, paramId, presentList, requireEditable, startOf, stateOf, stillOn, text, whenText, type Viewer,
 } from "./meetingKit";
 import { HHMM, WORKING, dutyWindowOf, holidaysBetween, minutesOf, nowLao, todayLao, workRulesOf, findCompany } from "./workCalendar";
@@ -73,10 +73,11 @@ const myMeetings = async (me: number, range: { from: string; to: string }, extra
   });
 };
 
-/** GET /meeting/fetch — HR: ທຸກປະຊຸມຂອງບໍລິສັດໃນຊ່ວງ */
+/** GET /meeting/fetch — HR: ທຸກປະຊຸມຂອງບໍລິສັດໃນຊ່ວງ (ບັນຊີຂອງສາຂາ: ທີ່ມີຄົນຂອງສາຂາ) */
 export const getMeetings = asHr(async (req, res, viewer) => {
   const { from, to } = readRange(req);
-  const rows = await Meeting.findAll({ where: { meeting_date: { [Op.between]: [from, to] } }, include: listInclude, order: listOrder });
+  const all = await Meeting.findAll({ where: { meeting_date: { [Op.between]: [from, to] } }, include: listInclude, order: listOrder });
+  const rows = all.filter((m) => concerns(m, (m.people ?? []).map((p) => Number(p.employee_id)), viewer));
   res.status(200).json({ data: await presentList(rows, viewer), from, to, today: todayLao(), can_create: await canCreate(req, viewer) });
 });
 

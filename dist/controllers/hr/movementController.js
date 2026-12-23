@@ -64,6 +64,8 @@ const movementTimeline_1 = require("./movementTimeline");
 const workCalendar_1 = require("./workCalendar");
 const tenantSchema_1 = require("../../utils/tenantSchema");
 const session_1 = require("../../queries/session");
+const branchScope_1 = require("../../utils/branchScope");
+const tenant_1 = require("../../utils/tenant");
 const payrollRules_1 = require("./payrollRules");
 const payCurrency_1 = require("./payCurrency");
 const currencies_1 = require("../../queries/currencies");
@@ -107,6 +109,7 @@ const currencyChangeProblem = async (employeeId, effective) => {
 };
 exports.currencyChangeProblem = currencyChangeProblem;
 const OPEN = [employeeMovement_1.MOVEMENT_PENDING, employeeMovement_1.MOVEMENT_APPROVED];
+const MOVE_OUT = "ຍ້າຍພະນັກງານໄປສາຂາອື່ນ — ໃຫ້ admin ຫຼັກເປັນຜູ້ເຮັດ";
 const text = (value, max) => String(value ?? "").trim().slice(0, max) || null;
 const day = (date) => (0, moment_1.default)(String(date), "YYYY-MM-DD").format("DD/MM/YYYY");
 const same = (a, b) => (a === null || a === undefined || a === "" ? null : String(a)) === (b === null || b === undefined || b === "" ? null : String(b));
@@ -340,6 +343,8 @@ const parseInput = async (req, existing) => {
     if (body.branch_id !== undefined) {
         if (body.branch_id && !(await branch_1.default.findByPk(Number(body.branch_id))))
             return { error: "ບໍ່ພົບສາຂາ" };
+        if (!(0, branchScope_1.inBranches)((0, tenant_1.currentBranches)(), id(body.branch_id)))
+            return { error: MOVE_OUT, code: 403 };
         want("branch", body.branch_id, id);
     }
     // ສະກຸນເງິນເດືອນ: ທຽບຕາມສະກຸນແທ້ (ບໍ່ໄດ້ຕັ້ງ = ຂອງບໍລິສັດ) — ເລືອກສະກຸນດຽວກັບປັດຈຸບັນ = ບໍ່ປ່ຽນ
@@ -542,6 +547,11 @@ const decide = async (req, res, approve) => {
         }
         if (approver.employee_id && Number(approver.employee_id) === Number(row.employee_id)) {
             res.status(403).json({ message: "ອະນຸມັດການເຄື່ອນໄຫວຂອງຕົນເອງບໍ່ໄດ້ — ໃຫ້ຜູ້ມີສິດຄົນອື່ນເປັນຜູ້ອະນຸມັດ" });
+            return;
+        }
+        // ຍ້າຍອອກຈາກສາຂາທີ່ຕົນຄຸມ (ເວັບ ແລະ app) = ການຕັດສິນຂອງ admin ຫຼັກ
+        if (approve && (0, movementTimeline_1.fieldsOf)(row).includes("branch") && !(0, branchScope_1.inBranches)((0, branchScope_1.readBranchScope)(approver.branch_scope), row.to_branch_id)) {
+            res.status(403).json({ message: MOVE_OUT });
             return;
         }
         if (approve && (0, movementTimeline_1.fieldsOf)(row).some((f) => MONEY_FIELDS.includes(f))) {

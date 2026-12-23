@@ -20,7 +20,7 @@ import {
   CREDIT, DEBIT, DraftLine, GlError, glReady, isBaseCurrency, postEntry, postSource, rateOf, reverseSource, roleAccountId,
   round2, tablesReady, treasuryAccountId,
 } from "./glCore";
-import { companySql } from "../../utils/tenant";
+import { companySql, currentBranches } from "../../utils/tenant";
 
 /**
  * ລູກໜີ້ (AR, kind 1) ແລະ ເຈົ້າໜີ້ (AP, kind 2):
@@ -90,9 +90,11 @@ const PARTNER_FIELDS = [
 export const getPartners = async (_req: Request, res: Response) => {
   try {
     if (!(await arapReady())) return notReady(res);
+    // ບັນຊີຂອງສາຂາ (ໃບສະເໜີລາຄາ) ໃຊ້ລາຍຊື່ລູກຄ້າ — ຍອດໜີ້ເປັນຂອງບັນຊີທັງບໍລິສັດ ຈຶ່ງບໍ່ສົ່ງ
+    const limited = !!currentBranches();
     const [partners, open] = await Promise.all([
       Partner.findAll({ order: [["partner_code", "ASC"]] }),
-      sequelize.query<{ partner_id: number; doc_kind: number; open_base: string; docs: number; overdue_base: string }>(
+      limited ? [] : sequelize.query<{ partner_id: number; doc_kind: number; open_base: string; docs: number; overdue_base: string }>(
         `SELECT partner_id, doc_kind, SUM((total - paid) * exchange_rate) AS open_base, COUNT(*) AS docs,
                 SUM(CASE WHEN due_date < :today THEN (total - paid) * exchange_rate ELSE 0 END) AS overdue_base
          FROM tbl_partner_doc WHERE ${companySql()} AND status = 1 AND total > paid GROUP BY partner_id, doc_kind`,

@@ -7,6 +7,7 @@ exports.AppraisalAiUsage = exports.Appraisal = exports.AppraisalRound = exports.
 const sequelize_1 = require("sequelize");
 const database_1 = __importDefault(require("../config/database"));
 const autoSync_1 = require("../utils/autoSync");
+const branchScope_1 = require("../utils/branchScope");
 const tenant_1 = require("../utils/tenant");
 const employee_1 = __importDefault(require("./employee"));
 /**
@@ -124,3 +125,4 @@ for (const model of [AppraisalCriterion, AppraisalRound, Appraisal, AppraisalAiU
     (0, tenant_1.companyScoped)(model);
     (0, autoSync_1.autoSync)(model);
 }
+(0, branchScope_1.branchScoped)(Appraisal);

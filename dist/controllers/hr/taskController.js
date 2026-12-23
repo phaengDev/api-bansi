@@ -23,6 +23,8 @@ const notificationController_1 = require("./notificationController");
 const orgController_1 = require("./orgController");
 const workCalendar_1 = require("./workCalendar");
 const session_1 = require("../../queries/session");
+const tenant_1 = require("../../utils/tenant");
+const taskBranch_1 = require("./taskBranch");
 /**
  * ມອບໝາຍວຽກ:
  * - HR / ຫົວໜ້າ (ເວັບ): POST /task/fetch, GET /task/:id, POST /task/create, PUT /task/:id, PUT /task/status/:id,
@@ -78,7 +80,7 @@ const isOverdue = (r, today) => !!r.due_date && Number(r.status) !== exports.TAS
  * ວຽກ → JSON: ຜູ້ຮັບຜິດຊອບ (ຫົວໜ້າວຽກກ່ອນ), ຈຳນວນລາຍການຍ່ອຍ + ເອກະສານ, ດາວ, ເກີນກຳນົດ, ຜູ້ຕິດຕາມ (ຄິວລີທີ່ບໍ່ join = null);
  * withItems = ສົ່ງລາຍການຍ່ອຍ + ເອກະສານທັງໝົດນຳ
  */
-const present = (row, today, starred = false, withItems = false) => {
+const present = (row, today, starred = false, withItems = false, canManage = true) => {
     const { assignees = [], items = [], files = [], comments = [], follower, ...r } = row.get({ plain: true });
     return {
         ...r,
@@ -104,6 +106,8 @@ const present = (row, today, starred = false, withItems = false) => {
         comments_total: comments.length,
         starred,
         overdue: isOverdue(r, today),
+        /** false = ວຽກຂອງສາຂາອື່ນ (ບັນຊີຂອງສາຂາ ເບິ່ງ / ຄອມເມັນໄດ້ ແຕ່ແກ້ບໍ່ໄດ້ — taskBranch) */
+        can_manage: canManage,
         ...quadrantOf(r),
     };
 };
@@ -196,8 +200,9 @@ const timelineOf = async (task) => {
 };
 const reply = async (req, res, id, message) => {
     const row = await findFull(id);
-    const stars = await starredBy(Number((0, bansiHelpers_1.actorOf)(req)), [id]);
-    res.status(200).json({ message, data: row && { ...present(row, (0, workCalendar_1.todayLao)(), stars.has(id), true), timeline: await timelineOf(row) } });
+    const userId = Number((0, bansiHelpers_1.actorOf)(req)) || null;
+    const [stars, canManage] = await Promise.all([starredBy(Number(userId), [id]), row ? (0, taskBranch_1.canManageTask)(row, userId) : false]);
+    res.status(200).json({ message, data: row && { ...present(row, (0, workCalendar_1.todayLao)(), stars.has(id), true, canManage), timeline: await timelineOf(row) } });
 };
 /** ແຈ້ງຜູ້ຮັບຜິດຊອບວ່າໄດ້ຮັບມອບໝາຍວຽກ — ເດັ້ງຂຶ້ນຈໍມືຖື; from = ຊື່ຫົວໜ້າທີ່ມອບໝາຍຈາກ app */
 const notifyAssigned = async (task, employeeIds, actor, from) => {
@@ -323,10 +328,10 @@ const getTasks = async (req, res) => {
             task_1.default.findAll({ where: { archived: 0 }, attributes: ["status", "due_date"], raw: true }),
             task_1.default.count({ where: { archived: 1 } }),
         ]);
-        const stars = await starredBy(Number((0, bansiHelpers_1.actorOf)(req)));
+        const [stars, canManage] = await Promise.all([starredBy(Number((0, bansiHelpers_1.actorOf)(req))), (0, taskBranch_1.manageableOf)(rows, Number((0, bansiHelpers_1.actorOf)(req)) || null)]);
         const countOf = (status) => open.filter((r) => Number(r.status) === status).length;
         res.status(200).json({
-            data: rows.map((r) => present(r, today, stars.has(r._uuid))),
+            data: rows.map((r) => present(r, today, stars.has(r._uuid), false, canManage(r._uuid))),
             summary: {
                 total: open.length,
                 pending: countOf(exports.TASK_PENDING),
@@ -352,13 +357,14 @@ const getTask = async (req, res) => {
             res.status(404).json({ message: "ບໍ່ພົບວຽກ" });
             return;
         }
-        const [stars, creator, comments, timeline] = await Promise.all([
+        const [stars, creator, comments, timeline, canManage] = await Promise.all([
             starredBy(Number((0, bansiHelpers_1.actorOf)(req)), [id]),
             row.createdbyid ? userModel_1.default.findByPk(row.createdbyid, { attributes: ["user_name"] }) : null,
             commentsOf(id, { userId: Number((0, bansiHelpers_1.actorOf)(req)) }),
             timelineOf(row),
+            (0, taskBranch_1.canManageTask)(row, Number((0, bansiHelpers_1.actorOf)(req)) || null),
         ]);
-        res.status(200).json({ data: { ...present(row, (0, workCalendar_1.todayLao)(), stars.has(id), true), createdby_name: creator?.user_name ?? null, comments, timeline } });
+        res.status(200).json({ data: { ...present(row, (0, workCalendar_1.todayLao)(), stars.has(id), true, canManage), createdby_name: creator?.user_name ?? null, comments, timeline } });
     }
     catch (error) {
         (0, bansiHelpers_1.sendError)(res, error, "Error getting task");
@@ -395,12 +401,15 @@ const parseTask = async (body, currentIds = []) => {
         return { error: "ກະລຸນາເລືອກຜູ້ຮັບຜິດຊອບຢ່າງໜ້ອຍ 1 ຄົນ" };
     if (assigneeIds.length > MAX_ASSIGNEES)
         return { error: `ຜູ້ຮັບຜິດຊອບໄດ້ບໍ່ເກີນ ${MAX_ASSIGNEES} ຄົນ` };
-    const employees = await employee_1.default.findAll({ where: { _uuid: { [sequelize_1.Op.in]: assigneeIds } }, attributes: ["_uuid", "emp_code", "first_name", "work_status"] });
+    const employees = await (0, tenant_1.acrossBranches)(() => employee_1.default.findAll({ where: { _uuid: { [sequelize_1.Op.in]: assigneeIds } }, attributes: ["_uuid", "emp_code", "first_name", "work_status"] }));
     if (employees.length !== assigneeIds.length)
         return { error: "ບໍ່ພົບພະນັກງານບາງຄົນ" };
     const resigned = employees.find((e) => Number(e.work_status) !== workCalendar_1.WORKING && !currentIds.includes(e._uuid));
     if (resigned)
         return { error: `${resigned.emp_code} ${resigned.first_name} ລາອອກແລ້ວ — ມອບໝາຍວຽກໃໝ່ບໍ່ໄດ້` };
+    const outside = await (0, taskBranch_1.assigneeError)(assigneeIds, currentIds);
+    if (outside)
+        return { error: outside };
     const lead = Number(body.lead_id);
     const leadId = assigneeIds.includes(lead) ? lead : assigneeIds[0];
     const rawItems = Array.isArray(body.items) ? body.items : [];
@@ -544,6 +553,8 @@ const updateTask = async (req, res) => {
         const row = await task_1.default.findByPk(Number((0, bansiHelpers_1.decodeId)(req)), { transaction: t, lock: t.LOCK.UPDATE });
         if (!row)
             return fail(404, "ບໍ່ພົບວຽກ");
+        if (!(await (0, taskBranch_1.canManageTask)(row, Number((0, bansiHelpers_1.actorOf)(req)) || null)))
+            return fail(403, taskBranch_1.OTHER_BRANCH);
         const current = await taskParts_1.TaskAssignee.findAll({ where: { task_id: row._uuid }, attributes: ["employee_id", "is_lead"], raw: true, transaction: t });
         const input = await parseTask(req.body || {}, current.map((a) => Number(a.employee_id)));
         if ("error" in input)
@@ -599,6 +610,8 @@ const updateTaskStatus = async (req, res) => {
             res.status(400).json({ message: "ສະຖານະບໍ່ຖືກຕ້ອງ" });
             return;
         }
+        if (!(await (0, taskBranch_1.requireManage)(res, row, Number((0, bansiHelpers_1.actorOf)(req)) || null)))
+            return;
         const changed = status !== Number(row.status);
         await row.update({ ...statusFields(row, status), updatedbyid: Number((0, bansiHelpers_1.actorOf)(req)) || null, updatedAt: new Date() });
         if (changed)
@@ -643,6 +656,16 @@ const bulkTasks = async (req, res) => {
         if (!ids.length)
             return fail("ກະລຸນາເລືອກວຽກຢ່າງໜ້ອຍ 1 ລາຍການ");
         const actor = Number((0, bansiHelpers_1.actorOf)(req)) || null;
+        // ບັນຊີຂອງສາຂາ: ທຸກວຽກທີ່ເລືອກຕ້ອງເຫັນ ແລະ ແກ້ໄດ້ — ບໍ່ດັ່ງນັ້ນ ບໍ່ເຮັດຈັກອັນ
+        if ((0, tenant_1.currentBranches)()) {
+            const picked = await task_1.default.findAll({ where: { _uuid: { [sequelize_1.Op.in]: ids } }, attributes: ["_uuid", "assigned_by_employee_id", "createdbyid"], transaction: t });
+            const canManage = await (0, taskBranch_1.manageableOf)(picked, actor);
+            if (picked.length !== ids.length || picked.some((task) => !canManage(task._uuid))) {
+                await t.rollback();
+                res.status(403).json({ message: taskBranch_1.OTHER_BRANCH });
+                return;
+            }
+        }
         const where = { _uuid: { [sequelize_1.Op.in]: ids } };
         const action = String(body.action ?? "");
         if (action === "status") {
@@ -671,9 +694,12 @@ const bulkTasks = async (req, res) => {
                 return;
             }
             removedFiles = await taskParts_1.TaskFile.findAll({ where: { task_id: { [sequelize_1.Op.in]: ids } }, attributes: ["file_name"], transaction: t });
-            for (const model of [taskParts_1.TaskAssignee, taskParts_1.TaskItem, taskParts_1.TaskStar, taskParts_1.TaskFile, taskParts_1.TaskComment, taskParts_1.TaskLog])
-                await model.destroy({ where: { task_id: { [sequelize_1.Op.in]: ids } }, transaction: t });
-            await task_1.default.destroy({ where, transaction: t });
+            // ກວດສິດແລ້ວຂ້າງເທິງ — ລຶບຜູ້ຮັບຜິດຊອບກ່ອນ ແລ້ວວຽກນັ້ນບໍ່ "ກ່ຽວກັບສາຂາ" ອີກ ຈຶ່ງລຶບແບບບໍ່ກັ່ນ
+            await (0, tenant_1.acrossBranches)(async () => {
+                for (const model of [taskParts_1.TaskAssignee, taskParts_1.TaskItem, taskParts_1.TaskStar, taskParts_1.TaskFile, taskParts_1.TaskComment, taskParts_1.TaskLog])
+                    await model.destroy({ where: { task_id: { [sequelize_1.Op.in]: ids } }, transaction: t });
+                await task_1.default.destroy({ where, transaction: t });
+            });
         }
         else {
             return fail("ການກະທຳບໍ່ຖືກຕ້ອງ");
@@ -712,6 +738,9 @@ const updateTaskItem = async (req, res) => {
             res.status(404).json({ message: "ບໍ່ພົບລາຍການຍ່ອຍ" });
             return;
         }
+        const owner = await task_1.default.findByPk(item.task_id);
+        if (owner && !(await (0, taskBranch_1.requireManage)(res, owner, Number((0, bansiHelpers_1.actorOf)(req)) || null)))
+            return;
         await setItemDone(item, req.body?.done === true || Number(req.body?.done) === 1, null, byUser(req));
         await reply(req, res, item.task_id, "Successfully updated task item");
     }
@@ -727,9 +756,14 @@ const uploadTaskFiles = async (req, res) => {
     const discard = () => files.forEach((f) => (0, hrHelpers_1.removeQuietly)(f.path));
     try {
         const taskId = Number((0, bansiHelpers_1.decodeId)(req));
-        if (!(await task_1.default.count({ where: { _uuid: taskId } }))) {
+        const task = await task_1.default.findByPk(taskId);
+        if (!task) {
             discard();
             res.status(404).json({ message: "ບໍ່ພົບວຽກ" });
+            return;
+        }
+        if (!(await (0, taskBranch_1.requireManage)(res, task, Number((0, bansiHelpers_1.actorOf)(req)) || null))) {
+            discard();
             return;
         }
         if (!files.length) {
@@ -785,6 +819,9 @@ const deleteTaskFile = async (req, res) => {
             res.status(404).json({ message: "ບໍ່ພົບເອກະສານ" });
             return;
         }
+        const owner = await task_1.default.findByPk(file.task_id);
+        if (owner && !(await (0, taskBranch_1.requireManage)(res, owner, Number((0, bansiHelpers_1.actorOf)(req)) || null)))
+            return;
         await file.destroy();
         (0, hrHelpers_1.removeQuietly)(path_1.default.join(hrHelpers_1.TASK_FILE_DIR, path_1.default.basename(file.file_name)));
         await logTask(file.task_id, "file_del", byUser(req), { note: file.original_name });
@@ -827,7 +864,9 @@ const commentsOf = async (taskId, viewer) => {
     });
     // ຊື່ຂອງຄົນທີ່ຖືກແຈ້ງເຖິງ (to_ids) — ໂຫຼດເທື່ອດຽວທັງລາຍການ
     const toIds = [...new Set(rows.flatMap((row) => idsOf(row.to_ids)))];
-    const people = toIds.length ? await employee_1.default.findAll({ where: { _uuid: { [sequelize_1.Op.in]: toIds } }, attributes: ["_uuid", "first_name", "last_name"], raw: true }) : [];
+    const people = toIds.length
+        ? await (0, tenant_1.acrossBranches)(() => employee_1.default.findAll({ where: { _uuid: { [sequelize_1.Op.in]: toIds } }, attributes: ["_uuid", "first_name", "last_name"], raw: true }))
+        : [];
     const nameOf = new Map(people.map((e) => [Number(e._uuid), [e.first_name, e.last_name].filter(Boolean).join(" ")]));
     return rows.map((row) => {
         const c = row.get({ plain: true });
@@ -924,6 +963,10 @@ const deleteTaskComment = async (req, res) => {
             res.status(403).json({ message: "ລຶບໄດ້ສະເພາະຄອມເມັນຂອງຕົນເອງ" });
             return;
         }
+        // ຄອມເມັນຂອງຄົນອື່ນ ໃນວຽກຂອງສາຂາອື່ນ = ລຶບບໍ່ໄດ້ ເຖິງຈະມີສິດລຶບ
+        const task = comment.user_id === userId ? null : await task_1.default.findByPk(comment.task_id);
+        if (task && !(await (0, taskBranch_1.requireManage)(res, task, userId)))
+            return;
         await comment.destroy();
         res.status(200).json({ message: "Successfully deleted comment", data: await commentsOf(comment.task_id, { userId }) });
     }

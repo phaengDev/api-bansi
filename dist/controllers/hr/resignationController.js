@@ -53,6 +53,7 @@ const salaryAccess_1 = require("../../middleware/salaryAccess");
 const hrHelpers_1 = require("./hrHelpers");
 const notificationController_1 = require("./notificationController");
 const approvers_1 = require("./approvers");
+const userScope_1 = require("../userScope");
 const payrollController_1 = require("./payrollController");
 const payCycle_1 = require("./payCycle");
 const workCalendar_1 = require("./workCalendar");
@@ -482,6 +483,12 @@ const decide = async (req, res, approve) => {
         if (approve) {
             if (!employee || Number(employee.work_status) !== workCalendar_1.WORKING) {
                 res.status(400).json({ message: "ພະນັກງານນີ້ລາອອກແລ້ວ" });
+                return;
+            }
+            // ອອກ = ປິດບັນຊີຜູ້ໃຊ້ນຳ — ຫົວໜ້າສາຂາປິດບັນຊີທີ່ໃຫຍ່ກວ່າຕົນບໍ່ໄດ້
+            const higher = await (0, userScope_1.higherAccountError)(approver, employee._uuid);
+            if (higher) {
+                res.status(403).json({ message: higher });
                 return;
             }
             const locked = await lockedProblem(String(row.last_day));

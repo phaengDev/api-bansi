@@ -7,6 +7,7 @@ exports.TaskLog = exports.TaskComment = exports.TaskFile = exports.TaskStar = ex
 const sequelize_1 = require("sequelize");
 const database_1 = __importDefault(require("../config/database"));
 const autoSync_1 = require("../utils/autoSync");
+const branchScope_1 = require("../utils/branchScope");
 const tenant_1 = require("../utils/tenant");
 const task_1 = __importDefault(require("./task"));
 const employee_1 = __importDefault(require("./employee"));
@@ -139,12 +140,16 @@ TaskAssignee.belongsTo(employee_1.default, { foreignKey: "employee_id", as: "emp
 (0, tenant_1.companyScoped)(TaskAssignee);
 (0, autoSync_1.autoSync)(TaskAssignee);
 (0, tenant_1.companyScoped)(TaskItem);
+(0, branchScope_1.branchScoped)(TaskItem, "task_id");
 (0, autoSync_1.autoSync)(TaskItem);
 (0, tenant_1.companyScoped)(TaskStar);
 (0, autoSync_1.autoSync)(TaskStar);
 (0, tenant_1.companyScoped)(TaskFile);
+(0, branchScope_1.branchScoped)(TaskFile, "task_id");
 (0, autoSync_1.autoSync)(TaskFile);
 (0, tenant_1.companyScoped)(TaskComment);
+(0, branchScope_1.branchScoped)(TaskComment, "task_id");
 (0, autoSync_1.autoSync)(TaskComment);
 (0, tenant_1.companyScoped)(TaskLog);
+(0, branchScope_1.branchScoped)(TaskLog, "task_id");
 (0, autoSync_1.autoSync)(TaskLog);

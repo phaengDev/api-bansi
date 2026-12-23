@@ -59,6 +59,8 @@ const appViewerOf = async (req: Request): Promise<AppViewer> => {
     employeeId,
     top: false,
     shared: false,
+    manage: false,
+    branches: null,
     canDelete: false,
   };
 };

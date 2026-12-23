@@ -9,7 +9,7 @@ import { todayLao } from "../hr/workCalendar";
 import { companySql } from "../../utils/tenant";
 import { notify } from "../hr/notificationController";
 import {
-  CrmError, employeeAttrs, fail, idList, managerOf, OPEN_STATUSES, personOf, QUOTE_WON, quietly, rollback, text, Viewer, viewerOf, WORKING,
+  branchQuotesSql, CrmError, employeeAttrs, fail, idList, managerOf, OPEN_STATUSES, personOf, QUOTE_WON, quietly, rollback, text, Viewer, viewerOf, WORKING,
 } from "./crmController";
 import { TEAM_ACTIVE, TEAM_CLOSED } from "./crmTeams";
 
@@ -35,7 +35,7 @@ export const membersInclude: any = {
 type TeamStats = { quotes: number; open: number; won_12m: number; open_totals: Record<string, number> };
 
 /** ຕົວເລກຂອງແຕ່ລະທີມ: ໃບທີ່ເປີດຢູ່ (+ ຍອດແຍກສະກຸນ), ປິດໄດ້ 12 ເດືອນ, ໃບທັງໝົດ */
-const teamStats = async () => {
+const teamStats = async (viewer: Viewer) => {
   const since = moment(todayLao()).subtract(12, "months").toDate();
   const rows = await sequelize.query<any>(
     `SELECT team_id, currency_id, COUNT(*) AS n,
@@ -43,7 +43,7 @@ const teamStats = async () => {
             SUM(CASE WHEN status IN (:open) THEN total ELSE 0 END) AS open_total,
             SUM(status = :won AND status_at >= :since) AS won_n
        FROM tbl_crm_quote
-      WHERE ${companySql()} AND team_id IS NOT NULL
+      WHERE ${companySql()} AND ${branchQuotesSql(viewer)} AND team_id IS NOT NULL
       GROUP BY team_id, currency_id`,
     { type: QueryTypes.SELECT, replacements: { open: OPEN_STATUSES, won: QUOTE_WON, since } },
   );
@@ -116,8 +116,8 @@ export const getTeams = async (req: Request, res: Response) => {
       order: [["status", "ASC"], ["name", "ASC"]],
     });
     // ຕົວເລກຂອງທີມ = ຍອດລວມຂອງທຸກໃບ — ສະເພາະຜູ້ທີ່ເຫັນທຸກໃບ
-    const stats = viewer.shared ? await teamStats() : new Map<number, TeamStats>();
-    res.status(200).json({ data: rows.map((r) => presentTeam(r, stats.get(r._uuid))), can_manage: viewer.shared });
+    const stats = viewer.shared ? await teamStats(viewer) : new Map<number, TeamStats>();
+    res.status(200).json({ data: rows.map((r) => presentTeam(r, stats.get(r._uuid))), can_manage: viewer.manage });
   } catch (error) {
     fail(res, error, "Error getting CRM teams");
   }

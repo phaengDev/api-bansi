@@ -1,4 +1,4 @@
-import { Op, QueryTypes, Transaction } from "sequelize";
+import { Op, QueryTypes, Transaction, type WhereOptions } from "sequelize";
 import sequelize from "../../config/database";
 import CrmQuote, { CrmProject, CrmStage } from "../../models/crm";
 import { companySql } from "../../utils/tenant";
@@ -106,10 +106,10 @@ export const backfillProjects = async () => {
 };
 
 /** ຈຳນວນໃບໃນແຕ່ລະຂັ້ນ (id ຂັ້ນ → ຈຳນວນ) */
-export const quotesPerStage = async (projectIds: number[], t?: Transaction) => {
+export const quotesPerStage = async (projectIds: number[], t?: Transaction, visible: WhereOptions = {}) => {
   if (!projectIds.length) return new Map<number, number>();
   const rows = (await CrmQuote.findAll({
-    where: { project_id: { [Op.in]: projectIds } },
+    where: { [Op.and]: [{ project_id: { [Op.in]: projectIds } }, visible] },
     attributes: ["stage_id", [sequelize.fn("COUNT", sequelize.col("_uuid")), "n"]],
     group: ["stage_id"],
     transaction: t,

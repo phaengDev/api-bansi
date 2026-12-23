@@ -93,11 +93,11 @@ export const getHrPending = async (_req: Request, res: Response) => {
       AttendanceRequest.count({ where: { status: PENDING } }),
       advancePendingCounts(),
       expiringItems(),
-      // ເອກະສານບໍລິສັດ / ການປະເມີນ = ຂອງ admin ຫຼັກ (ຫົວໜ້າສາຂາບໍ່ມີເມນູ)
+      // ເອກະສານບໍລິສັດ = ຂອງ admin ຫຼັກ
       currentBranches() ? 0 : companyDocsDue(),
       pendingMovements(),
       pendingResignations(),
-      currentBranches() ? 0 : pendingAppraisals(),
+      pendingAppraisals(),
       // ຄຳຂໍເບີກຊັບສິນ: ລໍຖ້າອະນຸມັດ + ອະນຸມັດແລ້ວ ລໍ HR ເບີກໃຫ້
       AssetRequest.count({ where: { status: { [Op.in]: [REQUEST_PENDING, REQUEST_APPROVED] } } }),
       // ຄຳຂໍ OT / ແລກກະ ທີ່ HR ຕັດສິນໄດ້ດຽວນີ້ (ບໍ່ລໍເພື່ອນ / ຫົວໜ້າທີມ)
