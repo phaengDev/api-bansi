@@ -15,7 +15,7 @@ import { branchOn, hrFeatures, loadSchedule, planOf, shiftRefOf, type DayPlan, t
 import { writeRoster } from "./shiftController";
 import {
   LEAD_APPROVED, LEAD_REJECTED, LEAD_WAITING, PARTNER_ACCEPTED, PARTNER_DECLINED, PARTNER_WAITING, REQ_APPROVED, REQ_CANCELLED, REQ_PENDING, REQ_REJECTED,
-  REQ_STATUSES, chainLeadInclude, chainPerson, chainPersonInclude, chainQueries, chainState, dayText, lockedFor, reviewerNames, stageOf, stageText, textOf,
+  REQ_STATUSES, chainLeadInclude, chainPerson, chainPersonInclude, chainQueries, chainState, dayText, lockedFor, reviewerNames, stageOf, stageText, textOf, whoFor,
   type ChainWho,
 } from "./requestChain";
 
@@ -482,13 +482,14 @@ export const pendingSwapCount = () =>
 
 // ================= ອະນຸມັດໃນ app (approvalController)
 
-const approvalItems = async (rows: ShiftSwap[], who: ChainWho) => {
+const approvalItems = async (rows: ShiftSwap[], viewer: ChainWho) => {
   const [names, shifts] = await Promise.all([
     reviewerNames(rows.map((r) => r.reviewedbyid)),
     shiftRefs(rows.flatMap((r) => [r.my_shift_id, r.partner_shift_id])),
   ]);
   return rows.map((row) => {
     const r: any = row.get({ plain: true });
+    const who = whoFor(viewer, r);
     const mine = r.my_shift_id ? shifts.get(Number(r.my_shift_id)) ?? null : null;
     const theirs = r.partner_shift_id ? shifts.get(Number(r.partner_shift_id)) ?? null : null;
     const partnerName = r.partner ? fullName(r.partner) : "ເພື່ອນ";
@@ -540,9 +541,10 @@ export const swapApproval = {
     ]);
     return { pending: await approvalItems(pending, who), recent: await approvalItems(recent, who) };
   },
-  decide: async (id: number, who: ChainWho, approve: boolean, note: string | null): Promise<{ code: number; message: string }> => {
+  decide: async (id: number, viewer: ChainWho, approve: boolean, note: string | null): Promise<{ code: number; message: string }> => {
     const row = await findFull(id);
     if (!row) return { code: 404, message: "ບໍ່ພົບຄຳຂໍ" };
+    const who = whoFor(viewer, row as any);
     if (Number(row.employee_id) === who.me || Number(row.partner_id) === who.me) return { code: 403, message: "ອະນຸມັດການແລກກະທີ່ຕົນເອງຢູ່ນຳບໍ່ໄດ້" };
     const stage = stageOf(row);
     if (stage === "done") return { code: 400, message: "ຄຳຂໍນີ້ຕັດສິນແລ້ວ" };

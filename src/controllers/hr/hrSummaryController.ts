@@ -1,3 +1,4 @@
+import { currentBranches } from "../../utils/tenant";
 import moment from "moment";
 import { Request, Response } from "express";
 import Employee from "../../models/employee";
@@ -92,10 +93,11 @@ export const getHrPending = async (_req: Request, res: Response) => {
       AttendanceRequest.count({ where: { status: PENDING } }),
       advancePendingCounts(),
       expiringItems(),
-      companyDocsDue(),
+      // ເອກະສານບໍລິສັດ / ການປະເມີນ = ຂອງ admin ຫຼັກ (ຫົວໜ້າສາຂາບໍ່ມີເມນູ)
+      currentBranches() ? 0 : companyDocsDue(),
       pendingMovements(),
       pendingResignations(),
-      pendingAppraisals(),
+      currentBranches() ? 0 : pendingAppraisals(),
       // ຄຳຂໍເບີກຊັບສິນ: ລໍຖ້າອະນຸມັດ + ອະນຸມັດແລ້ວ ລໍ HR ເບີກໃຫ້
       AssetRequest.count({ where: { status: { [Op.in]: [REQUEST_PENDING, REQUEST_APPROVED] } } }),
       // ຄຳຂໍ OT / ແລກກະ ທີ່ HR ຕັດສິນໄດ້ດຽວນີ້ (ບໍ່ລໍເພື່ອນ / ຫົວໜ້າທີມ)

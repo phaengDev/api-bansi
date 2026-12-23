@@ -1,3 +1,4 @@
+import { acrossBranches } from "../../utils/tenant";
 import { Request, Response } from "express";
 import { Transaction } from "sequelize";
 import Department from "../../models/department";
@@ -114,7 +115,11 @@ export const suggestBoss = (
 };
 
 /** ກວດຫົວໜ້າທີ່ເລືອກ — ຕ້ອງເຮັດວຽກຢູ່, ບໍ່ແມ່ນຕົນເອງ, ບໍ່ວົນ (ຫົວໜ້າເປັນລູກທີມຂອງຄົນນີ້) */
-export const bossError = async (employeeId: number | null, bossId: number | null, transaction?: Transaction): Promise<string | null> => {
+export const bossError = (employeeId: number | null, bossId: number | null, transaction?: Transaction): Promise<string | null> =>
+  // ຫົວໜ້າສາຍງານອາດຢູ່ສາຂາອື່ນ ແລະ ສາຍລາຍງານຕ້ອງກວດທັງບໍລິສັດ
+  acrossBranches(() => findBossError(employeeId, bossId, transaction));
+
+const findBossError = async (employeeId: number | null, bossId: number | null, transaction?: Transaction): Promise<string | null> => {
   if (!bossId) return null;
   if (employeeId && bossId === employeeId) return "ລາຍງານຕໍ່ຕົນເອງບໍ່ໄດ້";
   const boss: any = await Employee.findByPk(bossId, { attributes: ["_uuid", "first_name", "work_status"], transaction });
@@ -132,7 +137,10 @@ export const bossError = async (employeeId: number | null, bossId: number | null
 };
 
 /** ລາອອກ / ລຶບ → ລູກທີມຂອງຄົນນີ້ ໄປລາຍງານຕໍ່ຫົວໜ້າຂອງເຂົາແທນ (ສາຍບໍ່ຂາດ) */
-export const releaseReports = async (employeeId: number, transaction?: Transaction) => {
+export const releaseReports = (employeeId: number, transaction?: Transaction) =>
+  acrossBranches(() => moveReports(employeeId, transaction));
+
+const moveReports = async (employeeId: number, transaction?: Transaction) => {
   const me: any = await Employee.findByPk(employeeId, { attributes: ["_uuid", "reports_to_id"], transaction });
   const next = me?.reports_to_id && me.reports_to_id !== employeeId ? me.reports_to_id : null;
   await Employee.update({ reports_to_id: next } as any, { where: { reports_to_id: employeeId }, transaction });
@@ -141,7 +149,7 @@ export const releaseReports = async (employeeId: number, transaction?: Transacti
 /** GET /org/chart — ຜູ້ໃຊ້ລະບົບ (ໜ້າ HR) */
 export const getOrgChart = async (_req: Request, res: Response) => {
   try {
-    res.status(200).json(await buildOrg());
+    res.status(200).json(await acrossBranches(buildOrg));
   } catch (error) {
     sendError(res, error, "Error getting organization chart");
   }

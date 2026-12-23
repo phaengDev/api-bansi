@@ -1,3 +1,5 @@
+import { readBranchScope } from "../../utils/branchScope";
+import { runInBranches } from "../../utils/tenant";
 import { fullName, notifyApprovers, teamLeadOf } from "./approvers";
 import { Request, Response } from "express";
 import { createHmac } from "crypto";
@@ -742,7 +744,9 @@ const openableFile = async (req: Request<{ id: string }>): Promise<LeaveFile | {
   // ຫົວໜ້າທີມຂອງຄຳຂໍນີ້ ເປີດໄດ້ (ຂັ້ນອະນຸມັດທຳອິດ)
   if (Number((file as any).leave?.lead_id) === Number(self.employee._uuid)) return file;
   const approver = await accountOfEmployee(self.employee._uuid);
-  return approver && Number(approver.approve_leave) === 1 ? file : null;
+  if (!approver || Number(approver.approve_leave) !== 1) return null;
+  // ຫົວໜ້າສາຂາ ເປີດໄດ້ສະເພາະໃບລາຂອງສາຂາທີ່ຄຸມ
+  return runInBranches(readBranchScope(approver.branch_scope), () => LeaveFile.findByPk(file._uuid));
 };
 
 /** GET /leave/me/file/:id — ໄຟລ໌ໃບລາ (app ສະແດງຮູບໃນແອັບ) */

@@ -1,3 +1,4 @@
+import { acrossBranches } from "../../utils/tenant";
 import { Request, Response } from "express";
 import moment from "moment";
 import { Op, Transaction } from "sequelize";
@@ -920,7 +921,11 @@ const recompute = async (line: any, manual: Record<string, any>, payroll: Payrol
  * ຄ່າທີ່ປ້ອນເອງຢູ່ຄືເກົ່າ. ຄົນທີ່ສະກຸນເງິນເດືອນປ່ຽນ ຍ້າຍໄປໃບຮ່າງຂອງສະກຸນໃໝ່ (ໃບຮ່າງທີ່ບໍ່ເຫຼືອໃຜຍ້ອນການຍ້າຍ = ລຶບ).
  * ບໍ່ມີໃບຮ່າງ / ໃບຈ່າຍແລ້ວ = ບໍ່ເຮັດຫຍັງ. ບໍ່ throw — ວຽກຫຼັກບັນທຶກແລ້ວ, HR ຍັງກົດຄິດໄລ່ໃໝ່ໄດ້
  */
-export const syncDraftPayroll = async (period: string, employeeIds: number[] | null = null) => {
+export const syncDraftPayroll = (period: string, employeeIds: number[] | null = null) =>
+  // ໃບເງິນເດືອນເປັນຂອງທັງບໍລິສັດ — ຄິດຄືນຄົບທຸກຄົນ ເຖິງວ່າຫົວໜ້າສາຂາເປັນຜູ້ແກ້ຂໍ້ມູນ
+  acrossBranches(() => syncDraft(period, employeeIds));
+
+const syncDraft = async (period: string, employeeIds: number[] | null) => {
   if (employeeIds && !employeeIds.length) return;
   const t = await Payroll.sequelize!.transaction();
   try {

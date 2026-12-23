@@ -3,6 +3,8 @@ import Users from "../../models/userModel";
 import Employee from "../../models/employee";
 import { notify } from "./notificationController";
 import { WORKING } from "./workCalendar";
+import { inBranches, readBranchScope } from "../../utils/branchScope";
+import { acrossBranches } from "../../utils/tenant";
 
 /**
  * ຜູ້ອະນຸມັດຜ່ານ app — ພະນັກງານທີ່ຜູກກັບບັນຊີຜູ້ໃຊ້ (tbl_users.employee_id) ແລະ HR ຕິກໃຫ້ສິດແຕ່ລະປະເພດ.
@@ -22,14 +24,14 @@ export const APPROVAL_FLAGS: Record<ApprovalKind, "approve_leave" | "approve_cor
   swap: "approve_overtime",
 };
 
-/** ພະນັກງານທີ່ອະນຸມັດປະເພດນີ້ໄດ້ (ບັນຊີໃຊ້ງານຢູ່ + ພະນັກງານຍັງເຮັດວຽກ) */
-export const approverIds = async (kind: ApprovalKind) => {
+/** ພະນັກງານທີ່ອະນຸມັດປະເພດນີ້ໄດ້ (ບັນຊີໃຊ້ງານຢູ່ + ພະນັກງານຍັງເຮັດວຽກ) — ຫົວໜ້າສາຂາ ສະເພາະຄຳຂໍຂອງສາຂາທີ່ຄຸມ (branchId ຂອງຜູ້ຂໍ) */
+export const approverIds = async (kind: ApprovalKind, branchId: number | null) => {
   const users = await Users.findAll({
     where: { [APPROVAL_FLAGS[kind]]: 1, status: 1, employee_id: { [Op.ne]: null } },
-    attributes: ["employee_id"],
+    attributes: ["employee_id", "branch_scope"],
     include: [{ model: Employee, as: "employee", attributes: ["_uuid"], where: { work_status: WORKING }, required: true }],
   });
-  return [...new Set(users.map((u) => Number(u.employee_id)))];
+  return [...new Set(users.filter((u) => inBranches(readBranchScope(u.branch_scope), branchId)).map((u) => Number(u.employee_id)))];
 };
 
 /**
@@ -38,7 +40,8 @@ export const approverIds = async (kind: ApprovalKind) => {
  */
 export const notifyApprovers = async (kind: ApprovalKind, requesterId: number, requestId: number, title: string, body: string) => {
   try {
-    const ids = (await approverIds(kind)).filter((id) => id !== requesterId);
+    const requester = await acrossBranches(() => Employee.findByPk(requesterId, { attributes: ["_uuid", "branch_id"] }));
+    const ids = (await approverIds(kind, requester?.branch_id ?? null)).filter((id) => id !== requesterId);
     if (!ids.length) return;
     await notify(ids.map((employee_id) => ({
       employee_id,
@@ -58,7 +61,9 @@ export const notifyApprovers = async (kind: ApprovalKind, requesterId: number, r
  * ຫົວໜ້າທີມທີ່ຕ້ອງອະນຸມັດຄຳຂໍຂອງ [employee] ກ່ອນ HR (ລາພັກ, OT, ແລກກະ): ຫົວໜ້າສາຍງານ (ຍັງເຮັດວຽກຢູ່) — ສະເພາະລູກທີມ.
  * ຜູ້ຂໍມີລູກທີມເອງ (ເປັນຫົວໜ້າທີມ) ຫຼື ບໍ່ມີຫົວໜ້າສາຍງານ = null (HR ເລີຍ)
  */
-export const teamLeadOf = async (employee: Pick<Employee, "_uuid" | "reports_to_id">) => {
+export const teamLeadOf = (employee: Pick<Employee, "_uuid" | "reports_to_id">) => acrossBranches(() => findTeamLead(employee));
+
+const findTeamLead = async (employee: Pick<Employee, "_uuid" | "reports_to_id">) => {
   const bossId = Number(employee.reports_to_id) || 0;
   if (!bossId || bossId === Number(employee._uuid)) return null;
   const team = await Employee.count({ where: { reports_to_id: employee._uuid, work_status: WORKING } });

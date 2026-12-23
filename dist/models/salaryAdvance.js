@@ -7,6 +7,7 @@ const sequelize_1 = require("sequelize");
 const database_1 = __importDefault(require("../config/database"));
 const autoSync_1 = require("../utils/autoSync");
 const tenant_1 = require("../utils/tenant");
+const branchScope_1 = require("../utils/branchScope");
 const employee_1 = __importDefault(require("./employee"));
 const treasuryAcount_1 = __importDefault(require("./treasuryAcount"));
 /**
@@ -85,5 +86,6 @@ SalaryAdvance.init({
 SalaryAdvance.belongsTo(employee_1.default, { foreignKey: "employee_id", as: "employee", constraints: false });
 SalaryAdvance.belongsTo(treasuryAcount_1.default, { foreignKey: "account_id", as: "account", constraints: false });
 (0, tenant_1.companyScoped)(SalaryAdvance);
+(0, branchScope_1.branchScoped)(SalaryAdvance);
 (0, autoSync_1.autoSync)(SalaryAdvance);
 exports.default = SalaryAdvance;

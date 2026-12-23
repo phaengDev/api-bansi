@@ -7,6 +7,7 @@ const sequelize_1 = require("sequelize");
 const database_1 = __importDefault(require("../config/database"));
 const autoSync_1 = require("../utils/autoSync");
 const tenant_1 = require("../utils/tenant");
+const branchScope_1 = require("../utils/branchScope");
 /**
  * ກະເພີ່ມ — ເຮັດ 2 ກະໃນມື້ດຽວ (ບໍ່ແມ່ນ OT, ເຊັ່ນ ເຮັດແທນຄົນອື່ນ): 1 ແຖວ ຕໍ່ ຄົນ ຕໍ່ ມື້ (UNIQUE employee_id + work_date),
  * ນອກຈາກກະຫຼັກຂອງມື້ (ຕາຕະລາງກະ / ກະປະຈຳ / ເວລາປົກກະຕິ). ໃຊ້ໄດ້ສະເພາະມື້ເຮັດວຽກ ແລະ ເວລາບໍ່ທັບກັບກະຫຼັກ (shiftController.saveRoster).
@@ -30,5 +31,6 @@ ShiftExtra.init({
     timestamps: true,
 });
 (0, tenant_1.companyScoped)(ShiftExtra);
+(0, branchScope_1.branchScoped)(ShiftExtra);
 (0, autoSync_1.autoSync)(ShiftExtra);
 exports.default = ShiftExtra;

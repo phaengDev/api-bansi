@@ -7,6 +7,7 @@ const sequelize_1 = require("sequelize");
 const database_1 = __importDefault(require("../config/database"));
 const autoSync_1 = require("../utils/autoSync");
 const tenant_1 = require("../utils/tenant");
+const branchScope_1 = require("../utils/branchScope");
 const department_1 = __importDefault(require("./department"));
 const position_1 = __importDefault(require("./position"));
 const hrOption_1 = __importDefault(require("./hrOption"));
@@ -149,5 +150,6 @@ Employee.belongsTo(hrOption_1.default, { foreignKey: "education_level_id", as: "
 Employee.belongsTo(district_1.default, { foreignKey: "district_id", as: "district" });
 Employee.belongsTo(bankModel_1.default, { foreignKey: "bank_id", as: "bank", constraints: false });
 (0, tenant_1.companyScoped)(Employee);
+(0, branchScope_1.branchScoped)(Employee, "employee");
 (0, autoSync_1.autoSync)(Employee);
 exports.default = Employee;

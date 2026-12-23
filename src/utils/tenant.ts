@@ -15,7 +15,11 @@ import { DataTypes, Op, type ModelStatic, type WhereOptions } from "sequelize";
  * tbl_otp, tbl_app_release, tbl_device_token, tbl_typeuser, tbl_welfare_item (ລາຍການສະຫວັດດີການທີ່ເຈົ້າຂອງລະບົບບັນທຶກ)
  */
 
-type TenantContext = { companyId: number | null };
+type TenantContext = {
+  companyId: number | null;
+  /** ສາຂາທີ່ຜູ້ໃຊ້ຂອງ request ນີ້ຈັດການໄດ້ (utils/branchScope) — ບໍ່ມີ / null = ທຸກສາຂາ */
+  branches?: number[] | null;
+};
 
 const store = new AsyncLocalStorage<TenantContext>();
 
@@ -27,6 +31,15 @@ export const runAsCompany = <T>(companyId: number, fn: () => T): T => store.run(
 
 /** ເຮັດ fn ແບບລະບົບ (ບໍ່ກັ່ນບໍລິສັດ) — ໃຊ້ສະເພາະວຽກທີ່ຕ້ອງເຫັນທຸກບໍລິສັດແທ້ໆ */
 export const runAsSystem = <T>(fn: () => T): T => store.run({ companyId: null }, fn);
+
+/** ຂອບເຂດສາຂາຂອງ request ນີ້ — null = ທຸກສາຂາ */
+export const currentBranches = (): number[] | null => store.getStore()?.branches ?? null;
+
+/** ເຮັດ fn ໂດຍເຫັນສະເພາະພະນັກງານຂອງສາຂາເຫຼົ່ານີ້ (null = ທຸກສາຂາ) — ບໍລິສັດຄືເກົ່າ */
+export const runInBranches = <T>(branches: number[] | null, fn: () => T): T => store.run({ companyId: currentCompanyId(), branches }, fn);
+
+/** ເຮັດ fn ໂດຍເຫັນທຸກສາຂາຂອງບໍລິສັດ — ວຽກທີ່ຕ້ອງຮູ້ທັງບໍລິສັດ (ລະຫັດຖັດໄປ, ກວດຊ້ຳ, ຈຳນວນຕາມແພັກເກດ, ຄິດເງິນເດືອນ) */
+export const acrossBranches = <T>(fn: () => T): T => runInBranches(null, fn);
 
 /** ບໍລິສັດປັດຈຸບັນ ຫຼື error (ໃຊ້ໃນບ່ອນທີ່ຕ້ອງມີບໍລິສັດແນ່ນອນ ເຊັ່ນ SQL ດິບ) */
 export const requireCompanyId = (): number => {

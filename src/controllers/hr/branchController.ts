@@ -1,3 +1,4 @@
+import { currentBranches } from "../../utils/tenant";
 import { Request, Response } from "express";
 import { Op, col, fn } from "sequelize";
 import Branch from "../../models/branch";
@@ -17,6 +18,12 @@ import { nextNumber } from "../../queries/numbers";
  * ແລະ ເວລາເຮັດວຽກຂອງສາຂາ (ບໍ່ບັງຄັບ — ບໍ່ຕັ້ງ = ຕາມບໍລິສັດ). ສຳນັກງານໃຫຍ່ = ຂໍ້ມູນບໍລິສັດ (ບໍ່ຢູ່ໃນລາຍການນີ້).
  * ລະຫັດລັບຂອງ QR ບໍ່ອອກທາງລາຍການ — ອ່ານຜ່ານ GET /branch/scan-qr/:id
  */
+
+/** ຫົວໜ້າສາຂາເຫັນສະເພາະສາຂາທີ່ຄຸມ (ສຳນັກງານໃຫຍ່ບໍ່ແມ່ນແຖວ — ໜ້າເວັບຮູ້ຈາກ GET /menu/main branches) */
+const ownBranches = () => {
+  const scope = currentBranches();
+  return scope ? { _uuid: scope } : {};
+};
 
 const text = (value: unknown, max: number) => String(value ?? "").trim().slice(0, max) || null;
 const decimal = (value: unknown) => (value === null || value === undefined ? null : Number(value));
@@ -50,7 +57,7 @@ const staffCounts = async () => {
 export const getBranches = async (_req: Request, res: Response) => {
   try {
     const [rows, counts] = await Promise.all([
-      Branch.findAll({ include: [districtInclude], order: [["sort", "ASC"], ["_uuid", "ASC"]] }),
+      Branch.findAll({ where: ownBranches(), include: [districtInclude], order: [["sort", "ASC"], ["_uuid", "ASC"]] }),
       staffCounts(),
     ]);
     res.status(200).json({ data: rows.map((r) => present(r, counts.get(r._uuid) ?? 0)), head_office: { staff: counts.get(0) ?? 0 } });
@@ -63,6 +70,7 @@ export const getBranches = async (_req: Request, res: Response) => {
 export const getBranchOptions = async (_req: Request, res: Response) => {
   try {
     const rows = await Branch.findAll({
+      where: ownBranches(),
       attributes: ["_uuid", "branch_code", "name", "status"],
       order: [["sort", "ASC"], ["_uuid", "ASC"]],
     });

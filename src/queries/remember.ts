@@ -1,5 +1,5 @@
 import type { Model, ModelStatic } from "sequelize";
-import { currentCompanyId } from "../utils/tenant";
+import { acrossBranches, currentCompanyId } from "../utils/tenant";
 
 /**
  * ຊັ້ນຈຳ — ຂໍ້ມູນນ້ອຍໆ ທີ່ເກືອບທຸກ request ຕ້ອງອ່ານ ແຕ່ນານໆປ່ຽນເທື່ອ (ບັນຊີຜູ້ໃຊ້, ເມນູ, ຕັ້ງຄ່າ) ອ່ານຈາກ DB ເທື່ອດຽວ ແລ້ວໃຊ້ຮ່ວມກັນ.
@@ -37,7 +37,8 @@ export const remember = <A extends (string | number)[], T>(models: ModelStatic<a
     const hit = kept.get(key);
     if (hit && hit.until > Date.now()) return hit.value;
     if (kept.size >= MAX_KEPT) forget();
-    const value = load(...args);
+    // ຄ່າທີ່ຈຳໄວ້ໃຊ້ຮ່ວມກັນທັງບໍລິສັດ — ບໍ່ໃຫ້ຂອບເຂດສາຂາຂອງຜູ້ທີ່ອ່ານກ່ອນ ຕິດມານຳ
+    const value = acrossBranches(() => load(...args));
     kept.set(key, { value, until: Date.now() + seconds * 1000 });
     // ອ່ານບໍ່ສຳເລັດ = ບໍ່ຈຳ (ເທື່ອຕໍ່ໄປອ່ານໃໝ່)
     value.catch(() => kept.get(key)?.value === value && kept.delete(key));

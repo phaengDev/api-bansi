@@ -37,6 +37,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
 };
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.getPayrollTaxReport = exports.getPayrollForAccounting = exports.returnPayroll = exports.recallPayroll = exports.submitPayroll = exports.unpayPayroll = exports.payPayroll = exports.getPayrollExpenseDefault = exports.deletePayroll = exports.deletePayrollLine = exports.setPayrollRate = exports.updatePayrollLine = exports.previewPayrollLine = exports.syncDraftPayrolls = exports.syncDraftPayrollForDates = exports.syncDraftPayroll = exports.recalcPayroll = exports.createPayroll = exports.getPayrollCycle = exports.getPayroll = exports.getMyPayrollPreview = exports.getMyPayslips = exports.getPayrolls = exports.savePayrollSetting = exports.getPayrollSetting = void 0;
+const tenant_1 = require("../../utils/tenant");
 const moment_1 = __importDefault(require("moment"));
 const sequelize_1 = require("sequelize");
 const payroll_1 = __importStar(require("../../models/payroll"));
@@ -940,7 +941,11 @@ const recompute = async (line, manual, payroll, t) => {
  * ຄ່າທີ່ປ້ອນເອງຢູ່ຄືເກົ່າ. ຄົນທີ່ສະກຸນເງິນເດືອນປ່ຽນ ຍ້າຍໄປໃບຮ່າງຂອງສະກຸນໃໝ່ (ໃບຮ່າງທີ່ບໍ່ເຫຼືອໃຜຍ້ອນການຍ້າຍ = ລຶບ).
  * ບໍ່ມີໃບຮ່າງ / ໃບຈ່າຍແລ້ວ = ບໍ່ເຮັດຫຍັງ. ບໍ່ throw — ວຽກຫຼັກບັນທຶກແລ້ວ, HR ຍັງກົດຄິດໄລ່ໃໝ່ໄດ້
  */
-const syncDraftPayroll = async (period, employeeIds = null) => {
+const syncDraftPayroll = (period, employeeIds = null) => 
+// ໃບເງິນເດືອນເປັນຂອງທັງບໍລິສັດ — ຄິດຄືນຄົບທຸກຄົນ ເຖິງວ່າຫົວໜ້າສາຂາເປັນຜູ້ແກ້ຂໍ້ມູນ
+(0, tenant_1.acrossBranches)(() => syncDraft(period, employeeIds));
+exports.syncDraftPayroll = syncDraftPayroll;
+const syncDraft = async (period, employeeIds) => {
     if (employeeIds && !employeeIds.length)
         return;
     const t = await payroll_1.default.sequelize.transaction();
@@ -1007,7 +1012,6 @@ const syncDraftPayroll = async (period, employeeIds = null) => {
         console.error("❌ syncDraftPayroll:", error);
     }
 };
-exports.syncDraftPayroll = syncDraftPayroll;
 /** ໃບຮ່າງຂອງຮອບທີ່ວັນທີເຫຼົ່ານີ້ຢູ່ (ຫຼັງວັນຕັດຮອບ = ເດືອນຖັດໄປ; ລາພັກຂ້າມຮອບ, ວັນພັກຫຼາຍວັນ) */
 const syncDraftPayrollForDates = async (dates, employeeIds = null) => {
     try {

@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.ownCompanyWhere = exports.companySql = exports.companyScoped = exports.companyScopedModels = exports.isCompanyScoped = exports.requireCompanyId = exports.runAsSystem = exports.runAsCompany = exports.currentCompanyId = void 0;
+exports.ownCompanyWhere = exports.companySql = exports.companyScoped = exports.companyScopedModels = exports.isCompanyScoped = exports.requireCompanyId = exports.acrossBranches = exports.runInBranches = exports.currentBranches = exports.runAsSystem = exports.runAsCompany = exports.currentCompanyId = void 0;
 const node_async_hooks_1 = require("node:async_hooks");
 const sequelize_1 = require("sequelize");
 const store = new node_async_hooks_1.AsyncLocalStorage();
@@ -13,6 +13,15 @@ exports.runAsCompany = runAsCompany;
 /** ເຮັດ fn ແບບລະບົບ (ບໍ່ກັ່ນບໍລິສັດ) — ໃຊ້ສະເພາະວຽກທີ່ຕ້ອງເຫັນທຸກບໍລິສັດແທ້ໆ */
 const runAsSystem = (fn) => store.run({ companyId: null }, fn);
 exports.runAsSystem = runAsSystem;
+/** ຂອບເຂດສາຂາຂອງ request ນີ້ — null = ທຸກສາຂາ */
+const currentBranches = () => store.getStore()?.branches ?? null;
+exports.currentBranches = currentBranches;
+/** ເຮັດ fn ໂດຍເຫັນສະເພາະພະນັກງານຂອງສາຂາເຫຼົ່ານີ້ (null = ທຸກສາຂາ) — ບໍລິສັດຄືເກົ່າ */
+const runInBranches = (branches, fn) => store.run({ companyId: (0, exports.currentCompanyId)(), branches }, fn);
+exports.runInBranches = runInBranches;
+/** ເຮັດ fn ໂດຍເຫັນທຸກສາຂາຂອງບໍລິສັດ — ວຽກທີ່ຕ້ອງຮູ້ທັງບໍລິສັດ (ລະຫັດຖັດໄປ, ກວດຊ້ຳ, ຈຳນວນຕາມແພັກເກດ, ຄິດເງິນເດືອນ) */
+const acrossBranches = (fn) => (0, exports.runInBranches)(null, fn);
+exports.acrossBranches = acrossBranches;
 /** ບໍລິສັດປັດຈຸບັນ ຫຼື error (ໃຊ້ໃນບ່ອນທີ່ຕ້ອງມີບໍລິສັດແນ່ນອນ ເຊັ່ນ SQL ດິບ) */
 const requireCompanyId = () => {
     const id = (0, exports.currentCompanyId)();

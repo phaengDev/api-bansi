@@ -4,6 +4,8 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
 };
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.decideLeaveAsLead = exports.rejectLeave = exports.revokeLeave = exports.approveLeave = exports.createLeave = exports.getLeaveBalance = exports.getLeaves = exports.downloadLeaveFile = exports.openLeaveFile = exports.getMyLeaveFileLink = exports.getMyLeaveFile = exports.cancelMyLeave = exports.createMyLeave = exports.getMyLeaves = exports.setLeaveQuota = exports.getLeaveQuota = exports.lateLeaveLeftOf = exports.leaveBalances = exports.balancesOf = exports.leaveSpanText = exports.leaveDaysOf = exports.halfDayOf = exports.leaveFileInclude = exports.leadInclude = exports.LEAD_REJECTED = exports.LEAD_APPROVED = exports.LEAD_WAITING = void 0;
+const branchScope_1 = require("../../utils/branchScope");
+const tenant_1 = require("../../utils/tenant");
 const approvers_1 = require("./approvers");
 const crypto_1 = require("crypto");
 const path_1 = __importDefault(require("path"));
@@ -733,7 +735,10 @@ const openableFile = async (req) => {
     if (Number(file.leave?.lead_id) === Number(self.employee._uuid))
         return file;
     const approver = await (0, session_1.accountOfEmployee)(self.employee._uuid);
-    return approver && Number(approver.approve_leave) === 1 ? file : null;
+    if (!approver || Number(approver.approve_leave) !== 1)
+        return null;
+    // ຫົວໜ້າສາຂາ ເປີດໄດ້ສະເພາະໃບລາຂອງສາຂາທີ່ຄຸມ
+    return (0, tenant_1.runInBranches)((0, branchScope_1.readBranchScope)(approver.branch_scope), () => leaveFile_1.default.findByPk(file._uuid));
 };
 /** GET /leave/me/file/:id — ໄຟລ໌ໃບລາ (app ສະແດງຮູບໃນແອັບ) */
 const getMyLeaveFile = async (req, res) => {

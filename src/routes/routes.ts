@@ -308,12 +308,14 @@ router.put("/currency/:id", requirePermission("updates"), updateCurrency);
 router.post("/currency/mt", requirePermission("updates"), updateCurrencyMt);
 
 // ========= ບັນຊີຜູ້ໃຊ້ — ສິດກວດຈາກ tbl_users (requirePermission); ປ່ຽນລະຫັດ: ຕົນເອງ (ໃສ່ລະຫັດເກົ່າ) ຫຼື ມີສິດແກ້ໄຂ
-router.post("/user/create", requirePermission("creates"), createUser);
-router.post("/user/fetch", getUsers);
-router.get("/user/:id", getUserById);
+// ຈັດການບັນຊີຜູ້ໃຊ້ = ຕ້ອງມີເມນູ ຕັ້ງຄ່າຂໍ້ມູນພື້ນຖານ ນຳ (ບໍ່ດັ່ງນັ້ນ ຜູ້ມີສິດແກ້ໄຂທຸກຄົນ ເພີ່ມສິດໃຫ້ຕົນເອງຜ່ານ API ໄດ້)
+const userAdmin = requireMenu(USER_ADMIN_MENU_PATH, "ທ່ານບໍ່ມີສິດຈັດການຜູ້ໃຊ້ລະບົບ");
+router.post("/user/create", userAdmin, requirePermission("creates"), createUser);
+router.post("/user/fetch", userAdmin, getUsers);
+router.get("/user/:id", userAdmin, getUserById);
 router.put("/user/password/:id", AUDIT.userPassword, updatePassword);
-router.put("/user/:id", requirePermission("updates"), AUDIT.userUpdate, updateUser);
-router.delete("/user/:id", requirePermission("deletes"), AUDIT.userDelete, deleteUser);
+router.put("/user/:id", userAdmin, requirePermission("updates"), AUDIT.userUpdate, updateUser);
+router.delete("/user/:id", userAdmin, requirePermission("deletes"), AUDIT.userDelete, deleteUser);
 
 // ========= ທະນາຄານ — ໂລໂກ້ field "logo" ຫຼື "logos"
 router.post("/bank/create", requirePermission("creates"), createUpload('logo').fields([{ name: "logo", maxCount: 1 }, { name: "logos", maxCount: 1 }]), createBank);

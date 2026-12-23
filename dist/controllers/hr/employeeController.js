@@ -82,7 +82,10 @@ const payTerms_1 = require("./payTerms");
 const payCycle_1 = require("./payCycle");
 const payCurrency_2 = require("./payCurrency");
 const tenant_1 = require("../../utils/tenant");
+const branchScope_1 = require("../../utils/branchScope");
 const numbers_1 = require("../../queries/numbers");
+const permission_1 = require("../../middleware/permission");
+const userScope_1 = require("../userScope");
 /**
  * ພະນັກງານ — ຂໍ້ມູນສ່ວນຕົວ, ວຽກ (ພະແນກ / ຕຳແໜ່ງ / ວັນເຂົ້າວຽກ / ເງິນເດືອນ), ທີ່ຢູ່, ຮູບ ແລະ ເອກະສານຄັດຕິດ.
  * ລາອອກ (work_status 2) = ປິດບັນຊີຜູ້ໃຊ້ທີ່ຜູກໄວ້ ແລະ ຍົກເລີກຄຳຮ້ອງທີ່ຍັງຄ້າງ (ລາພັກ, ແຈ້ງລືມສະແກນ, ເບີກເງິນທີ່ຍັງບໍ່ໄດ້ຈ່າຍ) ໃຫ້ອັດຕະໂນມັດ;
@@ -174,7 +177,7 @@ const findFull = async (id) => {
 };
 exports.findFull = findFull;
 /** ລະຫັດຕໍ່ໄປ EMP-0001, EMP-0002… (ເລກທ້າຍທີ່ໃຫຍ່ສຸດ + 1) */
-const nextCode = () => (0, numbers_1.nextNumber)(employee_1.default, "emp_code", CODE_PREFIX, 4);
+const nextCode = () => (0, tenant_1.acrossBranches)(() => (0, numbers_1.nextNumber)(employee_1.default, "emp_code", CODE_PREFIX, 4));
 /** GET /employee/fetch — ທຸກຄົນ (ລະຫັດນ້ອຍກ່ອນ) + ພະແນກ, ຕຳແໜ່ງ, ທີ່ຢູ່, ລາຍການເອກະສານ, ບັນຊີຜູ້ໃຊ້ */
 const getEmployees = async (_req, res) => {
     try {
@@ -338,7 +341,7 @@ const parseInput = async (body, existing, directEdit = false) => {
     if (has("emp_code")) {
         const code = String(body.emp_code ?? "").trim().toUpperCase().slice(0, 30);
         if (code) {
-            const taken = await employee_1.default.count({ where: { emp_code: code, ...(existing ? { _uuid: { [sequelize_1.Op.ne]: existing._uuid } } : {}) } });
+            const taken = await (0, tenant_1.acrossBranches)(() => employee_1.default.count({ where: { emp_code: code, ...(existing ? { _uuid: { [sequelize_1.Op.ne]: existing._uuid } } : {}) } }));
             if (taken)
                 return { error: `ລະຫັດ ${code} ມີແລ້ວ` };
             input.emp_code = code;
@@ -436,6 +439,14 @@ const parseInput = async (body, existing, directEdit = false) => {
                 return { error: "ສາຂານີ້ຖືກປິດແລ້ວ" };
         }
         input.branch_id = branchId;
+    }
+    // ຫົວໜ້າສາຂາ: ເພີ່ມ / ຍ້າຍ ພະນັກງານໄດ້ສະເພາະໃນສາຂາທີ່ຕົນຄຸມ (ຄຸມສາຂາດຽວ = ໃສ່ໃຫ້ເອງ)
+    const scope = (0, tenant_1.currentBranches)();
+    if (scope) {
+        if (!existing && !has("branch_id") && scope.length === 1)
+            input.branch_id = scope[0] || null;
+        if (!(0, branchScope_1.inBranches)(scope, "branch_id" in input ? input.branch_id : existing?.branch_id))
+            return { error: "ກະລຸນາເລືອກສາຂາທີ່ທ່ານຄຸມ" };
     }
     if (has("scan_any_branch"))
         input.scan_any_branch = Number(body.scan_any_branch) === 1 ? 1 : 0;
@@ -625,6 +636,11 @@ const resetAppPassword = async (req, res) => {
             res.status(404).json({ message: "ບໍ່ພົບພະນັກງານ" });
             return;
         }
+        const higher = await (0, userScope_1.higherAccountError)(await (0, permission_1.currentUser)(req), Number(row._uuid));
+        if (higher) {
+            res.status(403).json({ message: higher });
+            return;
+        }
         await row.update({ app_password: bcryptjs_1.default.hashSync(hrHelpers_1.DEFAULT_APP_PASSWORD, 10), must_change_password: 1, updatedAt: new Date() });
         res.status(200).json({ message: "Successfully reset app password", data: await (0, exports.findFull)(row._uuid) });
     }
@@ -646,6 +662,13 @@ const updateEmployee = async (req, res) => {
         if ("error" in input) {
             discardProfile(req);
             res.status(400).json({ message: input.error });
+            return;
+        }
+        // ລາອອກ = ປິດບັນຊີຜູ້ໃຊ້ທີ່ຜູກໄວ້ — ຫົວໜ້າສາຂາປິດບັນຊີທີ່ໃຫຍ່ກວ່າຕົນເອງບໍ່ໄດ້
+        const higher = input.work_status === RESIGNED && Number(row.work_status) !== RESIGNED ? await (0, userScope_1.higherAccountError)(await (0, permission_1.currentUser)(req), Number(row._uuid)) : null;
+        if (higher) {
+            discardProfile(req);
+            res.status(403).json({ message: higher });
             return;
         }
         // ລາອອກ → ກັບມາເຮັດວຽກ = ນັບເປັນພະນັກງານເພີ່ມ

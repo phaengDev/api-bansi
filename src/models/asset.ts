@@ -2,6 +2,7 @@ import { DataTypes, Model } from "sequelize";
 import sequelize from "../config/database";
 import { autoSync } from "../utils/autoSync";
 import { companyScoped } from "../utils/tenant";
+import { branchScoped } from "../utils/branchScope";
 import Employee from "./employee";
 
 /**
@@ -245,3 +246,5 @@ for (const model of [AssetItem, AssetIssue, AssetRequest, AssetSetting, AssetCat
   companyScoped(model);
   autoSync(model);
 }
+branchScoped(AssetIssue);
+branchScoped(AssetRequest);

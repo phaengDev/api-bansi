@@ -7,6 +7,7 @@ const sequelize_1 = require("sequelize");
 const database_1 = __importDefault(require("../config/database"));
 const autoSync_1 = require("../utils/autoSync");
 const tenant_1 = require("../utils/tenant");
+const branchScope_1 = require("../utils/branchScope");
 const employee_1 = __importDefault(require("./employee"));
 const leaveType_1 = __importDefault(require("./leaveType"));
 /**
@@ -99,5 +100,6 @@ LeaveRequest.belongsTo(employee_1.default, { foreignKey: "employee_id", as: "emp
 LeaveRequest.belongsTo(leaveType_1.default, { foreignKey: "leave_type_id", as: "type", constraints: false });
 LeaveRequest.belongsTo(employee_1.default, { foreignKey: "lead_id", as: "lead", constraints: false });
 (0, tenant_1.companyScoped)(LeaveRequest);
+(0, branchScope_1.branchScoped)(LeaveRequest);
 (0, autoSync_1.autoSync)(LeaveRequest);
 exports.default = LeaveRequest;

@@ -7,6 +7,7 @@ const sequelize_1 = require("sequelize");
 const database_1 = __importDefault(require("../config/database"));
 const autoSync_1 = require("../utils/autoSync");
 const tenant_1 = require("../utils/tenant");
+const branchScope_1 = require("../utils/branchScope");
 const leaveRequest_1 = __importDefault(require("./leaveRequest"));
 /**
  * ໃບລາ / ເອກະສານຄັດຕິດຂອງຄຳຂໍລາພັກ (ພະນັກງານແນບໃນ app ຕອນຂໍລາ: ສະແກນ, ຖ່າຍຮູບ, ຮູບ ຫຼື PDF) — ສູງສຸດ 5 ໄຟລ໌ຕໍ່ຄຳຂໍ.
@@ -58,5 +59,6 @@ LeaveFile.init({
 leaveRequest_1.default.hasMany(LeaveFile, { foreignKey: "leave_id", as: "files", constraints: false });
 LeaveFile.belongsTo(leaveRequest_1.default, { foreignKey: "leave_id", as: "leave", constraints: false });
 (0, tenant_1.companyScoped)(LeaveFile);
+(0, branchScope_1.branchScoped)(LeaveFile, "leave_id");
 (0, autoSync_1.autoSync)(LeaveFile);
 exports.default = LeaveFile;

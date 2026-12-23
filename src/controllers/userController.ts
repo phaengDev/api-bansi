@@ -11,7 +11,11 @@ import { decodeId, sendError } from "./bansi/bansiHelpers";
 import { currentUser, hasPermission } from "../middleware/permission";
 import { profileUrl } from "./hr/hrHelpers";
 import { runAsSystem } from "../utils/tenant";
-import { parseMenuAccess, readMenuAccess, userAdminMenuId } from "./menuController";
+import { USER_ADMIN_MENU_PATH, parseMenuAccess, readMenuAccess, userAdminMenuId } from "./menuController";
+import { hasMenu } from "../middleware/menuAccess";
+import Branch from "../models/branch";
+import { HEAD_OFFICE, readBranchScope } from "../utils/branchScope";
+import { NOT_MANAGEABLE, USER_APPROVALS, USER_FLAGS, branchActor, branchUserError, canManageUser, type BranchActor } from "./userScope";
 
 /**
  * ບັນຊີຜູ້ໃຊ້ (tbl_users) — ເບີໂທ = ຊື່ເຂົ້າລະບົບ (ບໍ່ຊ້ຳ), ລະຫັດຜ່ານເກັບເປັນ bcrypt hash ແລະ ບໍ່ສົ່ງອອກຈາກ API.
@@ -20,6 +24,9 @@ import { parseMenuAccess, readMenuAccess, userAdminMenuId } from "./menuControll
  * ຕົນເອງປິດບັນຊີ, ຖອນສິດແກ້ໄຂ ຫຼື ລຶບບັນຊີຂອງຕົນເອງບໍ່ໄດ້ (ກັນລັອກຕົວເອງອອກຈາກລະບົບ).
  * ສິດອະນຸມັດຜ່ານ app (approve_leave / approve_correction / approve_advance / approve_movement / approve_asset / approve_overtime: 1 ໄດ້, 0 ບໍ່ໄດ້) ໃຊ້ໄດ້ສະເພາະບັນຊີທີ່ຜູກພະນັກງານ —
  * ບໍ່ຜູກ / ຖອນການຜູກ = ລ້າງເປັນ 0.
+ * ຂອບເຂດສາຂາ (branch_scope): null = ທຸກສາຂາ (admin ຫຼັກ), array ຂອງ tbl_branch._uuid (0 = ສຳນັກງານໃຫຍ່) = ຫົວໜ້າສາຂາ;
+ * ຈຳກັດບັນຊີຂອງຕົນເອງບໍ່ໄດ້ (ຈຶ່ງມີ admin ຫຼັກຢ່າງໜ້ອຍ 1 ບັນຊີສະເໝີ).
+ * ຫົວໜ້າສາຂາຈັດການໄດ້ສະເພາະບັນຊີຂອງພະນັກງານໃນສາຂາຕົນເອງ ແລະ ໃຫ້ສິດບໍ່ເກີນຕົນເອງ (./userScope); can_manage ບອກໜ້າເວັບ.
  * ເມນູທີ່ໃຊ້ໄດ້ (menu_access): null = ທຸກເມນູ, array ຂອງ tbl_main_menu._uuid = ສະເພາະເມນູນັ້ນ (ສົ່ງອອກເປັນ array ຫຼື null);
  * ບັນຊີຂອງຕົນເອງຕ້ອງມີເມນູ ຕັ້ງຄ່າຂໍ້ມູນພື້ນຖານ ສະເໝີ (ບ່ອນຈັດການຜູ້ໃຊ້)
  */
@@ -28,8 +35,8 @@ const ALLOW = 1;
 const DENY = 2;
 const MIN_PASSWORD = 6;
 const PHONE = /^\+?\d{6,20}$/;
-const FLAGS = ["creates", "updates", "deletes"] as const;
-const APPROVALS = ["approve_leave", "approve_correction", "approve_advance", "approve_movement", "approve_asset", "approve_overtime"] as const;
+const FLAGS = USER_FLAGS;
+const APPROVALS = USER_APPROVALS;
 
 const includeAll = [
   { model: TypeUser, as: "typeuser", attributes: ["_uuid", "names"] },
@@ -46,11 +53,24 @@ const present = (user: Users) => {
   return {
     ...r,
     menu_access: readMenuAccess(r.menu_access),
+    branch_scope: readBranchScope(r.branch_scope),
     employee: r.employee && { ...r.employee, profile_url: profileUrl(r.employee.profile) },
   };
 };
 
 const findFull = (id: number | string) => Users.findByPk(id, { include: includeAll });
+
+/** present + ຜູ້ເອີ້ນແກ້ບັນຊີນີ້ໄດ້ບໍ */
+const presentFor = async (actor: BranchActor | null, user: Users) => ({ ...present(user), can_manage: await canManageUser(actor, user) });
+
+const actorOf = async (req: Request) => branchActor(await currentUser(req));
+
+/** ບັນຊີທີ່ຫົວໜ້າສາຂາເຫັນ: ຂອງພະນັກງານໃນສາຂາ (Employee ຖືກກັ່ນຕາມສາຂາແລ້ວ) ແລະ ຂອງຕົນເອງ */
+const visibleWhere = async (actor: BranchActor | null) => {
+  if (!actor) return {};
+  const employees = await Employee.findAll({ attributes: ["_uuid"], raw: true });
+  return { [Op.or]: [{ user_uuid: actor.account.user_uuid }, { employee_id: { [Op.in]: employees.map((e) => e._uuid) } }] };
+};
 
 const selfId = (req: Request) => Number(req.user?.sub);
 
@@ -71,6 +91,7 @@ type UserInput = Partial<{
   approve_overtime: number;
   credit_approve_limit: number | null;
   menu_access: string | null;
+  branch_scope: string | null;
 }>;
 
 /** ບໍ່ມີພະນັກງານທີ່ຜູກ = ອະນຸມັດຜ່ານ app ບໍ່ໄດ້ (app ລັອກອິນດ້ວຍພະນັກງານ) */
@@ -79,8 +100,19 @@ const dropApprovalsIfUnlinked = (input: UserInput, employeeId: number | null | u
   return { ...input, ...Object.fromEntries(APPROVALS.map((flag) => [flag, 0])) };
 };
 
+/** null = ທຸກສາຂາ; array = ສາຂາຂອງບໍລິສັດນີ້ (0 = ສຳນັກງານໃຫຍ່) ຢ່າງໜ້ອຍ 1 ແຫ່ງ */
+const parseBranchScope = async (input: unknown): Promise<{ value: string | null } | { error: string }> => {
+  if (input === null) return { value: null };
+  if (!Array.isArray(input)) return { error: "ຂອບເຂດສາຂາບໍ່ຖືກຕ້ອງ" };
+  const ids = [...new Set(input.map(Number))].sort((a, b) => a - b);
+  if (!ids.length) return { error: "ກະລຸນາເລືອກສາຂາທີ່ຜູ້ໃຊ້ນີ້ຄຸມ ຢ່າງໜ້ອຍ 1 ແຫ່ງ" };
+  const branches = ids.filter((id) => id !== HEAD_OFFICE);
+  if (ids.some((id) => !Number.isInteger(id) || id < 0) || (await Branch.count({ where: { _uuid: branches } })) !== branches.length) return { error: "ບໍ່ພົບສາຂາທີ່ເລືອກ" };
+  return { value: JSON.stringify(ids) };
+};
+
 /** ເອົາສະເພາະຖັນທີ່ແກ້ໄດ້ ແລະ ກວດຄ່າ — ລະຫັດຜ່ານບໍ່ຜ່ານທາງນີ້ (ໃຊ້ /user/password/:id) */
-const parseInput = async (body: any, exceptId?: number): Promise<UserInput | { error: string }> => {
+const parseInput = async (body: any, exceptId?: number, actor: BranchActor | null = null): Promise<UserInput | { error: string }> => {
   const input: UserInput = {};
   if (body.user_name !== undefined) {
     const name = String(body.user_name ?? "").trim();
@@ -106,7 +138,7 @@ const parseInput = async (body: any, exceptId?: number): Promise<UserInput | { e
     const employeeId = Number(body.employee_id) || null;
     if (employeeId) {
       const employee = await Employee.findByPk(employeeId, { attributes: ["_uuid"] });
-      if (!employee) return { error: "ບໍ່ພົບພະນັກງານທີ່ເລືອກ" };
+      if (!employee) return { error: actor ? "ພະນັກງານນີ້ບໍ່ໄດ້ຢູ່ໃນສາຂາຂອງທ່ານ" : "ບໍ່ພົບພະນັກງານທີ່ເລືອກ" };
       const linked = await Users.findOne({
         where: { employee_id: employeeId, ...(exceptId ? { user_uuid: { [Op.ne]: exceptId } } : {}) },
         attributes: ["user_name"],
@@ -123,25 +155,32 @@ const parseInput = async (body: any, exceptId?: number): Promise<UserInput | { e
     if (body[flag] !== undefined) input[flag] = Number(body[flag]) === 1 || body[flag] === true ? 1 : 0;
   }
   // ວົງເງິນອະນຸມັດສິນເຊື່ອ (ກີບ): ຫວ່າງ = ບໍ່ຈຳກັດ
-  if (body.credit_approve_limit !== undefined) {
+  if (body.credit_approve_limit !== undefined && !actor) {
     const raw = body.credit_approve_limit;
     const limit = raw === null || raw === "" ? null : Number(String(raw).replace(/,/g, ""));
     if (limit !== null && !(limit >= 0)) return { error: "ວົງເງິນອະນຸມັດສິນເຊື່ອຕ້ອງເປັນຕົວເລກ" };
     input.credit_approve_limit = limit;
   }
   if (body.menu_access !== undefined) {
-    const access = await parseMenuAccess(body.menu_access);
+    // ຫົວໜ້າສາຂາໃຫ້ "ທຸກເມນູ" ບໍ່ໄດ້ — null = ເມນູທີ່ຕົນເອງມີ
+    const access = await parseMenuAccess(actor && body.menu_access === null ? actor.menuIds : body.menu_access);
     if ("error" in access) return { error: access.error };
     input.menu_access = access.value;
+  }
+  if (body.branch_scope !== undefined) {
+    const scope = await parseBranchScope(body.branch_scope);
+    if ("error" in scope) return { error: scope.error };
+    input.branch_scope = scope.value;
   }
   return input;
 };
 
 /** POST /user/fetch — ທຸກບັນຊີ (ບໍ່ມີລະຫັດຜ່ານ) + ປະເພດ + ພະນັກງານທີ່ຜູກ */
-export const getUsers = async (_req: Request, res: Response) => {
+export const getUsers = async (req: Request, res: Response) => {
   try {
-    const rows = await Users.findAll({ include: includeAll, order: [["user_uuid", "ASC"]] });
-    res.status(200).json({ data: rows.map(present), total: rows.length });
+    const actor = await actorOf(req);
+    const rows = await Users.findAll({ where: await visibleWhere(actor), include: includeAll, order: [["user_uuid", "ASC"]] });
+    res.status(200).json({ data: await Promise.all(rows.map((row) => presentFor(actor, row))), total: rows.length });
   } catch (error) {
     sendError(res, error, "Failed to fetch users");
   }
@@ -156,13 +195,20 @@ export const createUser = async (req: Request, res: Response) => {
       res.status(400).json({ message: `ລະຫັດຜ່ານຕ້ອງມີຢ່າງໜ້ອຍ ${MIN_PASSWORD} ຕົວ` });
       return;
     }
-    const input = await parseInput({ status: 1, creates: DENY, updates: DENY, deletes: DENY, ...body });
+    const actor = await actorOf(req);
+    const defaults = { status: 1, creates: DENY, updates: DENY, deletes: DENY, ...(actor ? { branch_scope: actor.branches, menu_access: actor.menuIds } : {}) };
+    const input = await parseInput({ ...defaults, ...body }, undefined, actor);
     if ("error" in input) {
       res.status(400).json({ message: input.error });
       return;
     }
     if (!input.user_name || !input.phones || !input.type_user) {
       res.status(400).json({ message: "ກະລຸນາປ້ອນຊື່, ເບີໂທ ແລະ ເລືອກປະເພດຜູ້ໃຊ້" });
+      return;
+    }
+    const refused = actor && (await branchUserError(actor, input));
+    if (refused) {
+      res.status(403).json({ message: refused });
       return;
     }
     const overLimit = input.status === 0 ? null : await seatLimitMessage(req, "users");
@@ -176,7 +222,7 @@ export const createUser = async (req: Request, res: Response) => {
       password: await bcrypt.hash(password, 10),
     });
     const saved = await findFull(row.user_uuid);
-    res.status(200).json({ message: "User created successfully", data: saved && present(saved) });
+    res.status(200).json({ message: "User created successfully", data: saved && (await presentFor(actor, saved)) });
   } catch (error) {
     sendError(res, error, "Failed to create user");
   }
@@ -185,12 +231,13 @@ export const createUser = async (req: Request, res: Response) => {
 /** GET /user/:id */
 export const getUserById = async (req: Request<{ id: string }>, res: Response) => {
   try {
-    const user = await findFull(decodeId(req));
+    const actor = await actorOf(req);
+    const user = await Users.findOne({ where: { [Op.and]: [{ user_uuid: decodeId(req) }, await visibleWhere(actor)] }, include: includeAll });
     if (!user) {
       res.status(404).json({ message: "ບໍ່ພົບຜູ້ໃຊ້" });
       return;
     }
-    res.status(200).json({ data: present(user) });
+    res.status(200).json({ data: await presentFor(actor, user) });
   } catch (error) {
     sendError(res, error, "Failed to fetch user");
   }
@@ -205,13 +252,27 @@ export const updateUser = async (req: Request<{ id: string }>, res: Response) =>
       res.status(404).json({ message: "ບໍ່ພົບຜູ້ໃຊ້" });
       return;
     }
-    const input = await parseInput(req.body || {}, id);
+    const actor = await actorOf(req);
+    if (!(await canManageUser(actor, row))) {
+      res.status(403).json({ message: NOT_MANAGEABLE });
+      return;
+    }
+    const input = await parseInput(req.body || {}, id, actor);
     if ("error" in input) {
       res.status(400).json({ message: input.error });
       return;
     }
+    const refused = actor && (await branchUserError(actor, { ...row.get({ plain: true }), ...input }));
+    if (refused) {
+      res.status(403).json({ message: refused });
+      return;
+    }
     if (id === selfId(req) && (input.status === 0 || input.updates === DENY)) {
       res.status(400).json({ message: "ປິດບັນຊີ ຫຼື ຖອນສິດແກ້ໄຂ ຂອງຕົນເອງບໍ່ໄດ້" });
+      return;
+    }
+    if (id === selfId(req) && input.branch_scope) {
+      res.status(400).json({ message: "ຈຳກັດສາຂາຂອງບັນຊີຕົນເອງບໍ່ໄດ້ — ໃຫ້ admin ຫຼັກຄົນອື່ນເປັນຜູ້ຕັ້ງ" });
       return;
     }
     if (id === selfId(req) && input.menu_access) {
@@ -232,7 +293,7 @@ export const updateUser = async (req: Request<{ id: string }>, res: Response) =>
     const linked = input.employee_id !== undefined ? input.employee_id : row.employee_id;
     await row.update({ ...dropApprovalsIfUnlinked(input, linked), updatedAt: new Date() } as any);
     const saved = await findFull(id);
-    res.status(200).json({ message: "User updated successfully", data: saved && present(saved) });
+    res.status(200).json({ message: "User updated successfully", data: saved && (await presentFor(actor, saved)) });
   } catch (error) {
     sendError(res, error, "Failed to update user");
   }
@@ -258,9 +319,16 @@ export const updatePassword = async (req: Request<{ id: string }>, res: Response
         res.status(400).json({ message: "ລະຫັດຜ່ານປັດຈຸບັນບໍ່ຖືກຕ້ອງ" });
         return;
       }
-    } else if (!hasPermission(actor, "updates")) {
+    } else if (!hasPermission(actor, "updates") || !(await hasMenu(req, USER_ADMIN_MENU_PATH))) {
       res.status(403).json({ message: "ທ່ານບໍ່ມີສິດປ່ຽນລະຫັດຜ່ານຂອງຜູ້ໃຊ້ອື່ນ" });
       return;
+    } else {
+      const limited = await branchActor(actor);
+      const target = limited && (await Users.findByPk(id));
+      if (target && !(await canManageUser(limited, target))) {
+        res.status(403).json({ message: NOT_MANAGEABLE });
+        return;
+      }
     }
     const password = String(req.body?.password ?? "");
     if (password.length < MIN_PASSWORD) {
@@ -287,6 +355,12 @@ export const deleteUser = async (req: Request<{ id: string }>, res: Response) =>
     const id = Number(decodeId(req));
     if (id === selfId(req)) {
       res.status(400).json({ message: "ລຶບບັນຊີຂອງຕົນເອງບໍ່ໄດ້" });
+      return;
+    }
+    const actor = await actorOf(req);
+    const target = actor && (await Users.findByPk(id));
+    if (target && !(await canManageUser(actor, target))) {
+      res.status(403).json({ message: NOT_MANAGEABLE });
       return;
     }
     const deleted = await Users.destroy({ where: { user_uuid: id } });

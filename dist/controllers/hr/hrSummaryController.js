@@ -37,6 +37,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
 };
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.getSalaryHistory = exports.getEmployeeSummary = exports.getHrPending = exports.getExpiring = exports.expiringItems = void 0;
+const tenant_1 = require("../../utils/tenant");
 const moment_1 = __importDefault(require("moment"));
 const employee_1 = __importDefault(require("../../models/employee"));
 const leaveRequest_1 = __importDefault(require("../../models/leaveRequest"));
@@ -128,10 +129,11 @@ const getHrPending = async (_req, res) => {
             attendanceRequest_1.default.count({ where: { status: PENDING } }),
             (0, advanceController_1.advancePendingCounts)(),
             (0, exports.expiringItems)(),
-            (0, companyDocumentController_1.companyDocsDue)(),
+            // ເອກະສານບໍລິສັດ / ການປະເມີນ = ຂອງ admin ຫຼັກ (ຫົວໜ້າສາຂາບໍ່ມີເມນູ)
+            (0, tenant_1.currentBranches)() ? 0 : (0, companyDocumentController_1.companyDocsDue)(),
             (0, movementController_1.pendingMovements)(),
             (0, resignationController_1.pendingResignations)(),
-            (0, appraisalController_1.pendingAppraisals)(),
+            (0, tenant_1.currentBranches)() ? 0 : (0, appraisalController_1.pendingAppraisals)(),
             // ຄຳຂໍເບີກຊັບສິນ: ລໍຖ້າອະນຸມັດ + ອະນຸມັດແລ້ວ ລໍ HR ເບີກໃຫ້
             asset_1.AssetRequest.count({ where: { status: { [sequelize_1.Op.in]: [asset_1.REQUEST_PENDING, asset_1.REQUEST_APPROVED] } } }),
             // ຄຳຂໍ OT / ແລກກະ ທີ່ HR ຕັດສິນໄດ້ດຽວນີ້ (ບໍ່ລໍເພື່ອນ / ຫົວໜ້າທີມ)

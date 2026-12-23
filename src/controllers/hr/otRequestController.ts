@@ -17,7 +17,7 @@ import { HHMM, PAID_LEAVE, UNPAID_LEAVE, WORKING, atLao, clockOf, clockText, emp
 import { blocksOf, loadSchedule, planOf, type ScheduleEmployee } from "./workSchedule";
 import {
   LEAD_APPROVED, LEAD_REJECTED, LEAD_WAITING, REQ_APPROVED, REQ_CANCELLED, REQ_PENDING, REQ_REJECTED, REQ_STATUSES,
-  chainLeadInclude, chainPerson, chainPersonInclude, chainQueries, chainState, dayText, lockedFor, reviewerNames, stageOf, stageText, textOf,
+  chainLeadInclude, chainPerson, chainPersonInclude, chainQueries, chainState, dayText, lockedFor, reviewerNames, stageOf, stageText, textOf, whoFor,
   type ChainWho,
 } from "./requestChain";
 import { OT_KIND_NAMES, OT_TIMING_AFTER, OT_TIMING_BEFORE, kindOfSpan } from "./otOffer";
@@ -522,13 +522,14 @@ export const rejectOvertimeRequest = async (req: Request<{ id: string }>, res: R
 // ================= ອະນຸມັດໃນ app (approvalController)
 
 /** ລາຍການອະນຸມັດຂອງ app (ຮູບແບບດຽວກັບປະເພດອື່ນ) */
-const approvalItems = async (rows: OvertimeRequest[], who: ChainWho) => {
+const approvalItems = async (rows: OvertimeRequest[], viewer: ChainWho) => {
   const [names, scanOf] = await Promise.all([
     reviewerNames(rows.map((r) => r.reviewedbyid)),
     scansFor(rows.filter((r) => Number(r.status) === REQ_PENDING).map((r) => ({ employee_id: Number(r.employee_id), work_date: String(r.work_date) }))),
   ]);
   return rows.map((row) => {
     const r: any = row.get({ plain: true });
+    const who = whoFor(viewer, r);
     const pending = Number(r.status) === REQ_PENDING;
     const lines = [`${dayText(r.work_date)} · ${r.start_time}–${r.end_time} (${hoursText(Number(r.hours) || 0)})`, `${OT_KIND_NAMES[Number(r.kind)] ?? ""} · ${timingName(r.timing)}`];
     const warn: string[] = [];
@@ -580,9 +581,10 @@ export const otApproval = {
     return { pending: await approvalItems(pending, who), recent: await approvalItems(recent, who) };
   },
   /** ອະນຸມັດ / ປະຕິເສດ ໃນ app: ຂັ້ນຫົວໜ້າທີມ (ລໍຂ້ອຍ) ຫຼື ຂັ້ນສຸດທ້າຍ (ມີສິດ) — ຫົວໜ້າທີມທີ່ມີສິດນຳ = ເທື່ອດຽວທັງສອງຂັ້ນ */
-  decide: async (id: number, who: ChainWho, approve: boolean, note: string | null): Promise<{ code: number; message: string }> => {
+  decide: async (id: number, viewer: ChainWho, approve: boolean, note: string | null): Promise<{ code: number; message: string }> => {
     const row = await findFull(id);
     if (!row) return { code: 404, message: "ບໍ່ພົບຄຳຂໍ" };
+    const who = whoFor(viewer, row as any);
     if (Number(row.employee_id) === who.me) return { code: 403, message: "ອະນຸມັດຄຳຂໍຂອງຕົນເອງບໍ່ໄດ້" };
     const stage = stageOf(row);
     if (stage === "done") return { code: 400, message: "ຄຳຂໍນີ້ຕັດສິນແລ້ວ" };

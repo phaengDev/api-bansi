@@ -5,6 +5,7 @@ const menuController_1 = require("../controllers/menuController");
 const menus_1 = require("../queries/menus");
 const session_1 = require("../queries/session");
 const auth_1 = require("./auth");
+const branchAccess_1 = require("./branchAccess");
 /**
  * ຜູ້ໃຊ້ລະບົບຄົນນີ້ມີສິດເຂົ້າເມນູ `path` ບໍ (tbl_users.menu_access; NULL = ທຸກເມນູໃນແພັກເກດ). token ພະນັກງານ / ບັນຊີປິດ /
  * ເມນູຂອງໂມດູນທີ່ບໍລິສັດບໍ່ໄດ້ຊື້ = ບໍ່ມີ.
@@ -18,6 +19,9 @@ const hasMenu = async (req, path) => {
         return false;
     const user = await (0, session_1.activeAccount)(req.user?.sub);
     if (!user)
+        return false;
+    // ຫົວໜ້າສາຂາ: ສະເພາະເມນູທີ່ແຍກຕາມສາຂາແລ້ວ
+    if ((0, branchAccess_1.branchesOf)(user) && !branchAccess_1.BRANCH_MENUS.includes(path))
         return false;
     const allowed = (0, menuController_1.readMenuAccess)(user.menu_access);
     if (!allowed || menuController_1.ALWAYS_ON_PATHS.includes(path))

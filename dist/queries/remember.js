@@ -27,7 +27,8 @@ const remember = (models, load, seconds = 30) => {
             return hit.value;
         if (kept.size >= MAX_KEPT)
             forget();
-        const value = load(...args);
+        // ຄ່າທີ່ຈຳໄວ້ໃຊ້ຮ່ວມກັນທັງບໍລິສັດ — ບໍ່ໃຫ້ຂອບເຂດສາຂາຂອງຜູ້ທີ່ອ່ານກ່ອນ ຕິດມານຳ
+        const value = (0, tenant_1.acrossBranches)(() => load(...args));
         kept.set(key, { value, until: Date.now() + seconds * 1000 });
         // ອ່ານບໍ່ສຳເລັດ = ບໍ່ຈຳ (ເທື່ອຕໍ່ໄປອ່ານໃໝ່)
         value.catch(() => kept.get(key)?.value === value && kept.delete(key));

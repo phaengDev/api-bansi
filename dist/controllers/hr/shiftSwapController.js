@@ -506,13 +506,14 @@ exports.rejectShiftSwap = rejectShiftSwap;
 const pendingSwapCount = () => overtimeRequest_1.ShiftSwap.count({ where: { status: requestChain_1.REQ_PENDING, partner_status: requestChain_1.PARTNER_ACCEPTED, [sequelize_1.Op.or]: [{ lead_status: null }, { lead_status: { [sequelize_1.Op.ne]: requestChain_1.LEAD_WAITING } }] } });
 exports.pendingSwapCount = pendingSwapCount;
 // ================= ອະນຸມັດໃນ app (approvalController)
-const approvalItems = async (rows, who) => {
+const approvalItems = async (rows, viewer) => {
     const [names, shifts] = await Promise.all([
         (0, requestChain_1.reviewerNames)(rows.map((r) => r.reviewedbyid)),
         shiftRefs(rows.flatMap((r) => [r.my_shift_id, r.partner_shift_id])),
     ]);
     return rows.map((row) => {
         const r = row.get({ plain: true });
+        const who = (0, requestChain_1.whoFor)(viewer, r);
         const mine = r.my_shift_id ? shifts.get(Number(r.my_shift_id)) ?? null : null;
         const theirs = r.partner_shift_id ? shifts.get(Number(r.partner_shift_id)) ?? null : null;
         const partnerName = r.partner ? (0, approvers_1.fullName)(r.partner) : "ເພື່ອນ";
@@ -566,10 +567,11 @@ exports.swapApproval = {
         ]);
         return { pending: await approvalItems(pending, who), recent: await approvalItems(recent, who) };
     },
-    decide: async (id, who, approve, note) => {
+    decide: async (id, viewer, approve, note) => {
         const row = await findFull(id);
         if (!row)
             return { code: 404, message: "ບໍ່ພົບຄຳຂໍ" };
+        const who = (0, requestChain_1.whoFor)(viewer, row);
         if (Number(row.employee_id) === who.me || Number(row.partner_id) === who.me)
             return { code: 403, message: "ອະນຸມັດການແລກກະທີ່ຕົນເອງຢູ່ນຳບໍ່ໄດ້" };
         const stage = (0, requestChain_1.stageOf)(row);

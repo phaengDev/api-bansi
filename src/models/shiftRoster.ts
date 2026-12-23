@@ -2,6 +2,7 @@ import { DataTypes, Model } from "sequelize";
 import sequelize from "../config/database";
 import { autoSync } from "../utils/autoSync";
 import { companyScoped } from "../utils/tenant";
+import { branchScoped } from "../utils/branchScope";
 
 /**
  * ຕາຕະລາງໝູນກະ — 1 ແຖວ ຕໍ່ ພະນັກງານ ຕໍ່ ວັນ (UNIQUE employee_id + work_date), ທັບກະປະຈຳຂອງພະນັກງານສະເພາະມື້ນັ້ນ:
@@ -37,5 +38,6 @@ ShiftRoster.init(
 );
 
 companyScoped(ShiftRoster);
+branchScoped(ShiftRoster);
 autoSync(ShiftRoster);
 export default ShiftRoster;

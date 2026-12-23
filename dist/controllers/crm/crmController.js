@@ -45,6 +45,7 @@ const partner_1 = __importDefault(require("../../models/partner"));
 const employee_1 = __importDefault(require("../../models/employee"));
 const notification_1 = __importDefault(require("../../models/notification"));
 const permission_1 = require("../../middleware/permission");
+const branchScope_1 = require("../../utils/branchScope");
 const menuAccess_1 = require("../../middleware/menuAccess");
 const crmDocTypes_1 = require("./crmDocTypes");
 const crmProjects_1 = require("./crmProjects");
@@ -162,7 +163,8 @@ const viewerOf = async (req) => {
     const user = await (0, permission_1.currentUser)(req);
     if (!user)
         throw new CrmError("ສະເພາະຜູ້ໃຊ້ລະບົບ", 403);
-    const top = Number(user.type_user) === TOP_USER_TYPE;
+    // ຫົວໜ້າສາຂາ ບໍ່ແມ່ນຜູ້ເຫັນທຸກໃບ ເຖິງວ່າລະດັບສູງສຸດ (CRM ບໍ່ແຍກສາຂາ)
+    const top = Number(user.type_user) === TOP_USER_TYPE && !(0, branchScope_1.readBranchScope)(user.branch_scope);
     let shared = top;
     for (const menu of exports.CRM_MENUS) {
         if (shared)

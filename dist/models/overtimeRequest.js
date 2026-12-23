@@ -8,6 +8,7 @@ const sequelize_1 = require("sequelize");
 const database_1 = __importDefault(require("../config/database"));
 const autoSync_1 = require("../utils/autoSync");
 const tenant_1 = require("../utils/tenant");
+const branchScope_1 = require("../utils/branchScope");
 const employee_1 = __importDefault(require("./employee"));
 /**
  * ຄຳຂໍ OT ຈາກ app ພະນັກງານ — ຂໍລ່ວງໜ້າ (timing 1: ເວລາທີ່ຈະເຮັດ) ຫຼື ແຈ້ງຫຼັງເຮັດ (timing 2).
@@ -43,6 +44,7 @@ OvertimeRequest.init({
 OvertimeRequest.belongsTo(employee_1.default, { foreignKey: "employee_id", as: "employee", constraints: false });
 OvertimeRequest.belongsTo(employee_1.default, { foreignKey: "lead_id", as: "lead", constraints: false });
 (0, tenant_1.companyScoped)(OvertimeRequest);
+(0, branchScope_1.branchScoped)(OvertimeRequest);
 (0, autoSync_1.autoSync)(OvertimeRequest);
 /**
  * ຄຳຂໍແລກກະກັບເພື່ອນ ມື້ດຽວກັນ (ສະເພາະບໍລິສັດທີ່ເປີດໃຊ້ກະ) — ຜູ້ຂໍ (employee_id) ແລະ ເພື່ອນ (partner_id) ເອົາກະຂອງກັນ ແລະ ກັນ
@@ -80,4 +82,5 @@ ShiftSwap.belongsTo(employee_1.default, { foreignKey: "employee_id", as: "employ
 ShiftSwap.belongsTo(employee_1.default, { foreignKey: "partner_id", as: "partner", constraints: false });
 ShiftSwap.belongsTo(employee_1.default, { foreignKey: "lead_id", as: "lead", constraints: false });
 (0, tenant_1.companyScoped)(ShiftSwap);
+(0, branchScope_1.branchScoped)(ShiftSwap);
 (0, autoSync_1.autoSync)(ShiftSwap);

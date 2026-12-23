@@ -6,8 +6,9 @@ import jwt, { JwtPayload } from "jsonwebtoken";
 import { adminJwtConfig } from "../config/jwtConfig";
 import Employee from "../models/employee";
 import Company from "../models/company";
-import { activeAccount } from "../queries/session";
+import { activeAccount, type Account } from "../queries/session";
 import { runAsCompany } from "../utils/tenant";
+import { enterBranches } from "./branchAccess";
 // import TypeUser from "../models/typeUserModel";
 // import * as jwt,{ JwtPayload } from "jsonwebtoken"; // if NO esModuleInterop
 
@@ -207,8 +208,9 @@ export const verifyToken = async (req: Request, res: Response, next: NextFunctio
     // ບັນຊີຜູ້ໃຊ້ທີ່ຖືກປິດ / ລຶບ: token ທີ່ອອກໃຫ້ກ່ອນນັ້ນໃຊ້ບໍ່ໄດ້ທັນທີ (ຄື /user/session) — ເວັບອອກໄປ login ເມື່ອໄດ້ 401.
     // activeAccount ຈຳໄວ້ (ແຖວ tbl_users ປ່ຽນ = ລືມທັນທີ) ແລະ ໃຊ້ຮ່ວມກັບການກວດສິດ / ເມນູ ຂອງ request ດຽວກັນ.
     // token ຂອງ app ພະນັກງານ (typ employee) ບໍ່ຜ່ານບ່ອນນີ້: login ຂອງ app ກວດພະນັກງານເອງ
+    let account: Account | null = null;
     try {
-      if (!req.user!.typ && !(await activeAccount(req.user!.sub))) {
+      if (!req.user!.typ && !(account = await activeAccount(req.user!.sub))) {
         res.status(401).json({ status: "401", message: "ບັນຊີນີ້ຖືກປິດໃຊ້ງານ" });
         return;
       }
@@ -217,6 +219,8 @@ export const verifyToken = async (req: Request, res: Response, next: NextFunctio
       res.status(500).json({ message: "Error checking account" });
       return;
     }
-    next();
+    // ຂໍ້ມູນຂອງຕົນເອງ (/…/me) ບໍ່ຂຶ້ນກັບສາຂາທີ່ຄຸມ — ນອກນັ້ນ ຫົວໜ້າສາຂາຖືກຈຳກັດ (branchAccess)
+    if (SELF_SERVICE.test(req.path)) return next();
+    enterBranches(account, req, res, next);
   });
 };

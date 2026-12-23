@@ -2,6 +2,7 @@ import { DataTypes, Model } from "sequelize";
 import sequelize from "../config/database";
 import { autoSync } from "../utils/autoSync";
 import { companyScoped } from "../utils/tenant";
+import { branchScoped } from "../utils/branchScope";
 import Employee from "./employee";
 import TreasuryAccount from "./treasuryAcount";
 
@@ -113,5 +114,6 @@ SalaryAdvance.belongsTo(Employee, { foreignKey: "employee_id", as: "employee", c
 SalaryAdvance.belongsTo(TreasuryAccount, { foreignKey: "account_id", as: "account", constraints: false });
 
 companyScoped(SalaryAdvance);
+branchScoped(SalaryAdvance);
 autoSync(SalaryAdvance);
 export default SalaryAdvance;

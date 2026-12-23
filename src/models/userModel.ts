@@ -24,6 +24,7 @@ interface UserAttributes {
     approve_overtime?: number;
     credit_approve_limit?: string | number | null;
     menu_access?: string | null;
+    branch_scope?: string | null;
     createdAt?: Date;
     updatedAt?: Date;
 }
@@ -63,6 +64,11 @@ class Users extends Model<UserAttributes, UserCreationAttributes>
      * ອ່ານ/ກວດຜ່ານ readMenuAccess / parseMenuAccess (menuController)
      */
     public menu_access!: string | null;
+    /**
+     * ຂອບເຂດສາຂາ — NULL = ທຸກສາຂາ (admin ຫຼັກ), JSON array ຂອງ tbl_branch._uuid (0 = ສຳນັກງານໃຫຍ່) = ຫົວໜ້າສາຂາ:
+     * ເຫັນ / ຈັດການໄດ້ສະເພາະພະນັກງານຂອງສາຂາເຫຼົ່ານັ້ນ (utils/branchScope, middleware/branchAccess)
+     */
+    public branch_scope!: string | null;
     public readonly createdAt!: Date;
     public readonly updatedAt!: Date;
 }
@@ -123,6 +129,7 @@ Users.init(
         approve_overtime: { type: DataTypes.TINYINT, allowNull: false, defaultValue: 0 },
         credit_approve_limit: { type: DataTypes.DECIMAL(18, 2), allowNull: true, defaultValue: null },
         menu_access: { type: DataTypes.TEXT, allowNull: true, defaultValue: null },
+        branch_scope: { type: DataTypes.TEXT, allowNull: true, defaultValue: null },
     },
 
     {

@@ -7,6 +7,7 @@ const sequelize_1 = require("sequelize");
 const database_1 = __importDefault(require("../config/database"));
 const autoSync_1 = require("../utils/autoSync");
 const tenant_1 = require("../utils/tenant");
+const branchScope_1 = require("../utils/branchScope");
 const employee_1 = __importDefault(require("./employee"));
 /**
  * ການເຂົ້າ-ອອກວຽກ — 1 ແຖວ ຕໍ່ ພະນັກງານ ຕໍ່ ວັນ (UNIQUE employee_id + work_date).
@@ -97,5 +98,6 @@ Attendance.init({
 });
 Attendance.belongsTo(employee_1.default, { foreignKey: "employee_id", as: "employee", constraints: false });
 (0, tenant_1.companyScoped)(Attendance);
+(0, branchScope_1.branchScoped)(Attendance);
 (0, autoSync_1.autoSync)(Attendance);
 exports.default = Attendance;

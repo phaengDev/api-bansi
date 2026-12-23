@@ -4,6 +4,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
 };
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.autoAssignBosses = exports.setBoss = exports.getMyOrg = exports.getOrgChart = exports.releaseReports = exports.bossError = exports.suggestBoss = exports.buildOrg = void 0;
+const tenant_1 = require("../../utils/tenant");
 const department_1 = __importDefault(require("../../models/department"));
 const position_1 = __importDefault(require("../../models/position"));
 const employee_1 = __importDefault(require("../../models/employee"));
@@ -94,7 +95,11 @@ const suggestBoss = (person, people, levelOf, executive) => {
 };
 exports.suggestBoss = suggestBoss;
 /** ກວດຫົວໜ້າທີ່ເລືອກ — ຕ້ອງເຮັດວຽກຢູ່, ບໍ່ແມ່ນຕົນເອງ, ບໍ່ວົນ (ຫົວໜ້າເປັນລູກທີມຂອງຄົນນີ້) */
-const bossError = async (employeeId, bossId, transaction) => {
+const bossError = (employeeId, bossId, transaction) => 
+// ຫົວໜ້າສາຍງານອາດຢູ່ສາຂາອື່ນ ແລະ ສາຍລາຍງານຕ້ອງກວດທັງບໍລິສັດ
+(0, tenant_1.acrossBranches)(() => findBossError(employeeId, bossId, transaction));
+exports.bossError = bossError;
+const findBossError = async (employeeId, bossId, transaction) => {
     if (!bossId)
         return null;
     if (employeeId && bossId === employeeId)
@@ -116,18 +121,18 @@ const bossError = async (employeeId, bossId, transaction) => {
     }
     return null;
 };
-exports.bossError = bossError;
 /** ລາອອກ / ລຶບ → ລູກທີມຂອງຄົນນີ້ ໄປລາຍງານຕໍ່ຫົວໜ້າຂອງເຂົາແທນ (ສາຍບໍ່ຂາດ) */
-const releaseReports = async (employeeId, transaction) => {
+const releaseReports = (employeeId, transaction) => (0, tenant_1.acrossBranches)(() => moveReports(employeeId, transaction));
+exports.releaseReports = releaseReports;
+const moveReports = async (employeeId, transaction) => {
     const me = await employee_1.default.findByPk(employeeId, { attributes: ["_uuid", "reports_to_id"], transaction });
     const next = me?.reports_to_id && me.reports_to_id !== employeeId ? me.reports_to_id : null;
     await employee_1.default.update({ reports_to_id: next }, { where: { reports_to_id: employeeId }, transaction });
 };
-exports.releaseReports = releaseReports;
 /** GET /org/chart — ຜູ້ໃຊ້ລະບົບ (ໜ້າ HR) */
 const getOrgChart = async (_req, res) => {
     try {
-        res.status(200).json(await (0, exports.buildOrg)());
+        res.status(200).json(await (0, tenant_1.acrossBranches)(exports.buildOrg));
     }
     catch (error) {
         (0, bansiHelpers_1.sendError)(res, error, "Error getting organization chart");

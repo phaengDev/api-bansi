@@ -2,6 +2,7 @@ import { DataTypes, Model } from "sequelize";
 import sequelize from "../config/database";
 import { autoSync } from "../utils/autoSync";
 import { companyScoped } from "../utils/tenant";
+import { branchScoped } from "../utils/branchScope";
 import Employee from "./employee";
 
 /**
@@ -63,6 +64,7 @@ OvertimeRequest.init(
 OvertimeRequest.belongsTo(Employee, { foreignKey: "employee_id", as: "employee", constraints: false });
 OvertimeRequest.belongsTo(Employee, { foreignKey: "lead_id", as: "lead", constraints: false });
 companyScoped(OvertimeRequest);
+branchScoped(OvertimeRequest);
 autoSync(OvertimeRequest);
 
 /**
@@ -127,4 +129,5 @@ ShiftSwap.belongsTo(Employee, { foreignKey: "employee_id", as: "employee", const
 ShiftSwap.belongsTo(Employee, { foreignKey: "partner_id", as: "partner", constraints: false });
 ShiftSwap.belongsTo(Employee, { foreignKey: "lead_id", as: "lead", constraints: false });
 companyScoped(ShiftSwap);
+branchScoped(ShiftSwap);
 autoSync(ShiftSwap);

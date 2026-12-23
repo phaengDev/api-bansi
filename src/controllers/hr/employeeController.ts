@@ -46,8 +46,11 @@ import { currencyChangeProblem } from "./movementController";
 import { endOtherCurrencyRows } from "./payTerms";
 import { lastLockedCycle } from "./payCycle";
 import { moneyText } from "./payCurrency";
-import { runAsSystem } from "../../utils/tenant";
+import { acrossBranches, currentBranches, runAsSystem } from "../../utils/tenant";
+import { inBranches } from "../../utils/branchScope";
 import { nextNumber } from "../../queries/numbers";
+import { currentUser } from "../../middleware/permission";
+import { higherAccountError } from "../userScope";
 
 /**
  * ພະນັກງານ — ຂໍ້ມູນສ່ວນຕົວ, ວຽກ (ພະແນກ / ຕຳແໜ່ງ / ວັນເຂົ້າວຽກ / ເງິນເດືອນ), ທີ່ຢູ່, ຮູບ ແລະ ເອກະສານຄັດຕິດ.
@@ -145,7 +148,7 @@ export const findFull = async (id: number) => {
 };
 
 /** ລະຫັດຕໍ່ໄປ EMP-0001, EMP-0002… (ເລກທ້າຍທີ່ໃຫຍ່ສຸດ + 1) */
-const nextCode = () => nextNumber(Employee, "emp_code", CODE_PREFIX, 4);
+const nextCode = () => acrossBranches(() => nextNumber(Employee, "emp_code", CODE_PREFIX, 4));
 
 /** GET /employee/fetch — ທຸກຄົນ (ລະຫັດນ້ອຍກ່ອນ) + ພະແນກ, ຕຳແໜ່ງ, ທີ່ຢູ່, ລາຍການເອກະສານ, ບັນຊີຜູ້ໃຊ້ */
 export const getEmployees = async (_req: Request, res: Response) => {
@@ -307,7 +310,7 @@ const parseInput = async (body: any, existing?: Employee, directEdit = false): P
   if (has("emp_code")) {
     const code = String(body.emp_code ?? "").trim().toUpperCase().slice(0, 30);
     if (code) {
-      const taken = await Employee.count({ where: { emp_code: code, ...(existing ? { _uuid: { [Op.ne]: existing._uuid } } : {}) } });
+      const taken = await acrossBranches(() => Employee.count({ where: { emp_code: code, ...(existing ? { _uuid: { [Op.ne]: existing._uuid } } : {}) } }));
       if (taken) return { error: `ລະຫັດ ${code} ມີແລ້ວ` };
       input.emp_code = code;
     } else if (existing) {
@@ -390,6 +393,12 @@ const parseInput = async (body: any, existing?: Employee, directEdit = false): P
       if (Number(branch.status) !== 1 && branchId !== existing?.branch_id) return { error: "ສາຂານີ້ຖືກປິດແລ້ວ" };
     }
     input.branch_id = branchId;
+  }
+  // ຫົວໜ້າສາຂາ: ເພີ່ມ / ຍ້າຍ ພະນັກງານໄດ້ສະເພາະໃນສາຂາທີ່ຕົນຄຸມ (ຄຸມສາຂາດຽວ = ໃສ່ໃຫ້ເອງ)
+  const scope = currentBranches();
+  if (scope) {
+    if (!existing && !has("branch_id") && scope.length === 1) input.branch_id = scope[0] || null;
+    if (!inBranches(scope, "branch_id" in input ? input.branch_id : existing?.branch_id)) return { error: "ກະລຸນາເລືອກສາຂາທີ່ທ່ານຄຸມ" };
   }
   if (has("scan_any_branch")) input.scan_any_branch = Number(body.scan_any_branch) === 1 ? 1 : 0;
   if (has("attendance_mode")) {
@@ -553,6 +562,11 @@ export const resetAppPassword = async (req: Request<{ id: string }>, res: Respon
       res.status(404).json({ message: "ບໍ່ພົບພະນັກງານ" });
       return;
     }
+    const higher = await higherAccountError(await currentUser(req), Number(row._uuid));
+    if (higher) {
+      res.status(403).json({ message: higher });
+      return;
+    }
     await row.update({ app_password: bcrypt.hashSync(DEFAULT_APP_PASSWORD, 10), must_change_password: 1, updatedAt: new Date() });
     res.status(200).json({ message: "Successfully reset app password", data: await findFull(row._uuid) });
   } catch (error) {
@@ -573,6 +587,13 @@ export const updateEmployee = async (req: Request<{ id: string }>, res: Response
     if ("error" in input) {
       discardProfile(req);
       res.status(400).json({ message: input.error });
+      return;
+    }
+    // ລາອອກ = ປິດບັນຊີຜູ້ໃຊ້ທີ່ຜູກໄວ້ — ຫົວໜ້າສາຂາປິດບັນຊີທີ່ໃຫຍ່ກວ່າຕົນເອງບໍ່ໄດ້
+    const higher = input.work_status === RESIGNED && Number(row.work_status) !== RESIGNED ? await higherAccountError(await currentUser(req), Number(row._uuid)) : null;
+    if (higher) {
+      discardProfile(req);
+      res.status(403).json({ message: higher });
       return;
     }
     // ລາອອກ → ກັບມາເຮັດວຽກ = ນັບເປັນພະນັກງານເພີ່ມ

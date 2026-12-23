@@ -4,6 +4,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
 };
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.saveBranchScanQr = exports.getBranchScanQr = exports.deleteBranch = exports.updateBranch = exports.createBranch = exports.getBranchOptions = exports.getBranches = void 0;
+const tenant_1 = require("../../utils/tenant");
 const sequelize_1 = require("sequelize");
 const branch_1 = __importDefault(require("../../models/branch"));
 const district_1 = __importDefault(require("../../models/district"));
@@ -21,6 +22,11 @@ const numbers_1 = require("../../queries/numbers");
  * ແລະ ເວລາເຮັດວຽກຂອງສາຂາ (ບໍ່ບັງຄັບ — ບໍ່ຕັ້ງ = ຕາມບໍລິສັດ). ສຳນັກງານໃຫຍ່ = ຂໍ້ມູນບໍລິສັດ (ບໍ່ຢູ່ໃນລາຍການນີ້).
  * ລະຫັດລັບຂອງ QR ບໍ່ອອກທາງລາຍການ — ອ່ານຜ່ານ GET /branch/scan-qr/:id
  */
+/** ຫົວໜ້າສາຂາເຫັນສະເພາະສາຂາທີ່ຄຸມ (ສຳນັກງານໃຫຍ່ບໍ່ແມ່ນແຖວ — ໜ້າເວັບຮູ້ຈາກ GET /menu/main branches) */
+const ownBranches = () => {
+    const scope = (0, tenant_1.currentBranches)();
+    return scope ? { _uuid: scope } : {};
+};
 const text = (value, max) => String(value ?? "").trim().slice(0, max) || null;
 const decimal = (value) => (value === null || value === undefined ? null : Number(value));
 const days = (value) => (value === null ? null : String(value).split(",").filter((d) => d !== "").map(Number));
@@ -50,7 +56,7 @@ const staffCounts = async () => {
 const getBranches = async (_req, res) => {
     try {
         const [rows, counts] = await Promise.all([
-            branch_1.default.findAll({ include: [hrHelpers_1.districtInclude], order: [["sort", "ASC"], ["_uuid", "ASC"]] }),
+            branch_1.default.findAll({ where: ownBranches(), include: [hrHelpers_1.districtInclude], order: [["sort", "ASC"], ["_uuid", "ASC"]] }),
             staffCounts(),
         ]);
         res.status(200).json({ data: rows.map((r) => present(r, counts.get(r._uuid) ?? 0)), head_office: { staff: counts.get(0) ?? 0 } });
@@ -64,6 +70,7 @@ exports.getBranches = getBranches;
 const getBranchOptions = async (_req, res) => {
     try {
         const rows = await branch_1.default.findAll({
+            where: ownBranches(),
             attributes: ["_uuid", "branch_code", "name", "status"],
             order: [["sort", "ASC"], ["_uuid", "ASC"]],
         });

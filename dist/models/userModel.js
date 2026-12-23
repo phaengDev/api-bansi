@@ -66,6 +66,7 @@ Users.init({
     approve_overtime: { type: sequelize_1.DataTypes.TINYINT, allowNull: false, defaultValue: 0 },
     credit_approve_limit: { type: sequelize_1.DataTypes.DECIMAL(18, 2), allowNull: true, defaultValue: null },
     menu_access: { type: sequelize_1.DataTypes.TEXT, allowNull: true, defaultValue: null },
+    branch_scope: { type: sequelize_1.DataTypes.TEXT, allowNull: true, defaultValue: null },
 }, {
     sequelize: database_1.default,
     modelName: "Users",

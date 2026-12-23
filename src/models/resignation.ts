@@ -2,6 +2,7 @@ import { DataTypes, Model } from "sequelize";
 import sequelize from "../config/database";
 import { autoSync } from "../utils/autoSync";
 import { companyScoped } from "../utils/tenant";
+import { branchScoped } from "../utils/branchScope";
 import Employee from "./employee";
 
 /**
@@ -91,5 +92,6 @@ Resignation.init(
 Resignation.belongsTo(Employee, { foreignKey: "employee_id", as: "employee", constraints: false });
 
 companyScoped(Resignation);
+branchScoped(Resignation);
 autoSync(Resignation);
 export default Resignation;

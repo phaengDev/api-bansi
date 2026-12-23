@@ -3,6 +3,7 @@ import Users from "../models/userModel";
 import Employee from "../models/employee";
 import { EXPIRED_MESSAGE, isExpired, moduleOfPath, planOf } from "../utils/plans";
 import { EMPLOYEE_TOKEN } from "./auth";
+import { acrossBranches } from "../utils/tenant";
 
 /**
  * ກວດແພັກເກດຂອງບໍລິສັດ (utils/plans) ໃນທຸກ request ຫຼັງ verifyToken:
@@ -76,7 +77,7 @@ export const seatsLeft = async (req: Request, seat: Seat): Promise<{ max: number
   if (max === null) return null;
   const used = seat === "users"
     ? await Users.count({ where: { status: 1 } })
-    : await Employee.count({ where: { status: 1, work_status: 1 } });
+    : await acrossBranches(() => Employee.count({ where: { status: 1, work_status: 1 } }));
   return { max, used, left: Math.max(0, max - used) };
 };
 
@@ -91,7 +92,7 @@ export const seatLimitMessage = async (req: Request, seat: Seat): Promise<string
   if (max === null) return null;
   const used = seat === "users"
     ? await Users.count({ where: { status: 1 } })
-    : await Employee.count({ where: { status: 1, work_status: 1 } });
+    : await acrossBranches(() => Employee.count({ where: { status: 1, work_status: 1 } }));
   if (used < max) return null;
   return seat === "users"
     ? `ແພັກເກດຂອງທ່ານໃຊ້ບັນຊີຜູ້ໃຊ້ໄດ້ ${max} ບັນຊີ (ເປີດໃຊ້ຢູ່ ${used}) — ປິດບັນຊີທີ່ບໍ່ໃຊ້ ຫຼື ເພີ່ມແພັກເກດ`

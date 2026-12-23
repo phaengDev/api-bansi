@@ -3,6 +3,9 @@ import { menuIdOf, menuRows } from "../queries/menus";
 import { activeAccount } from "../queries/session";
 import { currentCompanyId } from "../utils/tenant";
 import { blockedMenus, planOf } from "../utils/plans";
+import { BRANCH_MENUS, branchesOf } from "../middleware/branchAccess";
+import { HEAD_OFFICE } from "../utils/branchScope";
+import Branch from "../models/branch";
 
 /**
  * ເມນູໜ້າ desktop ບັນຊີ (tbl_main_menu types 2) ແລະ ສິດເຂົ້າເມນູຂອງແຕ່ລະບັນຊີ (tbl_users.menu_access:
@@ -72,31 +75,45 @@ export const userAdminMenuId = () => menuIdOf(USER_ADMIN_MENU_PATH);
  * ບັນຊີຖືກປິດ / ລຶບ (token ຍັງບໍ່ໝົດອາຍຸ) = ບໍ່ມີເມນູ; all = ບໍ່ໄດ້ຈຳກັດ (ທຸກເມນູ ລວມທັງເມນູທີ່ເພີ່ມພາຍຫຼັງ)
  */
 export const allowedMenusOf = async (userId: unknown) => {
-  const [user, menus] = await Promise.all([activeAccount(userId), activeMenus()]);
-  if (!user) return { menus: [], all: false };
+  const [user, active] = await Promise.all([activeAccount(userId), activeMenus()]);
+  if (!user) return { menus: [], all: false, branches: null };
+  const branches = branchesOf(user);
+  // ຫົວໜ້າສາຂາ: ສະເພາະເມນູທີ່ແຍກຕາມສາຂາແລ້ວ (all = false ສະເໝີ)
+  const menus = branches ? active.filter((menu) => BRANCH_MENUS.includes(menu.path)) : active;
   const allowed = readMenuAccess(user.menu_access);
-  if (!allowed) return { menus, all: true };
-  return { menus: menus.filter((menu) => allowed.includes(Number(menu._uuid)) || ALWAYS_ON_PATHS.includes(menu.path)), all: false };
+  if (!allowed) return { menus, all: !branches, branches };
+  return { menus: menus.filter((menu) => allowed.includes(Number(menu._uuid)) || ALWAYS_ON_PATHS.includes(menu.path)), all: false, branches };
+};
+
+/** ຊື່ຂອງສາຂາໃນຂອບເຂດ (ສຳນັກງານໃຫຍ່ກ່ອນ; name ຂອງມັນ = null — ໜ້າເວັບແປເອງ) */
+const branchNames = async (ids: number[]) => {
+  const rows = await Branch.findAll({ where: { _uuid: ids }, attributes: ["_uuid", "name"], order: [["sort", "ASC"], ["_uuid", "ASC"]], raw: true });
+  return [
+    ...(ids.includes(HEAD_OFFICE) ? [{ _uuid: HEAD_OFFICE, name: null }] : []),
+    ...rows.map((row) => ({ _uuid: Number(row._uuid), name: row.name })),
+  ];
 };
 
 /**
  * GET /menu/main — ເມນູທີ່ຜູ້ໃຊ້ຄົນນີ້ເຂົ້າໄດ້ (ຕາມ menu_access) ພ້ອມສະຖານະລັອກ.
+ * branches = ສາຂາທີ່ບັນຊີນີ້ຄຸມ ([{ _uuid (0 = ສຳນັກງານໃຫຍ່), name }]) — null = ທຸກສາຂາ.
  * all = true → ໄດ້ທຸກເມນູ (DB ຍັງບໍ່ມີແຖວເມນູ → ໜ້າເວັບໃຊ້ທຸກໜ້າຂອງຕົນເອງ); false + data ວ່າງ = ບໍ່ມີເມນູໃດເລີຍ
  */
 export const getMainMenus = async (req: Request, res: Response) => {
   try {
-    const { menus, all } = await allowedMenusOf(req.user?.sub);
-    res.status(200).json({ data: menus, all });
+    const { menus, all, branches } = await allowedMenusOf(req.user?.sub);
+    res.status(200).json({ data: menus, all, branches: branches && (await branchNames(branches)) });
   } catch (error) {
     console.error("GET MAIN MENUS ERROR:", error);
     res.status(500).json({ error: "Internal server error" });
   }
 };
 
-/** GET /menu/all — ທຸກເມນູ (ຟອມຜູ້ໃຊ້ໃຊ້ຕິກສິດເຂົ້າເມນູ) */
-export const getAllMainMenus = async (_req: Request, res: Response) => {
+/** GET /menu/all — ທຸກເມນູ (ຟອມຜູ້ໃຊ້ໃຊ້ຕິກສິດເຂົ້າເມນູ); branch_ok = ຫົວໜ້າສາຂາເປີດໄດ້. ຫົວໜ້າສາຂາໄດ້ສະເພາະເມນູທີ່ຕົນເອງມີ (ໃຫ້ຕໍ່ໄດ້) */
+export const getAllMainMenus = async (req: Request, res: Response) => {
   try {
-    res.status(200).json({ data: await activeMenus() });
+    const { menus, branches } = await allowedMenusOf(req.user?.sub);
+    res.status(200).json({ data: (branches ? menus : await activeMenus()).map((menu) => ({ ...menu, branch_ok: BRANCH_MENUS.includes(menu.path) })) });
   } catch (error) {
     console.error("GET ALL MAIN MENUS ERROR:", error);
     res.status(500).json({ error: "Internal server error" });

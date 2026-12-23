@@ -44,7 +44,7 @@ export const EMPLOYEE_FIELDS = ["basic_salary", "currency_id", "bank_id", "bank_
 const BRANCH_FIELDS = ["branch_code", "name", "latitude", "longitude", "scan_radius", "work_start", "work_end", "break_start", "break_end", "days_off", "status"];
 const SHIFT_FIELDS = ["code", "name", "work_start", "work_end", "break_start", "break_end", "days_off", "allowance", "status"];
 const PAYROLL_LINE_FIELDS = ["allowance", "bonus", "overtime", "other_deduction", "advance_deduction", "tax", "sso_employee", "net", "note"];
-const USER_FIELDS = ["user_name", "status", "type_user", "employee_id", "creates", "updates", "deletes", "menu_access", "approve_leave", "approve_correction", "approve_advance"];
+const USER_FIELDS = ["user_name", "status", "type_user", "employee_id", "creates", "updates", "deletes", "menu_access", "branch_scope", "approve_leave", "approve_correction", "approve_advance"];
 const SETTING_FIELDS = ["accounting_mode", "number_format", "tax_id", "chief_accountant", "director", "use_vat", "use_fixed_assets", "use_withholding",
   "use_fx_revaluation", "use_bank_reconciliation", "use_credit", "use_branches", "use_shifts", "profit_tax_rate", "invoice_license", "invoice_account_id", "invoice_copies"];
 

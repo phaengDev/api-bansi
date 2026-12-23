@@ -2,6 +2,7 @@ import { DataTypes, Model } from "sequelize";
 import sequelize from "../config/database";
 import { autoSync } from "../utils/autoSync";
 import { companyScoped } from "../utils/tenant";
+import { branchScoped } from "../utils/branchScope";
 
 /**
  * ກະເພີ່ມ — ເຮັດ 2 ກະໃນມື້ດຽວ (ບໍ່ແມ່ນ OT, ເຊັ່ນ ເຮັດແທນຄົນອື່ນ): 1 ແຖວ ຕໍ່ ຄົນ ຕໍ່ ມື້ (UNIQUE employee_id + work_date),
@@ -38,5 +39,6 @@ ShiftExtra.init(
 );
 
 companyScoped(ShiftExtra);
+branchScoped(ShiftExtra);
 autoSync(ShiftExtra);
 export default ShiftExtra;

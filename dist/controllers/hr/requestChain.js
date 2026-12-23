@@ -3,7 +3,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.chainState = exports.lockedFor = exports.chainQueries = exports.textOf = exports.dayText = exports.reviewerNames = exports.chainPerson = exports.chainLeadInclude = exports.chainPersonInclude = exports.stageText = exports.notWaitingLead = exports.stageOf = exports.PARTNER_DECLINED = exports.PARTNER_ACCEPTED = exports.PARTNER_WAITING = exports.LEAD_REJECTED = exports.LEAD_APPROVED = exports.LEAD_WAITING = exports.REQ_STATUSES = exports.REQ_CANCELLED = exports.REQ_REJECTED = exports.REQ_APPROVED = exports.REQ_PENDING = void 0;
+exports.chainState = exports.lockedFor = exports.chainQueries = exports.whoFor = exports.textOf = exports.dayText = exports.reviewerNames = exports.chainPerson = exports.chainLeadInclude = exports.chainPersonInclude = exports.stageText = exports.notWaitingLead = exports.stageOf = exports.PARTNER_DECLINED = exports.PARTNER_ACCEPTED = exports.PARTNER_WAITING = exports.LEAD_REJECTED = exports.LEAD_APPROVED = exports.LEAD_WAITING = exports.REQ_STATUSES = exports.REQ_CANCELLED = exports.REQ_REJECTED = exports.REQ_APPROVED = exports.REQ_PENDING = void 0;
 const moment_1 = __importDefault(require("moment"));
 const sequelize_1 = require("sequelize");
 const userModel_1 = __importDefault(require("../../models/userModel"));
@@ -12,6 +12,7 @@ const department_1 = __importDefault(require("../../models/department"));
 const position_1 = __importDefault(require("../../models/position"));
 const approvers_1 = require("./approvers");
 const hrHelpers_1 = require("./hrHelpers");
+const branchScope_1 = require("../../utils/branchScope");
 /**
  * ຂັ້ນຕອນຂອງຄຳຂໍ OT ແລະ ຄຳຂໍແລກກະ (ໃຊ້ຮ່ວມກັນ): [ເພື່ອນຕອບຮັບ — ແລກກະ] → ຫົວໜ້າທີມ (ຄືລາພັກ) → ຜູ້ມີສິດ approve_overtime (app) / HR (ເວັບ).
  * status: 1 ລໍຖ້າ, 2 ອະນຸມັດ, 3 ບໍ່ອະນຸມັດ, 4 ຍົກເລີກ. lead_status: 1 ລໍຫົວໜ້າ, 2 ຫົວໜ້າອະນຸມັດ, 3 ຫົວໜ້າບໍ່ອະນຸມັດ, null = HR ເລີຍ.
@@ -66,7 +67,7 @@ exports.stageText = stageText;
 const chainPersonInclude = (as) => ({
     model: employee_1.default,
     as,
-    attributes: ["_uuid", "emp_code", "first_name", "last_name", "profile"],
+    attributes: ["_uuid", "emp_code", "first_name", "last_name", "profile", "branch_id"],
     include: [
         { model: department_1.default, as: "department", attributes: ["_uuid", "depart_name"] },
         { model: position_1.default, as: "position", attributes: ["_uuid", "position_name"] },
@@ -102,6 +103,9 @@ const dayText = (date) => (0, moment_1.default)(String(date), "YYYY-MM-DD").form
 exports.dayText = dayText;
 const textOf = (value, max) => String(value ?? "").trim().slice(0, max) || null;
 exports.textOf = textOf;
+/** ສິດຂັ້ນສຸດທ້າຍຂອງຄົນນີ້ ສຳລັບຄຳຂໍນີ້ — ຜູ້ຂໍຢູ່ນອກສາຂາທີ່ຄຸມ = ບໍ່ມີ (ເຫຼືອແຕ່ຂັ້ນຫົວໜ້າທີມ) */
+const whoFor = (who, row) => (who.hr && !(0, branchScope_1.inBranches)(who.branches, row.employee?.branch_id) ? { ...who, hr: false } : who);
+exports.whoFor = whoFor;
 const HISTORY_DAYS = 30;
 const HISTORY_LIMIT = 30;
 /**
@@ -110,18 +114,20 @@ const HISTORY_LIMIT = 30;
  */
 const chainQueries = (who, withPartner) => {
     const notMine = { employee_id: { [sequelize_1.Op.ne]: who.me }, ...(withPartner ? { partner_id: { [sequelize_1.Op.ne]: who.me } } : {}) };
+    /** ຂັ້ນສຸດທ້າຍ: ຄຳຂໍຂອງຄົນອື່ນ ໃນສາຂາທີ່ຄຸມ (employee_id ມີສອງເງື່ອນໄຂ → [Op.and]) */
+    const forHr = { [sequelize_1.Op.and]: [notMine, (0, branchScope_1.ofBranches)(who.branches)] };
     const ready = withPartner ? { partner_status: exports.PARTNER_ACCEPTED } : {};
     const leadWaiting = { lead_id: who.me, status: exports.REQ_PENDING, lead_status: exports.LEAD_WAITING, ...ready };
     const since = (0, moment_1.default)().subtract(HISTORY_DAYS, "days").toDate();
     return {
         /** ຈຳນວນທີ່ຂ້ອຍຕັດສິນໄດ້ດຽວນີ້ */
-        countWheres: [leadWaiting, ...(who.hr ? [{ ...notMine, status: exports.REQ_PENDING, ...ready, ...exports.notWaitingLead }] : [])],
-        pendingWhere: who.hr ? { [sequelize_1.Op.or]: [leadWaiting, { ...notMine, status: exports.REQ_PENDING }] } : leadWaiting,
+        countWheres: [leadWaiting, ...(who.hr ? [{ ...forHr, status: exports.REQ_PENDING, ...ready, ...exports.notWaitingLead }] : [])],
+        pendingWhere: who.hr ? { [sequelize_1.Op.or]: [leadWaiting, { ...forHr, status: exports.REQ_PENDING }] } : leadWaiting,
         recentWhere: {
             updatedAt: { [sequelize_1.Op.gte]: since },
             [sequelize_1.Op.or]: [
                 { lead_id: who.me, lead_status: { [sequelize_1.Op.in]: [exports.LEAD_APPROVED, exports.LEAD_REJECTED] } },
-                ...(who.hr ? [{ ...notMine, status: { [sequelize_1.Op.ne]: exports.REQ_PENDING } }] : []),
+                ...(who.hr ? [{ ...forHr, status: { [sequelize_1.Op.ne]: exports.REQ_PENDING } }] : []),
             ],
         },
         limit: HISTORY_LIMIT,

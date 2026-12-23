@@ -7,6 +7,7 @@ const sequelize_1 = require("sequelize");
 const database_1 = __importDefault(require("../config/database"));
 const autoSync_1 = require("../utils/autoSync");
 const tenant_1 = require("../utils/tenant");
+const branchScope_1 = require("../utils/branchScope");
 /**
  * ຕາຕະລາງໝູນກະ — 1 ແຖວ ຕໍ່ ພະນັກງານ ຕໍ່ ວັນ (UNIQUE employee_id + work_date), ທັບກະປະຈຳຂອງພະນັກງານສະເພາະມື້ນັ້ນ:
  * shift_id = ກະຂອງມື້ນັ້ນ (ເຮັດວຽກ ເຖິງຈະກົງວັນພັກປະຈຳອາທິດ), null = ມື້ພັກ. ບໍ່ມີແຖວ = ຕາມກະປະຈຳ / ເວລາປົກກະຕິ.
@@ -29,5 +30,6 @@ ShiftRoster.init({
     timestamps: true,
 });
 (0, tenant_1.companyScoped)(ShiftRoster);
+(0, branchScope_1.branchScoped)(ShiftRoster);
 (0, autoSync_1.autoSync)(ShiftRoster);
 exports.default = ShiftRoster;

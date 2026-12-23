@@ -7,6 +7,7 @@ const sequelize_1 = require("sequelize");
 const database_1 = __importDefault(require("../config/database"));
 const autoSync_1 = require("../utils/autoSync");
 const tenant_1 = require("../utils/tenant");
+const branchScope_1 = require("../utils/branchScope");
 const employee_1 = __importDefault(require("./employee"));
 /**
  * ເອກະສານຄັດຕິດຂອງພະນັກງານ — doc_type: id_card (ບັດປະຈຳຕົວ/Passport), driving_license (ໃບຂັບຂີ່), cv,
@@ -58,5 +59,6 @@ EmployeeDocument.init({
 });
 employee_1.default.hasMany(EmployeeDocument, { foreignKey: "employee_id", as: "documents" });
 (0, tenant_1.companyScoped)(EmployeeDocument);
+(0, branchScope_1.branchScoped)(EmployeeDocument);
 (0, autoSync_1.autoSync)(EmployeeDocument);
 exports.default = EmployeeDocument;

@@ -2,6 +2,7 @@ import { DataTypes, Model } from "sequelize";
 import sequelize from "../config/database";
 import { autoSync } from "../utils/autoSync";
 import { companyScoped } from "../utils/tenant";
+import { branchScoped } from "../utils/branchScope";
 
 /**
  * ສິດວັນລາພັກສະເພາະພະນັກງານ (HR ຕັ້ງໃນເວັບ → ລາຍລະອຽດພະນັກງານ) — ແທນ max_per_year ຂອງປະເພດສຳລັບຄົນນີ້
@@ -61,6 +62,7 @@ LeaveQuota.init(
 );
 
 companyScoped(LeaveQuota);
+branchScoped(LeaveQuota);
 autoSync(LeaveQuota);
 
 export default LeaveQuota;

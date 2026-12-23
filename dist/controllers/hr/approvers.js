@@ -9,6 +9,8 @@ const userModel_1 = __importDefault(require("../../models/userModel"));
 const employee_1 = __importDefault(require("../../models/employee"));
 const notificationController_1 = require("./notificationController");
 const workCalendar_1 = require("./workCalendar");
+const branchScope_1 = require("../../utils/branchScope");
+const tenant_1 = require("../../utils/tenant");
 /** ການລາອອກ (resign) ໃຊ້ສິດດຽວກັບການເຄື່ອນໄຫວພະນັກງານ; ຄຳຂໍ OT ແລະ ແລກກະ ໃຊ້ສິດດຽວກັນ */
 exports.APPROVAL_FLAGS = {
     leave: "approve_leave",
@@ -20,14 +22,14 @@ exports.APPROVAL_FLAGS = {
     overtime: "approve_overtime",
     swap: "approve_overtime",
 };
-/** ພະນັກງານທີ່ອະນຸມັດປະເພດນີ້ໄດ້ (ບັນຊີໃຊ້ງານຢູ່ + ພະນັກງານຍັງເຮັດວຽກ) */
-const approverIds = async (kind) => {
+/** ພະນັກງານທີ່ອະນຸມັດປະເພດນີ້ໄດ້ (ບັນຊີໃຊ້ງານຢູ່ + ພະນັກງານຍັງເຮັດວຽກ) — ຫົວໜ້າສາຂາ ສະເພາະຄຳຂໍຂອງສາຂາທີ່ຄຸມ (branchId ຂອງຜູ້ຂໍ) */
+const approverIds = async (kind, branchId) => {
     const users = await userModel_1.default.findAll({
         where: { [exports.APPROVAL_FLAGS[kind]]: 1, status: 1, employee_id: { [sequelize_1.Op.ne]: null } },
-        attributes: ["employee_id"],
+        attributes: ["employee_id", "branch_scope"],
         include: [{ model: employee_1.default, as: "employee", attributes: ["_uuid"], where: { work_status: workCalendar_1.WORKING }, required: true }],
     });
-    return [...new Set(users.map((u) => Number(u.employee_id)))];
+    return [...new Set(users.filter((u) => (0, branchScope_1.inBranches)((0, branchScope_1.readBranchScope)(u.branch_scope), branchId)).map((u) => Number(u.employee_id)))];
 };
 exports.approverIds = approverIds;
 /**
@@ -36,7 +38,8 @@ exports.approverIds = approverIds;
  */
 const notifyApprovers = async (kind, requesterId, requestId, title, body) => {
     try {
-        const ids = (await (0, exports.approverIds)(kind)).filter((id) => id !== requesterId);
+        const requester = await (0, tenant_1.acrossBranches)(() => employee_1.default.findByPk(requesterId, { attributes: ["_uuid", "branch_id"] }));
+        const ids = (await (0, exports.approverIds)(kind, requester?.branch_id ?? null)).filter((id) => id !== requesterId);
         if (!ids.length)
             return;
         await (0, notificationController_1.notify)(ids.map((employee_id) => ({
@@ -58,7 +61,9 @@ exports.notifyApprovers = notifyApprovers;
  * ຫົວໜ້າທີມທີ່ຕ້ອງອະນຸມັດຄຳຂໍຂອງ [employee] ກ່ອນ HR (ລາພັກ, OT, ແລກກະ): ຫົວໜ້າສາຍງານ (ຍັງເຮັດວຽກຢູ່) — ສະເພາະລູກທີມ.
  * ຜູ້ຂໍມີລູກທີມເອງ (ເປັນຫົວໜ້າທີມ) ຫຼື ບໍ່ມີຫົວໜ້າສາຍງານ = null (HR ເລີຍ)
  */
-const teamLeadOf = async (employee) => {
+const teamLeadOf = (employee) => (0, tenant_1.acrossBranches)(() => findTeamLead(employee));
+exports.teamLeadOf = teamLeadOf;
+const findTeamLead = async (employee) => {
     const bossId = Number(employee.reports_to_id) || 0;
     if (!bossId || bossId === Number(employee._uuid))
         return null;
@@ -67,7 +72,6 @@ const teamLeadOf = async (employee) => {
         return null;
     return employee_1.default.findOne({ where: { _uuid: bossId, work_status: workCalendar_1.WORKING }, attributes: ["_uuid", "first_name", "last_name"] });
 };
-exports.teamLeadOf = teamLeadOf;
 /** "ຊື່ ນາມສະກຸນ" ຂອງພະນັກງານ */
 const fullName = (e) => [e?.first_name, e?.last_name].filter(Boolean).join(" ");
 exports.fullName = fullName;

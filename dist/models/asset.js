@@ -8,6 +8,7 @@ const sequelize_1 = require("sequelize");
 const database_1 = __importDefault(require("../config/database"));
 const autoSync_1 = require("../utils/autoSync");
 const tenant_1 = require("../utils/tenant");
+const branchScope_1 = require("../utils/branchScope");
 const employee_1 = __importDefault(require("./employee"));
 /**
  * ຊັບສິນ / ອຸປະກອນ ທີ່ບໍລິສັດເບີກໃຫ້ພະນັກງານໃຊ້ (HR) — ເບິ່ງໄດ້ວ່າໃຜຖືຫຍັງຢູ່.
@@ -159,3 +160,5 @@ for (const model of [AssetItem, AssetIssue, AssetRequest, AssetSetting, AssetCat
     (0, tenant_1.companyScoped)(model);
     (0, autoSync_1.autoSync)(model);
 }
+(0, branchScope_1.branchScoped)(AssetIssue);
+(0, branchScope_1.branchScoped)(AssetRequest);

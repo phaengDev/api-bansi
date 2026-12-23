@@ -12,6 +12,7 @@ const employee_1 = __importDefault(require("../models/employee"));
 const company_1 = __importDefault(require("../models/company"));
 const session_1 = require("../queries/session");
 const tenant_1 = require("../utils/tenant");
+const branchAccess_1 = require("./branchAccess");
 /**
  * POST /auth/login
  * Body: { phones: string, password: string }
@@ -195,8 +196,9 @@ const verifyToken = async (req, res, next) => {
         // ບັນຊີຜູ້ໃຊ້ທີ່ຖືກປິດ / ລຶບ: token ທີ່ອອກໃຫ້ກ່ອນນັ້ນໃຊ້ບໍ່ໄດ້ທັນທີ (ຄື /user/session) — ເວັບອອກໄປ login ເມື່ອໄດ້ 401.
         // activeAccount ຈຳໄວ້ (ແຖວ tbl_users ປ່ຽນ = ລືມທັນທີ) ແລະ ໃຊ້ຮ່ວມກັບການກວດສິດ / ເມນູ ຂອງ request ດຽວກັນ.
         // token ຂອງ app ພະນັກງານ (typ employee) ບໍ່ຜ່ານບ່ອນນີ້: login ຂອງ app ກວດພະນັກງານເອງ
+        let account = null;
         try {
-            if (!req.user.typ && !(await (0, session_1.activeAccount)(req.user.sub))) {
+            if (!req.user.typ && !(account = await (0, session_1.activeAccount)(req.user.sub))) {
                 res.status(401).json({ status: "401", message: "ບັນຊີນີ້ຖືກປິດໃຊ້ງານ" });
                 return;
             }
@@ -206,7 +208,10 @@ const verifyToken = async (req, res, next) => {
             res.status(500).json({ message: "Error checking account" });
             return;
         }
-        next();
+        // ຂໍ້ມູນຂອງຕົນເອງ (/…/me) ບໍ່ຂຶ້ນກັບສາຂາທີ່ຄຸມ — ນອກນັ້ນ ຫົວໜ້າສາຂາຖືກຈຳກັດ (branchAccess)
+        if (SELF_SERVICE.test(req.path))
+            return next();
+        (0, branchAccess_1.enterBranches)(account, req, res, next);
     });
 };
 exports.verifyToken = verifyToken;

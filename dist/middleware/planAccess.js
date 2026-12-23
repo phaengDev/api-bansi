@@ -8,6 +8,7 @@ const userModel_1 = __importDefault(require("../models/userModel"));
 const employee_1 = __importDefault(require("../models/employee"));
 const plans_1 = require("../utils/plans");
 const auth_1 = require("./auth");
+const tenant_1 = require("../utils/tenant");
 /**
  * ກວດແພັກເກດຂອງບໍລິສັດ (utils/plans) ໃນທຸກ request ຫຼັງ verifyToken:
  * - moduleGate: API ຂອງໂມດູນທີ່ບໍລິສັດບໍ່ໄດ້ຊື້ = 403 { code: "MODULE_OFF" }
@@ -83,7 +84,7 @@ const seatsLeft = async (req, seat) => {
         return null;
     const used = seat === "users"
         ? await userModel_1.default.count({ where: { status: 1 } })
-        : await employee_1.default.count({ where: { status: 1, work_status: 1 } });
+        : await (0, tenant_1.acrossBranches)(() => employee_1.default.count({ where: { status: 1, work_status: 1 } }));
     return { max, used, left: Math.max(0, max - used) };
 };
 exports.seatsLeft = seatsLeft;
@@ -100,7 +101,7 @@ const seatLimitMessage = async (req, seat) => {
         return null;
     const used = seat === "users"
         ? await userModel_1.default.count({ where: { status: 1 } })
-        : await employee_1.default.count({ where: { status: 1, work_status: 1 } });
+        : await (0, tenant_1.acrossBranches)(() => employee_1.default.count({ where: { status: 1, work_status: 1 } }));
     if (used < max)
         return null;
     return seat === "users"

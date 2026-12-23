@@ -6,6 +6,7 @@ import Department from "../../models/department";
 import Position from "../../models/position";
 import { fullName } from "./approvers";
 import { profileUrl } from "./hrHelpers";
+import { inBranches, ofBranches } from "../../utils/branchScope";
 
 /**
  * ຂັ້ນຕອນຂອງຄຳຂໍ OT ແລະ ຄຳຂໍແລກກະ (ໃຊ້ຮ່ວມກັນ): [ເພື່ອນຕອບຮັບ — ແລກກະ] → ຫົວໜ້າທີມ (ຄືລາພັກ) → ຜູ້ມີສິດ approve_overtime (app) / HR (ເວັບ).
@@ -66,7 +67,7 @@ export const stageText = (row: ChainRow, partnerName?: string | null) => {
 export const chainPersonInclude = (as: string) => ({
   model: Employee,
   as,
-  attributes: ["_uuid", "emp_code", "first_name", "last_name", "profile"],
+  attributes: ["_uuid", "emp_code", "first_name", "last_name", "profile", "branch_id"],
   include: [
     { model: Department, as: "department", attributes: ["_uuid", "depart_name"] },
     { model: Position, as: "position", attributes: ["_uuid", "position_name"] },
@@ -101,7 +102,17 @@ export const dayText = (date: unknown) => moment(String(date), "YYYY-MM-DD").for
 export const textOf = (value: unknown, max: number) => String(value ?? "").trim().slice(0, max) || null;
 
 /** ຄົນທີ່ກຳລັງອະນຸມັດຜ່ານ app: ລະຫັດພະນັກງານ, ບັນຊີທີ່ຜູກ (null = ບໍ່ມີ), ມີສິດຂັ້ນສຸດທ້າຍ (approve_overtime) ບໍ່ */
-export type ChainWho = { me: number; userId: number | null; hr: boolean };
+export type ChainWho = {
+  me: number;
+  userId: number | null;
+  hr: boolean;
+  /** ສາຂາທີ່ສິດຂັ້ນສຸດທ້າຍຄຸມ (null = ທຸກສາຂາ) — ຂັ້ນຫົວໜ້າທີມ ບໍ່ຂຶ້ນກັບສາຂາ */
+  branches: number[] | null;
+};
+
+/** ສິດຂັ້ນສຸດທ້າຍຂອງຄົນນີ້ ສຳລັບຄຳຂໍນີ້ — ຜູ້ຂໍຢູ່ນອກສາຂາທີ່ຄຸມ = ບໍ່ມີ (ເຫຼືອແຕ່ຂັ້ນຫົວໜ້າທີມ) */
+export const whoFor = (who: ChainWho, row: { employee?: { branch_id?: number | null } | null }): ChainWho =>
+  (who.hr && !inBranches(who.branches, row.employee?.branch_id) ? { ...who, hr: false } : who);
 
 const HISTORY_DAYS = 30;
 const HISTORY_LIMIT = 30;
@@ -112,18 +123,20 @@ const HISTORY_LIMIT = 30;
  */
 export const chainQueries = (who: ChainWho, withPartner: boolean) => {
   const notMine = { employee_id: { [Op.ne]: who.me }, ...(withPartner ? { partner_id: { [Op.ne]: who.me } } : {}) };
+  /** ຂັ້ນສຸດທ້າຍ: ຄຳຂໍຂອງຄົນອື່ນ ໃນສາຂາທີ່ຄຸມ (employee_id ມີສອງເງື່ອນໄຂ → [Op.and]) */
+  const forHr = { [Op.and]: [notMine, ofBranches(who.branches)] };
   const ready = withPartner ? { partner_status: PARTNER_ACCEPTED } : {};
   const leadWaiting = { lead_id: who.me, status: REQ_PENDING, lead_status: LEAD_WAITING, ...ready };
   const since = moment().subtract(HISTORY_DAYS, "days").toDate();
   return {
     /** ຈຳນວນທີ່ຂ້ອຍຕັດສິນໄດ້ດຽວນີ້ */
-    countWheres: [leadWaiting, ...(who.hr ? [{ ...notMine, status: REQ_PENDING, ...ready, ...notWaitingLead }] : [])],
-    pendingWhere: who.hr ? { [Op.or]: [leadWaiting, { ...notMine, status: REQ_PENDING }] } : leadWaiting,
+    countWheres: [leadWaiting, ...(who.hr ? [{ ...forHr, status: REQ_PENDING, ...ready, ...notWaitingLead }] : [])],
+    pendingWhere: who.hr ? { [Op.or]: [leadWaiting, { ...forHr, status: REQ_PENDING }] } : leadWaiting,
     recentWhere: {
       updatedAt: { [Op.gte]: since },
       [Op.or]: [
         { lead_id: who.me, lead_status: { [Op.in]: [LEAD_APPROVED, LEAD_REJECTED] } },
-        ...(who.hr ? [{ ...notMine, status: { [Op.ne]: REQ_PENDING } }] : []),
+        ...(who.hr ? [{ ...forHr, status: { [Op.ne]: REQ_PENDING } }] : []),
       ],
     },
     limit: HISTORY_LIMIT,

@@ -7,6 +7,7 @@ import Partner from "../../models/partner";
 import Employee from "../../models/employee";
 import Notification from "../../models/notification";
 import { currentUser, hasPermission } from "../../middleware/permission";
+import { readBranchScope } from "../../utils/branchScope";
 import { hasMenu } from "../../middleware/menuAccess";
 import { docTypeInclude, docTypes, legacyCodeOf } from "./crmDocTypes";
 import { defaultProject, firstStageOf, PROJECT_ACTIVE, projectInclude, stageInclude, stageInProject } from "./crmProjects";
@@ -127,7 +128,8 @@ export type Viewer = { userId: number; employeeId: number | null; top: boolean; 
 export const viewerOf = async (req: Request): Promise<Viewer> => {
   const user = await currentUser(req);
   if (!user) throw new CrmError("ສະເພາະຜູ້ໃຊ້ລະບົບ", 403);
-  const top = Number(user.type_user) === TOP_USER_TYPE;
+  // ຫົວໜ້າສາຂາ ບໍ່ແມ່ນຜູ້ເຫັນທຸກໃບ ເຖິງວ່າລະດັບສູງສຸດ (CRM ບໍ່ແຍກສາຂາ)
+  const top = Number(user.type_user) === TOP_USER_TYPE && !readBranchScope(user.branch_scope);
   let shared = top;
   for (const menu of CRM_MENUS) {
     if (shared) break;

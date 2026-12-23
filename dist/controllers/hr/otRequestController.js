@@ -529,13 +529,14 @@ const rejectOvertimeRequest = async (req, res) => {
 exports.rejectOvertimeRequest = rejectOvertimeRequest;
 // ================= ອະນຸມັດໃນ app (approvalController)
 /** ລາຍການອະນຸມັດຂອງ app (ຮູບແບບດຽວກັບປະເພດອື່ນ) */
-const approvalItems = async (rows, who) => {
+const approvalItems = async (rows, viewer) => {
     const [names, scanOf] = await Promise.all([
         (0, requestChain_1.reviewerNames)(rows.map((r) => r.reviewedbyid)),
         scansFor(rows.filter((r) => Number(r.status) === requestChain_1.REQ_PENDING).map((r) => ({ employee_id: Number(r.employee_id), work_date: String(r.work_date) }))),
     ]);
     return rows.map((row) => {
         const r = row.get({ plain: true });
+        const who = (0, requestChain_1.whoFor)(viewer, r);
         const pending = Number(r.status) === requestChain_1.REQ_PENDING;
         const lines = [`${(0, requestChain_1.dayText)(r.work_date)} · ${r.start_time}–${r.end_time} (${hoursText(Number(r.hours) || 0)})`, `${otOffer_1.OT_KIND_NAMES[Number(r.kind)] ?? ""} · ${timingName(r.timing)}`];
         const warn = [];
@@ -591,10 +592,11 @@ exports.otApproval = {
         return { pending: await approvalItems(pending, who), recent: await approvalItems(recent, who) };
     },
     /** ອະນຸມັດ / ປະຕິເສດ ໃນ app: ຂັ້ນຫົວໜ້າທີມ (ລໍຂ້ອຍ) ຫຼື ຂັ້ນສຸດທ້າຍ (ມີສິດ) — ຫົວໜ້າທີມທີ່ມີສິດນຳ = ເທື່ອດຽວທັງສອງຂັ້ນ */
-    decide: async (id, who, approve, note) => {
+    decide: async (id, viewer, approve, note) => {
         const row = await findFull(id);
         if (!row)
             return { code: 404, message: "ບໍ່ພົບຄຳຂໍ" };
+        const who = (0, requestChain_1.whoFor)(viewer, row);
         if (Number(row.employee_id) === who.me)
             return { code: 403, message: "ອະນຸມັດຄຳຂໍຂອງຕົນເອງບໍ່ໄດ້" };
         const stage = (0, requestChain_1.stageOf)(row);

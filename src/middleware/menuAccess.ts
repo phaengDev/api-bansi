@@ -3,6 +3,7 @@ import { ALWAYS_ON_PATHS, menusBlockedForCompany, readMenuAccess } from "../cont
 import { menuIdOf } from "../queries/menus";
 import { activeAccount } from "../queries/session";
 import { EMPLOYEE_TOKEN } from "./auth";
+import { BRANCH_MENUS, branchesOf } from "./branchAccess";
 
 /**
  * ຜູ້ໃຊ້ລະບົບຄົນນີ້ມີສິດເຂົ້າເມນູ `path` ບໍ (tbl_users.menu_access; NULL = ທຸກເມນູໃນແພັກເກດ). token ພະນັກງານ / ບັນຊີປິດ /
@@ -15,6 +16,8 @@ export const hasMenu = async (req: Request, path: string) => {
   if ((await menusBlockedForCompany()).has(path)) return false;
   const user = await activeAccount(req.user?.sub);
   if (!user) return false;
+  // ຫົວໜ້າສາຂາ: ສະເພາະເມນູທີ່ແຍກຕາມສາຂາແລ້ວ
+  if (branchesOf(user) && !BRANCH_MENUS.includes(path)) return false;
   const allowed = readMenuAccess(user.menu_access);
   if (!allowed || ALWAYS_ON_PATHS.includes(path)) return true;
   const menuId = await menuIdOf(path);

@@ -35,9 +35,12 @@ import { swapApproval } from "./shiftSwapController";
 import { loadPayrollSettings } from "./payrollRules";
 import { hrFeatures } from "./workSchedule";
 import { reviewerNames } from "./requestChain";
+import { readBranchScope } from "../../utils/branchScope";
+import { runInBranches } from "../../utils/tenant";
 
 /**
  * ອະນຸມັດຄຳຂໍຜ່ານ app — ສະເພາະພະນັກງານທີ່ຜູກກັບບັນຊີຜູ້ໃຊ້ ແລະ HR ຕິກສິດແຕ່ລະປະເພດໃນຟອມຜູ້ໃຊ້ (ເວັບ).
+ * ຫົວໜ້າສາຂາ (branch_scope): ສິດຂອງ HR ໃຊ້ໄດ້ສະເພາະຄຳຂໍຂອງສາຂາທີ່ຄຸມ (runInBranches); ຂັ້ນຫົວໜ້າທີມ ບໍ່ຂຶ້ນກັບສາຂາ.
  * ເຫັນຄຳຂໍຂອງທຸກຄົນ (ຄືໃນເວັບ) ຍົກເວັ້ນຂອງຕົນເອງ — ອະນຸມັດຄຳຂໍຂອງຕົນເອງບໍ່ໄດ້.
  * ອະນຸມັດ / ປະຕິເສດ ໃຊ້ຂັ້ນຕອນດຽວກັບເວັບ (ບັນທຶກມື້ລາ / ເວລາເຂົ້າວຽກ, ແຈ້ງຜູ້ຂໍ, ອັບເດດເງິນເດືອນຮ່າງ) ໂດຍຜູ້ອະນຸມັດ = ບັນຊີຜູ້ໃຊ້ທີ່ຜູກ.
  * ເບີກເງິນລ່ວງໜ້າ: ອະນຸມັດ / ປະຕິເສດ ຕາມຈຳນວນທີ່ຂໍ — ການຈ່າຍເງິນຍັງເຮັດຢູ່ເວັບ.
@@ -118,8 +121,9 @@ const approverOf = async (req: Request) => {
   const finalRight = !!user && Number(user.approve_overtime) === 1;
   rights.overtime = (finalRight || !!member || askedOt) && settings.ot_request_enabled;
   rights.swap = (finalRight || !!member || askedSwap) && features.useShifts;
-  const chain = { me, userId: user ? Number(user.user_uuid) : null, hr: finalRight };
-  return { me, user, rights, chain };
+  const branches = user ? readBranchScope(user.branch_scope) : null;
+  const chain = { me, userId: user ? Number(user.user_uuid) : null, hr: finalRight, branches };
+  return { me, user, rights, chain, branches };
 };
 
 const modelOf = (kind: Kind): any => (
@@ -277,7 +281,7 @@ export const getMyApprovals = async (req: Request, res: Response) => {
           ? await CHAINS[kind].count(who.chain)
           : kind === "team"
           ? await LeaveRequest.count({ where: { lead_id: who.me, status: PENDING, lead_status: LEAD_WAITING } })
-          : await modelOf(kind).count({ where: { status: PENDING, employee_id: { [Op.ne]: who.me }, ...(kind === "leave" ? notWaitingLead : {}) } }),
+          : await runInBranches(who.branches, () => modelOf(kind).count({ where: { status: PENDING, employee_id: { [Op.ne]: who.me }, ...(kind === "leave" ? notWaitingLead : {}) } })),
     ])));
     res.status(200).json({ rights: who.rights, pending });
   } catch (error) {
@@ -318,7 +322,7 @@ export const getMyApprovalList = async (req: Request<{ kind: string }>, res: Res
     const recentWhere = kind === "team"
       ? { lead_id: who.me, lead_status: { [Op.in]: [LEAD_APPROVED, LEAD_REJECTED] }, lead_at: { [Op.gte]: since } }
       : { ...notMine, status: { [Op.ne]: PENDING }, updatedAt: { [Op.gte]: since } };
-    const [pending, recent] = await Promise.all([
+    const [pending, recent] = await runInBranches(kind === "team" ? null : who.branches, () => Promise.all([
       model.findAll({ where: pendingWhere, include, order: [["createdAt", "ASC"], ["_uuid", "ASC"]] }),
       model.findAll({
         where: recentWhere,
@@ -326,7 +330,7 @@ export const getMyApprovalList = async (req: Request<{ kind: string }>, res: Res
         order: [[kind === "team" ? "lead_at" : "updatedAt", "DESC"], ["_uuid", "DESC"]],
         limit: HISTORY_LIMIT,
       }),
-    ]);
+    ]));
     res.status(200).json({ pending: await itemsOf(kind, pending, who.me), recent: await itemsOf(kind, recent, who.me) });
   } catch (error) {
     sendError(res, error, "Error getting approval list");
@@ -370,7 +374,7 @@ export const decideMyApproval = async (req: Request<{ kind: string; id: string; 
     if (kind === "team") {
       // ຫົວໜ້າທີມທີ່ມີສິດອະນຸມັດລາພັກ (HR) ນຳ: ອະນຸມັດເທື່ອດຽວ = ທັງສອງຂັ້ນ (ຂັ້ນຕອນຂອງ HR)
       const row: any = action === "approve" && who.rights.leave && who.user
-        ? await LeaveRequest.findByPk(decodeId(req), { attributes: ["_uuid", "employee_id", "status", "lead_id", "lead_status"] })
+        ? await runInBranches(who.branches, () => LeaveRequest.findByPk(decodeId(req), { attributes: ["_uuid", "employee_id", "status", "lead_id", "lead_status"] }))
         : null;
       if (row && Number(row.lead_id) === who.me && Number(row.lead_status) === LEAD_WAITING && Number(row.status) === PENDING && Number(row.employee_id) !== who.me) {
         (req as any).user = { ...(req as any).user, sub: who.user!.user_uuid };
@@ -387,7 +391,8 @@ export const decideMyApproval = async (req: Request<{ kind: string; id: string; 
       res.status(403).json({ message: "ທ່ານບໍ່ມີສິດອະນຸມັດຄຳຂໍປະເພດນີ້" });
       return;
     }
-    const row = await modelOf(kind).findByPk(decodeId(req), { attributes: ["_uuid", "employee_id"] });
+    // ຄຳຂໍນອກສາຂາທີ່ຄຸມ = ບໍ່ພົບ
+    const row: any = await runInBranches(who.branches, () => modelOf(kind).findByPk(decodeId(req), { attributes: ["_uuid", "employee_id"] }));
     if (!row) {
       res.status(404).json({ message: "ບໍ່ພົບຄຳຂໍ" });
       return;
