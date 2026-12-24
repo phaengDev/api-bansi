@@ -3,7 +3,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.isOver = exports.checkInOpen = exports.detailOf = exports.presentList = exports.needsOf = exports.peopleById = exports.notifyPeople = exports.whenText = exports.placeOf = exports.lateMinutes = exports.DEFAULT_LATE_MINUTES = exports.logMeeting = exports.requireEditable = exports.canEditNow = exports.findMeeting = exports.concerns = exports.rightsOf = exports.canStartNow = exports.busyOf = exports.stillOn = exports.stateOf = exports.FORGOTTEN_MS = exports.endOf = exports.startOf = exports.dayText = exports.idsOf = exports.idList = exports.paramId = exports.numberId = exports.text = exports.canCreate = exports.inTransaction = exports.asHr = exports.asMe = exports.fullName = exports.MeetingError = void 0;
+exports.isOver = exports.checkInOpen = exports.detailOf = exports.presentList = exports.needsOf = exports.peopleById = exports.notifyPeople = exports.whenText = exports.placeOf = exports.lateMinutes = exports.DEFAULT_LATE_MINUTES = exports.logMeeting = exports.requireEditable = exports.canEditNow = exports.findMeeting = exports.concerns = exports.rightsOf = exports.canStartNow = exports.busyOf = exports.stillOn = exports.stateOf = exports.FORGOTTEN_MS = exports.endOf = exports.startOf = exports.dayText = exports.idsOf = exports.idList = exports.paramId = exports.numberId = exports.text = exports.canCreate = exports.inTransaction = exports.asHr = exports.asMe = exports.requirePickable = exports.canPick = exports.fullName = exports.MeetingError = void 0;
 const moment_1 = __importDefault(require("moment"));
 const sequelize_1 = require("sequelize");
 const meeting_1 = require("../../models/meeting");
@@ -14,9 +14,11 @@ const task_1 = __importDefault(require("../../models/task"));
 const userModel_1 = __importDefault(require("../../models/userModel"));
 const permission_1 = require("../../middleware/permission");
 const branchPeople_1 = require("../../utils/branchPeople");
+const branchScope_1 = require("../../utils/branchScope");
 const tenant_1 = require("../../utils/tenant");
 const bansiHelpers_1 = require("../bansi/bansiHelpers");
 const attendanceController_1 = require("./attendanceController");
+const branchView_1 = require("./branchView");
 const hrHelpers_1 = require("./hrHelpers");
 const notificationController_1 = require("./notificationController");
 const taskController_1 = require("./taskController");
@@ -26,7 +28,8 @@ const workCalendar_1 = require("./workCalendar");
  * - /meeting/me…  ພະນັກງານ (ຂອງຂ້ອຍ / app): ສະເພາະປະຊຸມທີ່ຕົນເອງເປັນ ປະທານ, ເລຂາ, ຜູ້ນັດ ຫຼື ຜູ້ເຂົ້າຮ່ວມ
  * - /meeting…     HR ທີ່ມີເມນູ "ການປະຊຸມ": ທຸກປະຊຸມຂອງບໍລິສັດ; ປະຊຸມລັບທີ່ບໍ່ກ່ຽວກັບຕົນ = ເຫັນແຕ່ເວລາ ແລະ ການເຂົ້າ.
  *   ບັນຊີຂອງສາຂາ: ເຫັນສະເພາະປະຊຸມທີ່ມີຄົນຂອງສາຂາ; ຈັດການໄດ້ສະເພາະທີ່ຄົນຂອງສາຂາເປັນປະທານ ຫຼື ຜູ້ນັດ (rightsOf).
- *   ເຊີນຄົນສາຂາອື່ນໄດ້ (ຄືຫົວໜ້າທີມໃນ /meeting/me) ຈຶ່ງອ່ານພະນັກງານທັງບໍລິສັດ
+ * ເຫັນລາຍຊື່, ເຊີນ, ສົ່ງແທນ ແລະ ມອບໝາຍວຽກໄດ້ ສະເພາະພະນັກງານຂອງສາຂາຕົນ (canPick — /meeting/me: branchView.peopleFor);
+ *   ຄົນສາຂາອື່ນທີ່ admin ເຊີນໄວ້ໃນປະຊຸມແລ້ວ ຢູ່ຕໍ່ໄດ້. ບັນຊີທີ່ເຫັນທຸກສາຂາ = ເຊີນໄດ້ທຸກຄົນ
  * ຂໍ້ມູນຂອງບໍລິສັດອື່ນບໍ່ມາຮອດບ່ອນນີ້ (companyScoped ກັ່ນທຸກ query) — ລະຫັດຂອງບໍລິສັດອື່ນ = "ບໍ່ພົບ"
  */
 /** ຢຸດວຽກພ້ອມຂໍ້ຄວາມໃຫ້ຜູ້ໃຊ້ — ໃນ transaction = rollback ເອງ */
@@ -54,9 +57,18 @@ const meViewer = async (req) => {
     const self = await (0, attendanceController_1.selfEmployee)(req, []);
     if ("code" in self)
         throw new MeetingError(self.message, self.code);
-    const user = await (0, permission_1.currentUser)(req);
-    return { hr: false, employeeId: self.employee._uuid, userId: user?.user_uuid ?? null, own: null, name: (0, exports.fullName)(self.employee) };
+    const employeeId = self.employee._uuid;
+    const [user, people] = await Promise.all([(0, permission_1.currentUser)(req), (0, branchView_1.peopleFor)(employeeId)]);
+    return { hr: false, employeeId, userId: user?.user_uuid ?? null, own: people.pick, name: (0, exports.fullName)(self.employee) };
 };
+/** ເລືອກຄົນນີ້ໄດ້ບໍ: ຄົນຂອງສາຂາ, ຕົນເອງ ແລະ ຄົນທີ່ຢູ່ໃນປະຊຸມແລ້ວ (already) */
+const canPick = ({ own, employeeId }, id, already = []) => !own || own.has(id) || id === employeeId || already.includes(id);
+exports.canPick = canPick;
+const requirePickable = (viewer, ids, already, message) => {
+    if (ids.some((id) => !(0, exports.canPick)(viewer, id, already)))
+        throw new MeetingError(message, 403);
+};
+exports.requirePickable = requirePickable;
 const run = (viewerOf, handler) => async (req, res) => {
     try {
         const viewer = await viewerOf(req);
@@ -244,16 +256,17 @@ const peopleById = async (ids) => {
     const list = [...new Set([...ids].map(Number).filter((n) => n > 0))];
     if (!list.length)
         return new Map();
-    const rows = await employee_1.default.findAll({
-        where: { _uuid: { [sequelize_1.Op.in]: list } },
-        attributes: ["_uuid", "emp_code", "first_name", "last_name", "profile"],
-        include: [{ model: department_1.default, as: "department", attributes: ["depart_name"] }, { model: position_1.default, as: "position", attributes: ["position_name"] }],
-    });
+    const [branchOf, rows] = await Promise.all([(0, branchView_1.branchNamer)(), employee_1.default.findAll({
+            where: { _uuid: { [sequelize_1.Op.in]: list } },
+            attributes: ["_uuid", "emp_code", "first_name", "last_name", "profile", "branch_id"],
+            include: [{ model: department_1.default, as: "department", attributes: ["depart_name"] }, { model: position_1.default, as: "position", attributes: ["position_name"] }],
+        })]);
     return new Map(rows.map((row) => {
         const e = row.get({ plain: true });
         return [Number(e._uuid), {
                 _uuid: e._uuid, emp_code: e.emp_code, first_name: e.first_name, last_name: e.last_name, profile_url: (0, hrHelpers_1.profileUrl)(e.profile),
                 position: e.position?.position_name ?? null, department: e.department?.depart_name ?? null,
+                branch_id: e.branch_id ?? null, branch: branchOf(e.branch_id),
             }];
     }));
 };
@@ -334,6 +347,8 @@ const presentList = async (rows, viewer) => {
                 const p = people.get(Number(id));
                 return p ? [{ _uuid: p._uuid, first_name: p.first_name, last_name: p.last_name, profile_url: p.profile_url }] : [];
             }),
+            // ສາຂາທີ່ກ່ຽວຂ້ອງ (0 = ສຳນັກງານໃຫຍ່) — ຕົວກັ່ນສາຂາຂອງ admin ຫຼັກ
+            branch_ids: [...new Set([m.chair_id, ...list.map((p) => p.employee_id)].map((id) => people.get(Number(id))).filter((p) => !!p).map((p) => Number(p.branch_id) || branchScope_1.HEAD_OFFICE))],
             people_total: list.length,
             guests_total: m.guests?.length ?? 0,
             rsvp_yes: countOf(list, "rsvp", meeting_1.RSVP_YES),

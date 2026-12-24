@@ -70,6 +70,7 @@ const utils_1 = require("../../utils");
 const uploadFile_1 = require("../../utils/uploadFile");
 const bansiHelpers_1 = require("../bansi/bansiHelpers");
 const hrHelpers_1 = require("./hrHelpers");
+const branchView_1 = require("./branchView");
 const attendanceController_1 = require("./attendanceController");
 const workCalendar_1 = require("./workCalendar");
 const advanceController_1 = require("./advanceController");
@@ -201,15 +202,17 @@ exports.getEmployees = getEmployees;
 const getMyEmployee = async (req, res) => {
     try {
         // ໂປຣໄຟລ໌ເຕັມອ່ານພ້ອມກັບການກວດ (ສົ່ງອອກສະເພາະເມື່ອກວດຜ່ານ)
-        const [self, data] = await Promise.all([
+        const [self, data, branchOf] = await Promise.all([
             (0, attendanceController_1.selfEmployee)(req),
             (0, attendanceController_1.selfEmployeeId)(req).then((id) => (id ? (0, exports.findFull)(id) : null)),
+            (0, branchView_1.branchNamer)(),
         ]);
         if ("code" in self) {
             res.status(self.code).json({ message: self.message });
             return;
         }
-        res.status(200).json({ data: Number(data?._uuid) === self.employee._uuid ? data : await (0, exports.findFull)(self.employee._uuid) });
+        const mine = Number(data?._uuid) === self.employee._uuid ? data : await (0, exports.findFull)(self.employee._uuid);
+        res.status(200).json({ data: mine && { ...mine, branch: branchOf(mine.branch_id) } });
     }
     catch (error) {
         (0, bansiHelpers_1.sendError)(res, error, "Error getting my employee profile");
@@ -249,20 +252,22 @@ exports.updateMyProfilePhoto = updateMyProfilePhoto;
 /** GET /employee/option — ຄົນທີ່ເຮັດວຽກຢູ່ (ຟອມຜູ້ໃຊ້) + user_id ຂອງບັນຊີທີ່ຜູກແລ້ວ */
 const getEmployeeOption = async (_req, res) => {
     try {
-        const [rows, users, fxOf] = await Promise.all([
+        const [rows, users, fxOf, branchOf] = await Promise.all([
             employee_1.default.findAll({
                 where: { work_status: WORKING },
-                attributes: ["_uuid", "emp_code", "first_name", "last_name", "phone", "profile", "currency_id"],
+                attributes: ["_uuid", "emp_code", "first_name", "last_name", "phone", "profile", "branch_id", "currency_id"],
                 include: [{ model: department_1.default, as: "department", attributes: ["_uuid", "depart_name"] }],
                 order: [["emp_code", "ASC"]],
             }),
             linkedUsers(),
             (0, payrollRules_1.payFxOfCompany)(),
+            (0, branchView_1.branchNamer)(),
         ]);
+        // branch = ສາຂາຂອງຄົນ (ບໍລິສັດບໍ່ໃຊ້ສາຂາ = null).
         // pay_currency = ສະກຸນເງິນເດືອນຂອງຄົນ (ຟອມເງິນເບີກ / OT ສະແດງເງິນຕາມຄົນທີ່ເລືອກ) — route ລຶບອອກໃຫ້ຄົນບໍ່ມີສິດເງິນເດືອນ
         const data = rows.map((row) => {
             const { currency_id, ...r } = row.get({ plain: true });
-            return { ...r, profile_url: (0, hrHelpers_1.profileUrl)(r.profile), user_id: users.get(r._uuid)?.user_uuid ?? null, pay_currency: (0, payCurrency_1.fxJson)(fxOf(currency_id)) };
+            return { ...r, profile_url: (0, hrHelpers_1.profileUrl)(r.profile), user_id: users.get(r._uuid)?.user_uuid ?? null, branch: branchOf(r.branch_id), pay_currency: (0, payCurrency_1.fxJson)(fxOf(currency_id)) };
         });
         res.status(200).json({ data });
     }
@@ -279,7 +284,7 @@ const getAttendanceModes = async (_req, res) => {
     try {
         const rows = await employee_1.default.findAll({
             where: { work_status: WORKING, attendance_mode: { [sequelize_1.Op.ne]: workCalendar_1.ATT_NORMAL } },
-            attributes: ["_uuid", "emp_code", "first_name", "last_name", "gender", "profile", "attendance_mode", "updatedAt"],
+            attributes: ["_uuid", "emp_code", "first_name", "last_name", "gender", "profile", "branch_id", "attendance_mode", "updatedAt"],
             include: [
                 { model: department_1.default, as: "department", attributes: ["_uuid", "depart_name"] },
                 { model: position_1.default, as: "position", attributes: ["_uuid", "position_name"] },

@@ -15,9 +15,10 @@ import { branchOn, hrFeatures, loadSchedule, planOf, shiftRefOf, type DayPlan, t
 import { writeRoster } from "./shiftController";
 import {
   LEAD_APPROVED, LEAD_REJECTED, LEAD_WAITING, PARTNER_ACCEPTED, PARTNER_DECLINED, PARTNER_WAITING, REQ_APPROVED, REQ_CANCELLED, REQ_PENDING, REQ_REJECTED,
-  REQ_STATUSES, chainLeadInclude, chainPerson, chainPersonInclude, chainQueries, chainState, dayText, lockedFor, reviewerNames, stageOf, stageText, textOf, whoFor,
+  REQ_STATUSES, approvalPerson, chainLeadInclude, chainPerson, chainPersonInclude, chainQueries, chainState, dayText, lockedFor, reviewerNames, stageOf, stageText, textOf, whoFor,
   type ChainWho,
 } from "./requestChain";
+import { branchNamer } from "./branchView";
 
 /**
  * ແລກກະກັບເພື່ອນ ມື້ດຽວກັນ (ຜູ້ໃຊ້ເລືອກ 22/12/2026) — ສະເພາະບໍລິສັດທີ່ເປີດໃຊ້ກະ: ຜູ້ຂໍເລືອກວັນທີ + ເພື່ອນທີ່ກະຕ່າງກັນ (ຫຼື ເພື່ອນພັກ = ມາແທນ)
@@ -483,9 +484,10 @@ export const pendingSwapCount = () =>
 // ================= ອະນຸມັດໃນ app (approvalController)
 
 const approvalItems = async (rows: ShiftSwap[], viewer: ChainWho) => {
-  const [names, shifts] = await Promise.all([
+  const [names, shifts, branchOf] = await Promise.all([
     reviewerNames(rows.map((r) => r.reviewedbyid)),
     shiftRefs(rows.flatMap((r) => [r.my_shift_id, r.partner_shift_id])),
+    branchNamer(),
   ]);
   return rows.map((row) => {
     const r: any = row.get({ plain: true });
@@ -519,10 +521,7 @@ const approvalItems = async (rows: ShiftSwap[], viewer: ChainWho) => {
       reviewed_at: r.reviewedAt ?? r.lead_at ?? null,
       review_note: r.review_note ?? r.lead_note ?? null,
       reviewer: names.get(Number(r.reviewedbyid)) ?? (r.lead ? fullName(r.lead) : null),
-      person: {
-        _uuid: e._uuid, emp_code: e.emp_code, name: fullName(e), profile_url: chainPerson(e)?.profile_url ?? null,
-        department: e.department?.depart_name ?? null, position: e.position?.position_name ?? null,
-      },
+      person: approvalPerson(e, branchOf),
     };
   });
 };

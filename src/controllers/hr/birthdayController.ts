@@ -8,6 +8,7 @@ import Position from "../../models/position";
 import { decodeId, sendError } from "../bansi/bansiHelpers";
 import { profileUrl } from "./hrHelpers";
 import { selfEmployee } from "./attendanceController";
+import { branchNamer, peopleFor } from "./branchView";
 import { notify } from "./notificationController";
 import { WORKING, employedOn, todayLao } from "./workCalendar";
 
@@ -19,7 +20,7 @@ import { WORKING, employedOn, todayLao } from "./workCalendar";
  * - POST /birthday/me/wishes/:id/reply — ເຈົ້າຂອງວັນເກີດຕອບກັບຄຳອວຍພອນ (ຕອບຊ້ຳ = ແກ້ຂໍ້ຄວາມ)
  * - GET /birthday/me/replies — ຄຳຕອບກັບທີ່ຕົນເອງໄດ້ຮັບ ຈາກຄົນທີ່ເຄີຍອວຍພອນ (ເປີດເບິ່ງ = ໝາຍວ່າອ່ານແລ້ວ)
  * - GET /birthday/me/wall?date= — ຄຳອວຍພອນຂອງທີມງານ ຕໍ່ຄົນທີ່ມີວັນເກີດມື້ນັ້ນ (ມື້ນີ້ ຫຼື 7 ມື້ຫຼ້າສຸດ)
- * ວັນທີທັງໝົດເປັນເວລາລາວ
+ * ເຫັນ ແລະ ອວຍພອນໄດ້ສະເພາະຄົນທີ່ຕົນເຫັນໃນທີມງານ (ສາຂາ — branchView). ວັນທີທັງໝົດເປັນເວລາລາວ
  */
 
 const MAX_MESSAGE = 500;
@@ -31,9 +32,9 @@ const personInclude = [
   { model: Position, as: "position", attributes: ["_uuid", "position_name"] },
 ];
 
-const personAttributes = ["_uuid", "emp_code", "first_name", "last_name", "profile", "birthday", "start_date", "end_date", "work_status"];
+const personAttributes = ["_uuid", "emp_code", "first_name", "last_name", "profile", "birthday", "start_date", "end_date", "work_status", "branch_id"];
 
-const personOf = (row: any) => {
+const personOf = (row: any, branchOf: Awaited<ReturnType<typeof branchNamer>>) => {
   const e = row?.get ? row.get({ plain: true }) : row;
   if (!e) return null;
   return {
@@ -44,6 +45,7 @@ const personOf = (row: any) => {
     profile_url: profileUrl(e.profile),
     department: e.department ?? null,
     position: e.position ?? null,
+    branch: branchOf(e.branch_id),
   };
 };
 
@@ -60,9 +62,9 @@ const birthdayKeys = (today: string) => {
 const isBirthday = (birthday: string | null | undefined, today: string) =>
   !!birthday && birthdayKeys(today).includes(String(birthday).slice(5, 10));
 
-/** ພະນັກງານທີ່ຍັງເຮັດວຽກຢູ່ ແລະ ມີວັນເກີດມື້ນີ້ */
-const birthdaysOn = async (today: string) => {
-  const rows = await Employee.findAll({
+/** ພະນັກງານທີ່ຍັງເຮັດວຽກຢູ່ ແລະ ມີວັນເກີດມື້ນີ້ — ສະເພາະຄົນທີ່ viewer ເຫັນ */
+const birthdaysOn = async (today: string, viewer: number) => {
+  const [{ see }, rows] = await Promise.all([peopleFor(viewer), Employee.findAll({
     attributes: personAttributes,
     include: personInclude,
     where: {
@@ -70,8 +72,8 @@ const birthdaysOn = async (today: string) => {
       [Op.and]: [where(fn("DATE_FORMAT", col("Employee.birthday"), "%m-%d"), { [Op.in]: birthdayKeys(today) })],
     },
     order: [["first_name", "ASC"]],
-  });
-  return rows.filter((e) => employedOn(e, today));
+  })]);
+  return rows.filter((e) => employedOn(e, today) && (!see || see.has(e._uuid)));
 };
 
 /** ຄຳອວຍພອນທີ່ຂ້ອຍສົ່ງ ແລະ ເຈົ້າຂອງວັນເກີດຕອບກັບແລ້ວ ແຕ່ຂ້ອຍຍັງບໍ່ເປີດເບິ່ງ */
@@ -91,10 +93,10 @@ export const getMyBirthdays = async (req: Request, res: Response) => {
     }
     const me = self.employee;
     const today = todayLao();
-    const people = (await birthdaysOn(today)).filter((e) => e._uuid !== me._uuid);
+    const people = (await birthdaysOn(today, me._uuid)).filter((e) => e._uuid !== me._uuid);
     const ids = people.map((e) => e._uuid);
 
-    const [sent, counts, unread, latest, receivedToday, replyUnread, latestReply] = await Promise.all([
+    const [sent, counts, unread, latest, receivedToday, replyUnread, latestReply, branchOf] = await Promise.all([
       ids.length
         ? BirthdayWish.findAll({
             where: { sender_id: me._uuid, wish_date: today, employee_id: { [Op.in]: ids } },
@@ -123,6 +125,7 @@ export const getMyBirthdays = async (req: Request, res: Response) => {
         include: [{ model: Employee, as: "employee", attributes: ["_uuid", "first_name", "last_name"] }],
         order: [["replied_at", "DESC"]],
       }),
+      branchNamer(),
     ]);
 
     const sentBy = new Map((sent as any[]).map((w) => [Number(w.employee_id), w]));
@@ -133,7 +136,7 @@ export const getMyBirthdays = async (req: Request, res: Response) => {
     res.status(200).json({
       today,
       data: people.map((e) => ({
-        ...personOf(e),
+        ...personOf(e, branchOf),
         wished: sentBy.has(e._uuid),
         my_message: sentBy.get(e._uuid)?.message ?? null,
         reply: sentBy.get(e._uuid)?.reply ?? null,
@@ -179,7 +182,7 @@ export const getBirthdayWall = async (req: Request, res: Response) => {
       res.status(400).json({ message: `ເບິ່ງໄດ້ສະເພາະວັນເກີດ ${WALL_DAYS} ມື້ຫຼ້າສຸດ` });
       return;
     }
-    const people = await birthdaysOn(date);
+    const [people, branchOf] = await Promise.all([birthdaysOn(date, me._uuid), branchNamer()]);
     const ids = people.map((e) => e._uuid);
     const wishes = ids.length
       ? await BirthdayWish.findAll({
@@ -203,7 +206,7 @@ export const getBirthdayWall = async (req: Request, res: Response) => {
         const list = wishesOf.get(e._uuid) ?? [];
         const mine = list.find((w) => w.sender_id === me._uuid);
         return {
-          ...personOf(e),
+          ...personOf(e, branchOf),
           is_me: e._uuid === me._uuid,
           wished: !!mine,
           my_message: mine?.message ?? null,
@@ -216,7 +219,7 @@ export const getBirthdayWall = async (req: Request, res: Response) => {
             updatedAt: w.updatedAt,
             is_mine: w.sender_id === me._uuid,
             reply: w.sender_id === me._uuid ? w.reply ?? null : null,
-            sender: personOf(w.sender),
+            sender: personOf(w.sender, branchOf),
           })),
         };
       }),
@@ -246,8 +249,8 @@ export const sendBirthdayWish = async (req: Request, res: Response) => {
     if (message.length > MAX_MESSAGE) return fail(`ຄຳອວຍພອນຍາວໄດ້ບໍ່ເກີນ ${MAX_MESSAGE} ຕົວອັກສອນ`);
 
     const today = todayLao();
-    const target = await Employee.findByPk(targetId, { attributes: personAttributes });
-    if (!target || Number(target.work_status) !== WORKING || !employedOn(target, today)) {
+    const [{ see }, target] = await Promise.all([peopleFor(me._uuid), Employee.findByPk(targetId, { attributes: personAttributes })]);
+    if (!target || (see && !see.has(targetId)) || Number(target.work_status) !== WORKING || !employedOn(target, today)) {
       res.status(404).json({ message: "ບໍ່ພົບພະນັກງານ" });
       return;
     }
@@ -281,12 +284,12 @@ export const getMyBirthdayWishes = async (req: Request, res: Response) => {
       return;
     }
     const me = self.employee;
-    const rows = await BirthdayWish.findAll({
+    const [branchOf, rows] = await Promise.all([branchNamer(), BirthdayWish.findAll({
       where: { employee_id: me._uuid },
       include: [{ model: Employee, as: "sender", attributes: personAttributes, include: personInclude }],
       order: [["wish_date", "DESC"], ["updatedAt", "DESC"]],
       limit: MAX_WISHES,
-    });
+    })]);
     const data = rows.map((row) => {
       const w: any = row.get({ plain: true });
       return {
@@ -298,7 +301,7 @@ export const getMyBirthdayWishes = async (req: Request, res: Response) => {
         updatedAt: w.updatedAt,
         reply: w.reply ?? null,
         replied_at: w.replied_at ?? null,
-        sender: personOf(w.sender),
+        sender: personOf(w.sender, branchOf),
       };
     });
     await BirthdayWish.update({ read_at: new Date() }, { where: { employee_id: me._uuid, read_at: null } });
@@ -355,12 +358,12 @@ export const getMyBirthdayReplies = async (req: Request, res: Response) => {
       return;
     }
     const me = self.employee;
-    const rows = await BirthdayWish.findAll({
+    const [branchOf, rows] = await Promise.all([branchNamer(), BirthdayWish.findAll({
       where: { sender_id: me._uuid, reply: { [Op.ne]: null } },
       include: [{ model: Employee, as: "employee", attributes: personAttributes, include: personInclude }],
       order: [["replied_at", "DESC"]],
       limit: MAX_WISHES,
-    });
+    })]);
     const data = rows.map((row) => {
       const w: any = row.get({ plain: true });
       return {
@@ -370,7 +373,7 @@ export const getMyBirthdayReplies = async (req: Request, res: Response) => {
         reply: w.reply,
         replied_at: w.replied_at,
         is_new: !w.reply_read_at,
-        employee: personOf(w.employee),
+        employee: personOf(w.employee, branchOf),
       };
     });
     await BirthdayWish.update({ reply_read_at: new Date() }, { where: unreadReplies(me._uuid) });

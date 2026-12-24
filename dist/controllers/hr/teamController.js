@@ -13,10 +13,11 @@ const attendance_1 = __importDefault(require("../../models/attendance"));
 const bansiHelpers_1 = require("../bansi/bansiHelpers");
 const hrHelpers_1 = require("./hrHelpers");
 const attendanceController_1 = require("./attendanceController");
+const branchView_1 = require("./branchView");
 const workCalendar_1 = require("./workCalendar");
 /**
  * ລາຍຊື່ເພື່ອນຮ່ວມງານ (app ມືຖື — ແຖບ "ທີມງານ"): ສະເພາະຂໍ້ມູນຕິດຕໍ່ວຽກ (ຊື່, ຮູບ, ເບີໂທ, ພະແນກ, ຕຳແໜ່ງ)
- * + ມື້ນີ້ລາພັກ / ວັນເກີດ. ບໍ່ສົ່ງເງິນເດືອນ, ວັນເດືອນປີເກີດ, ທີ່ຢູ່ ຫຼື ຂໍ້ມູນສ່ວນຕົວອື່ນ
+ * + ສາຂາ (ບໍລິສັດທີ່ເປີດໃຊ້), ມື້ນີ້ລາພັກ / ວັນເກີດ. ເຫັນສະເພາະຄົນຂອງສາຂາຕົນ ແລະ ຫົວໜ້າສາຍງານ (branchView). ບໍ່ສົ່ງເງິນເດືອນ, ວັນເດືອນປີເກີດ, ທີ່ຢູ່ ຫຼື ຂໍ້ມູນສ່ວນຕົວອື່ນ
  */
 /** "MM-DD" ທີ່ນັບເປັນວັນເກີດມື້ນີ້ (ເກີດ 29 ກຸມພາ ປີທີ່ບໍ່ມີ ນັບວັນທີ 28) */
 const birthdayKeys = (today) => {
@@ -33,9 +34,9 @@ const getMyColleagues = async (req, res) => {
             return;
         }
         const today = (0, workCalendar_1.todayLao)();
-        const [rows, leaves] = await Promise.all([
+        const [rows, leaves, people, branchOf] = await Promise.all([
             employee_1.default.findAll({
-                attributes: ["_uuid", "emp_code", "first_name", "last_name", "phone", "profile", "birthday", "start_date", "end_date", "work_status"],
+                attributes: ["_uuid", "emp_code", "first_name", "last_name", "phone", "profile", "birthday", "start_date", "end_date", "work_status", "branch_id"],
                 include: [
                     { model: department_1.default, as: "department", attributes: ["_uuid", "depart_name"] },
                     { model: position_1.default, as: "position", attributes: ["_uuid", "position_name"] },
@@ -48,11 +49,13 @@ const getMyColleagues = async (req, res) => {
                 attributes: ["employee_id"],
                 raw: true,
             }),
+            (0, branchView_1.peopleFor)(self.employee._uuid),
+            (0, branchView_1.branchNamer)(),
         ]);
         const onLeave = new Set(leaves.map((a) => Number(a.employee_id)));
         const keys = birthdayKeys(today);
         const data = rows
-            .filter((e) => (0, workCalendar_1.employedOn)(e, today))
+            .filter((e) => (0, workCalendar_1.employedOn)(e, today) && (!people.see || people.see.has(e._uuid)))
             .map((row) => {
             const e = row.get({ plain: true });
             return {
@@ -64,6 +67,7 @@ const getMyColleagues = async (req, res) => {
                 profile_url: (0, hrHelpers_1.profileUrl)(e.profile),
                 department: e.department ?? null,
                 position: e.position ?? null,
+                branch: branchOf(e.branch_id),
                 birthday_today: !!e.birthday && keys.includes(String(e.birthday).slice(5, 10)),
                 on_leave_today: onLeave.has(e._uuid),
                 is_me: e._uuid === self.employee._uuid,

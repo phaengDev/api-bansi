@@ -14,6 +14,8 @@ const leaveRequest_1 = __importDefault(require("../../models/leaveRequest"));
 const position_1 = __importDefault(require("../../models/position"));
 const bansiHelpers_1 = require("../bansi/bansiHelpers");
 const hrHelpers_1 = require("./hrHelpers");
+const branchScope_1 = require("../../utils/branchScope");
+const branchView_1 = require("./branchView");
 const meetingKit_1 = require("./meetingKit");
 const workCalendar_1 = require("./workCalendar");
 const workSchedule_1 = require("./workSchedule");
@@ -95,11 +97,11 @@ const getDetail = async (req, res, viewer) => {
 };
 exports.getMeeting = (0, meetingKit_1.asHr)(getDetail);
 exports.getMyMeeting = (0, meetingKit_1.asMe)(getDetail);
-/** GET …/options — ຂໍ້ມູນຂອງຟອມນັດປະຊຸມ. ພະນັກງານ: ຊື່, ຮູບ, ຕຳແໜ່ງ ເທົ່ານັ້ນ (ບໍ່ມີເບີໂທ / ເງິນເດືອນ) */
+/** GET …/options — ຂໍ້ມູນຂອງຟອມນັດປະຊຸມ. ພະນັກງານທີ່ເລືອກໄດ້ (canPick): ຊື່, ຮູບ, ຕຳແໜ່ງ ເທົ່ານັ້ນ (ບໍ່ມີເບີໂທ / ເງິນເດືອນ) */
 const getOptions = async (req, res, viewer) => {
     const allowed = await (0, meetingKit_1.canCreate)(req, viewer);
     const { useBranches } = await (0, workSchedule_1.hrFeatures)();
-    const [rooms, employees, departments, branches, late] = await Promise.all([
+    const [rooms, employees, departments, branches, late, branchOf] = await Promise.all([
         meeting_1.MeetingRoom.findAll({ where: { status: 1 }, attributes: ["_uuid", "name", "branch_id", "seats", "note"], order: [["sort", "ASC"], ["name", "ASC"]] }),
         employee_1.default.findAll({
             where: { work_status: workCalendar_1.WORKING },
@@ -110,17 +112,21 @@ const getOptions = async (req, res, viewer) => {
         department_1.default.findAll({ attributes: ["_uuid", "depart_name"], order: [["sort", "ASC"], ["depart_code", "ASC"]] }),
         useBranches ? branch_1.default.findAll({ where: { status: 1 }, attributes: ["_uuid", "name"], order: [["sort", "ASC"], ["_uuid", "ASC"]] }) : [],
         (0, meetingKit_1.lateMinutes)(),
+        (0, branchView_1.branchNamer)(),
     ]);
+    const people = employees.filter((e) => (0, meetingKit_1.canPick)(viewer, e._uuid));
+    // ທຸກຄົນຢູ່ແຫ່ງດຽວ (ບັນຊີຂອງສາຂາ) = ບໍ່ຕ້ອງບອກສາຂາ
+    const severalBranches = new Set(people.map((e) => Number(e.branch_id) || branchScope_1.HEAD_OFFICE)).size > 1;
     res.status(200).json({
         data: {
             can_create: allowed,
             me: viewer.employeeId,
             rooms,
-            employees: employees.map((row) => {
+            employees: people.map((row) => {
                 const e = row.get({ plain: true });
                 return {
                     _uuid: e._uuid, emp_code: e.emp_code, first_name: e.first_name, last_name: e.last_name, profile_url: (0, hrHelpers_1.profileUrl)(e.profile),
-                    department_id: e.department_id, branch_id: e.branch_id ?? null, department: e.department?.depart_name ?? null, position: e.position?.position_name ?? null,
+                    department_id: e.department_id, branch_id: e.branch_id ?? null, branch: severalBranches ? branchOf(e.branch_id) : null, department: e.department?.depart_name ?? null, position: e.position?.position_name ?? null,
                 };
             }),
             departments,
@@ -278,12 +284,11 @@ const check = async (req, res, viewer) => {
     const body = req.body || {};
     const { date, start, end } = readSlot(body);
     const id = (0, meetingKit_1.numberId)(body.id);
-    if (id)
-        await (0, meetingKit_1.findMeeting)(id, viewer, "manage");
-    else if (!(await (0, meetingKit_1.canCreate)(req, viewer)))
+    const already = id ? (await (0, meetingKit_1.findMeeting)(id, viewer, "manage")).people.map((p) => Number(p.employee_id)) : [];
+    if (!id && !(await (0, meetingKit_1.canCreate)(req, viewer)))
         throw new meetingKit_1.MeetingError("ທ່ານບໍ່ມີສິດນັດປະຊຸມ", 403);
     const roomId = (0, meetingKit_1.numberId)(body.room_id);
-    const ids = (0, meetingKit_1.idList)(body.employee_ids).slice(0, MAX_PEOPLE);
+    const ids = (0, meetingKit_1.idList)(body.employee_ids).filter((x) => (0, meetingKit_1.canPick)(viewer, x, already)).slice(0, MAX_PEOPLE);
     const { dates, skipped } = await repeatDates(date, readRepeat(body, date));
     const [holidays, taken, clashes, people] = await Promise.all([
         (0, workCalendar_1.holidaysBetween)(date, date),
@@ -305,7 +310,7 @@ const check = async (req, res, viewer) => {
 exports.checkMeeting = (0, meetingKit_1.asHr)(check);
 exports.checkMyMeeting = (0, meetingKit_1.asMe)(check);
 /** body → ຄ່າທີ່ກວດແລ້ວ; keepIds = ຄົນທີ່ຢູ່ໃນນັດຢູ່ແລ້ວ (ລາອອກແລ້ວກໍ່ຍັງຢູ່ໄດ້), keepRoom = ຫ້ອງເດີມ (ປິດໄປແລ້ວກໍ່ໃຊ້ຕໍ່ໄດ້) */
-const readMeeting = async (body, keepIds = [], keepRoom = null) => {
+const readMeeting = async (body, viewer, keepIds = [], keepRoom = null) => {
     const title = (0, meetingKit_1.text)(body.title, 200);
     if (!title)
         throw new meetingKit_1.MeetingError("ກະລຸນາປ້ອນຫົວຂໍ້ປະຊຸມ");
@@ -370,6 +375,7 @@ const readMeeting = async (body, keepIds = [], keepRoom = null) => {
     if (agenda.length > MAX_AGENDA)
         throw new meetingKit_1.MeetingError(`ວາລະໄດ້ບໍ່ເກີນ ${MAX_AGENDA} ຂໍ້`);
     const ids = [...new Set([...people.keys(), ...agenda.flatMap((a) => a.presenter_id ?? [])])];
+    (0, meetingKit_1.requirePickable)(viewer, ids, keepIds, "ທ່ານເຊີນໄດ້ສະເພາະພະນັກງານຂອງສາຂາທ່ານ");
     const employees = await employee_1.default.findAll({ where: { _uuid: { [sequelize_1.Op.in]: ids } }, attributes: ["_uuid", "first_name", "work_status"] });
     if (employees.length !== ids.length)
         throw new meetingKit_1.MeetingError("ບໍ່ພົບພະນັກງານບາງຄົນ");
@@ -393,7 +399,7 @@ const create = async (req, res, viewer) => {
     if (!(await (0, meetingKit_1.canCreate)(req, viewer)))
         throw new meetingKit_1.MeetingError("ນັດປະຊຸມໄດ້ສະເພາະ HR ແລະ ຜູ້ທີ່ມີລູກທີມ", 403);
     const body = req.body || {};
-    const input = await readMeeting(body);
+    const input = await readMeeting(body, viewer);
     const repeat = readRepeat(body, input.date);
     const { dates, skipped } = await repeatDates(input.date, repeat);
     const now = new Date();
@@ -542,7 +548,7 @@ const update = async (req, res, viewer) => {
     const id = (0, meetingKit_1.paramId)(req);
     const body = req.body || {};
     const before = await (0, meetingKit_1.findMeeting)(id, viewer, "manage");
-    const input = await readMeeting(body, before.people.map((p) => Number(p.employee_id)), before.meeting.room_id);
+    const input = await readMeeting(body, viewer, before.people.map((p) => Number(p.employee_id)), before.meeting.room_id);
     const now = new Date();
     const result = await (0, meetingKit_1.inTransaction)(async (t) => {
         const { meeting, rights } = await (0, meetingKit_1.findMeeting)(id, viewer, "manage", t);
@@ -664,6 +670,8 @@ exports.answerMyMeeting = (0, meetingKit_1.asMe)(async (req, res, viewer) => {
             if (mine.substitute_for)
                 throw new meetingKit_1.MeetingError("ທ່ານມາແທນຄົນອື່ນ — ສົ່ງຕໍ່ໃຫ້ຄົນອື່ນບໍ່ໄດ້");
             const substituteId = (0, meetingKit_1.numberId)(req.body?.substitute_id);
+            if (substituteId)
+                (0, meetingKit_1.requirePickable)(viewer, [substituteId], [], "ສົ່ງຄົນແທນໄດ້ສະເພາະພະນັກງານຂອງສາຂາທ່ານ");
             substitute = substituteId ? await employee_1.default.findOne({ where: { _uuid: substituteId, work_status: workCalendar_1.WORKING }, transaction: t }) : null;
             if (!substitute)
                 throw new meetingKit_1.MeetingError("ກະລຸນາເລືອກຄົນແທນ");

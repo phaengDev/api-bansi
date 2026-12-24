@@ -60,7 +60,7 @@ const OPEN_PERIOD_LOOKAHEAD = 24;
 const employeeInclude = {
   model: Employee,
   as: "employee",
-  attributes: ["_uuid", "emp_code", "first_name", "last_name", "phone", "profile", "basic_salary", "work_status"],
+  attributes: ["_uuid", "emp_code", "first_name", "last_name", "phone", "profile", "branch_id", "basic_salary", "work_status"],
   include: [
     { model: Department, as: "department", attributes: ["_uuid", "depart_name"] },
     { model: Position, as: "position", attributes: ["_uuid", "position_name"] },

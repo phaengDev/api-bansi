@@ -8,8 +8,8 @@ import {
 } from "../../models/meeting";
 import { MEETING_FILE_DIR, originalNameOf, removeQuietly } from "./hrHelpers";
 import {
-  MeetingError, asHr, asMe, canStartNow, checkInOpen, dayText, detailOf, findMeeting, inTransaction, isOver, logMeeting, notifyPeople, numberId, paramId,
-  placeOf, requireEditable, startOf, stateOf, stillOn, text, type Viewer,
+  MeetingError, asHr, asMe, canStartNow, checkInOpen, dayText, detailOf, findMeeting, idList, inTransaction, isOver, logMeeting, notifyPeople, numberId, paramId,
+  placeOf, requireEditable, requirePickable, startOf, stateOf, stillOn, text, type Viewer,
 } from "./meetingKit";
 import { HHMM, atLao, clockOf, todayLao } from "./workCalendar";
 import { archiveLinkedTask, createLinkedTask, notifyAssigned } from "./taskController";
@@ -256,7 +256,8 @@ const addAction = async (req: Request<any>, res: Response, viewer: Viewer) => {
   const agendaId = await agendaOf(id, body.agenda_id);
   const by = { user_id: viewer.userId, employee_id: viewer.employeeId };
   const { task, added } = await inTransaction(async (t) => {
-    const { meeting } = await editable(id, viewer, t);
+    const { meeting, people } = await editable(id, viewer, t);
+    requirePickable(viewer, idList(body.assignee_ids), people.map((p) => Number(p.employee_id)), "ມອບໝາຍວຽກໄດ້ສະເພາະພະນັກງານຂອງສາຂາທ່ານ ແລະ ຄົນໃນປະຊຸມ");
     if ((await MeetingAction.count({ where: { meeting_id: id }, transaction: t })) >= MAX_ACTIONS) throw new MeetingError(`ມອບໝາຍວຽກໄດ້ບໍ່ເກີນ ${MAX_ACTIONS} ວຽກຕໍ່ປະຊຸມ`);
     // ກະດານວຽກເຫັນໄດ້ໂດຍ HR — ບໍ່ໃສ່ຫົວຂໍ້ຂອງປະຊຸມລັບ
     const source = Number(meeting.is_private) === 1 ? `ຈາກປະຊຸມ ${dayText(String(meeting.meeting_date))}` : `ຈາກປະຊຸມ: ${meeting.title} (${dayText(String(meeting.meeting_date))})`;

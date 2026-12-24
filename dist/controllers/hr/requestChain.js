@@ -3,7 +3,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.chainState = exports.lockedFor = exports.chainQueries = exports.whoFor = exports.textOf = exports.dayText = exports.reviewerNames = exports.chainPerson = exports.chainLeadInclude = exports.chainPersonInclude = exports.stageText = exports.notWaitingLead = exports.stageOf = exports.PARTNER_DECLINED = exports.PARTNER_ACCEPTED = exports.PARTNER_WAITING = exports.LEAD_REJECTED = exports.LEAD_APPROVED = exports.LEAD_WAITING = exports.REQ_STATUSES = exports.REQ_CANCELLED = exports.REQ_REJECTED = exports.REQ_APPROVED = exports.REQ_PENDING = void 0;
+exports.chainState = exports.lockedFor = exports.chainQueries = exports.whoFor = exports.textOf = exports.dayText = exports.reviewerNames = exports.approvalPerson = exports.chainPerson = exports.chainLeadInclude = exports.chainPersonInclude = exports.stageText = exports.notWaitingLead = exports.stageOf = exports.PARTNER_DECLINED = exports.PARTNER_ACCEPTED = exports.PARTNER_WAITING = exports.LEAD_REJECTED = exports.LEAD_APPROVED = exports.LEAD_WAITING = exports.REQ_STATUSES = exports.REQ_CANCELLED = exports.REQ_REJECTED = exports.REQ_APPROVED = exports.REQ_PENDING = void 0;
 const moment_1 = __importDefault(require("moment"));
 const sequelize_1 = require("sequelize");
 const userModel_1 = __importDefault(require("../../models/userModel"));
@@ -84,8 +84,20 @@ const chainPerson = (e) => (e ? {
     profile_url: (0, hrHelpers_1.profileUrl)(e.profile),
     department: e.department ? { _uuid: e.department._uuid, depart_name: e.department.depart_name } : null,
     position: e.position ? { _uuid: e.position._uuid, position_name: e.position.position_name } : null,
+    branch_id: e.branch_id ?? null,
 } : null);
 exports.chainPerson = chainPerson;
+/** ຜູ້ຂໍໃນລາຍການອະນຸມັດຂອງ app (ທຸກປະເພດຄຳຂໍ); branchOf = branchView.branchNamer */
+const approvalPerson = (e, branchOf) => ({
+    _uuid: e._uuid,
+    emp_code: e.emp_code,
+    name: (0, approvers_1.fullName)(e),
+    profile_url: (0, hrHelpers_1.profileUrl)(e.profile),
+    department: e.department?.depart_name ?? null,
+    position: e.position?.position_name ?? null,
+    branch: branchOf(e.branch_id)?.name ?? null,
+});
+exports.approvalPerson = approvalPerson;
 /** ຊື່ຜູ້ອະນຸມັດ (ຊື່ພະນັກງານທີ່ຜູກ ຫຼື ຊື່ບັນຊີ) */
 const reviewerNames = async (ids) => {
     const unique = [...new Set(ids.map(Number).filter((id) => id > 0))];

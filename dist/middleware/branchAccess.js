@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.enterBranches = exports.managesUsers = exports.branchesOf = exports.BRANCH_MENUS = void 0;
+exports.inChosenBranch = exports.enterBranches = exports.managesUsers = exports.branchesOf = exports.BRANCH_MENUS = void 0;
 const branchScope_1 = require("../utils/branchScope");
 const tenant_1 = require("../utils/tenant");
 const typeUserModel_1 = require("../models/typeUserModel");
@@ -20,7 +20,7 @@ const SHARED = [
     ["GET", /^\/(?:skill|holiday|leave-type|shift)\/fetch$/],
     ["GET", /^\/payroll\/cycle$/],
     ["GET", /^\/hr\/pending$/],
-    // ໂຄງຮ່າງ (ຟອມພະນັກງານເລືອກຫົວໜ້າສາຍງານ) — ທັງບໍລິສັດ ຄືທີ່ພະນັກງານທຸກຄົນເຫັນໃນ app: ຫົວໜ້າອາດຢູ່ສາຂາອື່ນ
+    // ໂຄງຮ່າງ (ຟອມພະນັກງານເລືອກຫົວໜ້າສາຍງານ) — ຄົນຂອງສາຂາ + ຫົວໜ້າສາຍງານຂອງເຂົາ (ອາດຢູ່ສາຂາອື່ນ): branchView.chartPeople
     ["GET", /^\/org\/chart$/],
     ["GET", /^\/employee\/option$/],
     ["GET", /^\/ai\/status$/],
@@ -153,3 +153,16 @@ const enterBranches = async (account, req, res, next) => {
     return (0, tenant_1.runInBranches)(branches, () => next());
 };
 exports.enterBranches = enterBranches;
+/**
+ * ຕົວກັ່ນສາຂາຂອງລາຍການ HR: branch_id (body ຫຼື query; 0 = ສຳນັກງານໃຫຍ່, ວ່າງ = ທຸກແຫ່ງ) → ແຖວ, ຈຳນວນ ແລະ ຍອດລວມ
+ * ຄືທີ່ບັນຊີຂອງສາຂານັ້ນເຫັນ. ແຄບລົງຢ່າງດຽວ: ບັນຊີຂອງສາຂາເລືອກສາຂາອື່ນ = ບໍ່ມີແຖວ
+ */
+const inChosenBranch = (req, _res, next) => {
+    const raw = req.body?.branch_id ?? req.query?.branch_id;
+    const id = Number(raw);
+    if (raw === undefined || raw === null || raw === "" || !Number.isInteger(id) || id < 0)
+        return next();
+    const scope = (0, tenant_1.currentBranches)();
+    return (0, tenant_1.runInBranches)(scope ? scope.filter((branch) => branch === id) : [id], () => next());
+};
+exports.inChosenBranch = inChosenBranch;

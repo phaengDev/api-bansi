@@ -1,4 +1,4 @@
-import { acrossBranches } from "../../utils/tenant";
+import { acrossBranches, currentBranches } from "../../utils/tenant";
 import { Request, Response } from "express";
 import { Transaction } from "sequelize";
 import Department from "../../models/department";
@@ -7,13 +7,15 @@ import Employee from "../../models/employee";
 import { decodeId, sendError } from "../bansi/bansiHelpers";
 import { profileUrl } from "./hrHelpers";
 import { selfEmployee } from "./attendanceController";
+import { branchNamer, chartPeople, peopleFor } from "./branchView";
 import { WORKING, employedOn, todayLao } from "./workCalendar";
 
 /**
  * ໂຄງຮ່າງການຈັດຕັ້ງ — ຫົວໜ້າສາຍງານຂອງແຕ່ລະຄົນ: tbl_employee.reports_to_id (ເລືອກຢູ່ຟອມພະນັກງານ).
  * ຕຳແໜ່ງເປັນລາຍຊື່ກາງມີ Level 1, 2, 3… (1 = ສູງສຸດ, ບໍ່ຈຳກັດຂັ້ນ) — ໃຊ້ແນະນຳຫົວໜ້າສາຍງານ.
  * ພະແນກ executive = ຂັ້ນບໍລິຫານ (ຢູ່ເທິງສຸດ, ບໍ່ນັບເປັນພະແນກ).
- * ຂໍ້ມູນດຽວກັນໃຫ້ເວັບ (GET /org/chart) ແລະ app ພະນັກງານ (GET /org/me) — ບໍ່ມີເງິນເດືອນ, ເບີໂທ ຫຼື ຂໍ້ມູນສ່ວນຕົວອື່ນ
+ * ຂໍ້ມູນດຽວກັນໃຫ້ເວັບ (GET /org/chart) ແລະ app ພະນັກງານ (GET /org/me) — ສາຂາໃຜສາຂາມັນ: ຄົນຂອງສາຂາ + ຫົວໜ້າສາຍງານຂອງເຂົາ;
+ * admin ຫຼັກ ແລະ ບໍລິສັດທີ່ບໍ່ໃຊ້ສາຂາ = ທຸກຄົນ. ບໍ່ມີເງິນເດືອນ, ເບີໂທ ຫຼື ຂໍ້ມູນສ່ວນຕົວອື່ນ
  */
 
 type Person = {
@@ -25,16 +27,19 @@ type Person = {
   profile_url: string | null;
   department_id: number;
   position_id: number | null;
+  /** null = ສຳນັກງານໃຫຍ່ */
+  branch_id: number | null;
   reports_to_id: number | null;
 };
 
-export const buildOrg = async () => {
+/** only = ສະແດງສະເພາະຄົນເຫຼົ່ານີ້ (null = ທັງບໍລິສັດ) — ສາຍງານຄິດຈາກທັງບໍລິສັດກ່ອນແລ້ວຈຶ່ງກັ່ນ */
+export const buildOrg = async (only: Set<number> | null = null) => {
   const today = todayLao();
   const [departments, positions, employees] = await Promise.all([
     Department.findAll({ order: [["sort", "ASC"], ["depart_code", "ASC"]], raw: true }),
     Position.findAll({ attributes: ["_uuid", "position_name", "level", "status"], raw: true }),
     Employee.findAll({
-      attributes: ["_uuid", "emp_code", "first_name", "last_name", "gender", "profile", "department_id", "position_id", "reports_to_id", "start_date", "end_date", "work_status"],
+      attributes: ["_uuid", "emp_code", "first_name", "last_name", "gender", "profile", "department_id", "position_id", "branch_id", "reports_to_id", "start_date", "end_date", "work_status"],
       order: [["first_name", "ASC"]],
       raw: true,
     }),
@@ -54,7 +59,7 @@ export const buildOrg = async () => {
     }
     return id && id !== e._uuid ? id : null;
   };
-  const people: Person[] = working.map((e) => ({
+  const people: Person[] = working.filter((e) => !only || only.has(e._uuid)).map((e) => ({
     _uuid: e._uuid,
     emp_code: e.emp_code,
     first_name: e.first_name,
@@ -63,6 +68,7 @@ export const buildOrg = async () => {
     profile_url: profileUrl(e.profile),
     department_id: e.department_id,
     position_id: e.position_id,
+    branch_id: e.branch_id ?? null,
     reports_to_id: bossOf(e),
   }));
   // ກັນວົນ (ຂໍ້ມູນເກົ່າ / ແກ້ໃນ DB ໂດຍກົງ) — ຄົນທີ່ຍ່າງຂຶ້ນແລ້ວກັບມາຫາຕົນເອງ ຕັດຫົວໜ້າອອກ
@@ -146,16 +152,17 @@ const moveReports = async (employeeId: number, transaction?: Transaction) => {
   await Employee.update({ reports_to_id: next } as any, { where: { reports_to_id: employeeId }, transaction });
 };
 
-/** GET /org/chart — ຜູ້ໃຊ້ລະບົບ (ໜ້າ HR) */
+/** GET /org/chart — ຜູ້ໃຊ້ລະບົບ (ໜ້າ HR); ບັນຊີຂອງສາຂາ = ຄົນຂອງສາຂາ + ຫົວໜ້າສາຍງານ */
 export const getOrgChart = async (_req: Request, res: Response) => {
   try {
-    res.status(200).json(await acrossBranches(buildOrg));
+    const only = await chartPeople(currentBranches());
+    res.status(200).json(await acrossBranches(() => buildOrg(only)));
   } catch (error) {
     sendError(res, error, "Error getting organization chart");
   }
 };
 
-/** GET /org/me — app ພະນັກງານ: ຂໍ້ມູນດຽວກັນ + me_id ເພື່ອໝາຍ "ຂ້ອຍ" */
+/** GET /org/me — app ພະນັກງານ: ຂໍ້ມູນດຽວກັນ (ສະເພາະຄົນທີ່ຕົນເຫັນ) + ຊື່ສາຂາຂອງແຕ່ລະຄົນ + me_id ເພື່ອໝາຍ "ຂ້ອຍ" */
 export const getMyOrg = async (req: Request, res: Response) => {
   try {
     const self = await selfEmployee(req);
@@ -163,7 +170,9 @@ export const getMyOrg = async (req: Request, res: Response) => {
       res.status(self.code).json({ message: self.message });
       return;
     }
-    res.status(200).json({ ...(await buildOrg()), me_id: self.employee._uuid });
+    const [{ see }, branchOf] = await Promise.all([peopleFor(self.employee._uuid), branchNamer()]);
+    const org = await buildOrg(see);
+    res.status(200).json({ ...org, people: org.people.map((p) => ({ ...p, branch: branchOf(p.branch_id) })), me_id: self.employee._uuid });
   } catch (error) {
     sendError(res, error, "Error getting organization chart");
   }

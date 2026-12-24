@@ -83,7 +83,7 @@ const discardFile = (req: Request) => {
 const employeeInclude = {
   model: Employee,
   as: "employee",
-  attributes: ["_uuid", "emp_code", "first_name", "last_name", "profile", "work_status", "currency_id"],
+  attributes: ["_uuid", "emp_code", "first_name", "last_name", "profile", "branch_id", "work_status", "currency_id"],
   include: [
     { model: Department, as: "department", attributes: ["_uuid", "depart_name"] },
     { model: Position, as: "position", attributes: ["_uuid", "position_name"] },

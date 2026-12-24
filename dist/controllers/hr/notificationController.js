@@ -13,6 +13,7 @@ const deviceToken_1 = __importDefault(require("../../models/deviceToken"));
 const push_1 = require("../../utils/push");
 const bansiHelpers_1 = require("../bansi/bansiHelpers");
 const attendanceController_1 = require("./attendanceController");
+const branchView_1 = require("./branchView");
 const workCalendar_1 = require("./workCalendar");
 const tenantSchema_1 = require("../../utils/tenantSchema");
 const auth_1 = require("../../middleware/auth");
@@ -116,7 +117,9 @@ const notifyBirthdays = async (recipients) => {
     const born = people.filter((e) => (0, workCalendar_1.employedOn)(e, today));
     if (!born.length)
         return;
-    const wanted = recipients.flatMap((me) => born.map((e) => ({
+    // ສາຂາໃຜສາຂາມັນ: ແຈ້ງສະເພາະຄົນທີ່ຜູ້ຮັບເຫັນໃນທີມງານ
+    const sees = await (0, branchView_1.loadWhoSees)();
+    const wanted = recipients.flatMap((me) => born.filter((e) => sees(me._uuid, e._uuid)).map((e) => ({
         employee_id: me._uuid,
         ...(e._uuid === me._uuid
             ? { ref: `birthday:me:${today}`, title: "ສຸກສັນວັນເກີດ 🎂", body: "ຂໍໃຫ້ມີສຸຂະພາບແຂງແຮງ ແລະ ມີຄວາມສຸກຫຼາຍໆໃນວັນພິເສດນີ້" }

@@ -34,7 +34,8 @@ import { otApproval } from "./otRequestController";
 import { swapApproval } from "./shiftSwapController";
 import { loadPayrollSettings } from "./payrollRules";
 import { hrFeatures } from "./workSchedule";
-import { reviewerNames } from "./requestChain";
+import { approvalPerson, reviewerNames } from "./requestChain";
+import { branchNamer } from "./branchView";
 import { readBranchScope } from "../../utils/branchScope";
 import { runInBranches } from "../../utils/tenant";
 
@@ -61,7 +62,7 @@ const HISTORY_LIMIT = 30;
 const personInclude = {
   model: Employee,
   as: "employee",
-  attributes: ["_uuid", "emp_code", "first_name", "last_name", "profile", "basic_salary"],
+  attributes: ["_uuid", "emp_code", "first_name", "last_name", "profile", "branch_id", "basic_salary"],
   include: [
     { model: Department, as: "department", attributes: ["depart_name"] },
     { model: Position, as: "position", attributes: ["position_name"] },
@@ -152,13 +153,14 @@ const itemsOf = async (kind: Kind, rows: any[], me: number) => {
   const waiting = rows.filter((row) => isPending(kind, row));
   const leaveLike = kind === "leave" || kind === "team";
   const asked = waiting.filter((r) => leaveLike && r.leave_type_id);
-  const [reviewers, balances, scanOf, owedOf, names, assetCats] = await Promise.all([
+  const [reviewers, balances, scanOf, owedOf, names, assetCats, branchOf] = await Promise.all([
     reviewerNames(rows.map((r) => Number(r.reviewedbyid) || 0)),
     asked.length ? leaveBalances(asked.map((r) => ({ employeeId: r.employee_id, year: String(r.start_date).slice(0, 4) }))) : null,
     kind === "correction" ? scansOf(waiting) : null,
     kind === "advance" ? advanceBalances(waiting.map((r) => r.employee_id)) : null,
     kind === "movement" ? movementNames(rows) : null,
     kind === "asset" ? assetCategories() : null,
+    branchNamer(),
   ]);
   return Promise.all(rows.map(async (row) => {
     const r: any = row.get({ plain: true });
@@ -253,14 +255,7 @@ const itemsOf = async (kind: Kind, rows: any[], me: number) => {
       reviewed_at: team ? r.lead_at ?? null : r.reviewedAt ?? null,
       review_note: team ? r.lead_note ?? null : r.review_note ?? null,
       reviewer: team ? (r.lead ? fullName(r.lead) : null) : reviewers.get(Number(r.reviewedbyid)) ?? null,
-      person: {
-        _uuid: e._uuid,
-        emp_code: e.emp_code,
-        name: fullName(e),
-        profile_url: profileUrl(e.profile),
-        department: e.department?.depart_name ?? null,
-        position: e.position?.position_name ?? null,
-      },
+      person: approvalPerson(e, branchOf),
     };
   }));
 };

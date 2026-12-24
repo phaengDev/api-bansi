@@ -122,8 +122,19 @@ const present = (row: any) => {
   };
 };
 
+/** ແຖວເງິນເດືອນ + ສາຂາປັດຈຸບັນຂອງພະນັກງານ (ແຖວສຳເນົາໄວ້ແຕ່ພະແນກ / ຕຳແໜ່ງ) — ໜ້າເວັບກັ່ນ ແລະ ລວມຍອດຕາມສາຂາ */
+const withBranch = async (lines: any[]) => {
+  const people = await Employee.findAll({ where: { _uuid: { [Op.in]: lines.map((line) => line.employee_id) } }, attributes: ["_uuid", "branch_id"], raw: true });
+  const branchOf = new Map(people.map((e) => [Number(e._uuid), e.branch_id ?? null]));
+  return lines.map((line) => ({ ...line, branch_id: branchOf.get(Number(line.employee_id)) ?? null }));
+};
+
 /** ໃບເງິນເດືອນ + ສະກຸນຂອງມັນ (ສັນຍາລັກ, ທົດສະນິຍົມ, ອັດຕາ) — ໜ້າເວັບສະແດງເງິນຕາມສະກຸນຂອງໃບ */
-const presentFx = async (row: any) => ({ ...present(row), currency: fxJson(await payrollFxOf(row)) });
+const presentFx = async (row: any) => {
+  const data = present(row);
+  const [fx, lines] = await Promise.all([payrollFxOf(row), data.lines?.length ? withBranch(data.lines) : data.lines]);
+  return { ...data, lines, currency: fxJson(fx) };
+};
 
 const findFull = (id: number, t?: Transaction) =>
   Payroll.findByPk(id, {

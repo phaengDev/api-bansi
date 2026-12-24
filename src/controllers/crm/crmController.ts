@@ -8,7 +8,7 @@ import { USER_TYPE } from "../../models/typeUserModel";
 import Employee from "../../models/employee";
 import Notification from "../../models/notification";
 import { currentUser, hasPermission } from "../../middleware/permission";
-import { branchPeopleSql, readBranchScope } from "../../utils/branchScope";
+import { branchPeopleSql, employeesSql, readBranchScope } from "../../utils/branchScope";
 import { ownPeople } from "../../utils/branchPeople";
 import { hasMenu } from "../../middleware/menuAccess";
 import { docTypeInclude, docTypes, legacyCodeOf } from "./crmDocTypes";
@@ -173,6 +173,12 @@ export const teamWhere = (value: unknown): WhereOptions | null => {
   return Number.isInteger(id) && id > 0 ? { team_id: id } : null;
 };
 
+/** ?branch_id= → ໃບທີ່ຜູ້ຮັບຜິດຊອບຢູ່ສາຂານັ້ນ (0 = ສຳນັກງານໃຫຍ່); 1 ໃບ = 1 ສາຂາ ຍອດຂອງແຕ່ລະສາຂາຈຶ່ງບໍ່ນັບຊ້ຳ. ບໍ່ສົ່ງ = ບໍ່ກັ່ນ */
+export const branchWhere = (value: unknown): WhereOptions | null => {
+  const id = Number(value);
+  return value !== undefined && value !== "" && Number.isInteger(id) && id >= 0 ? { owner_id: { [Op.in]: literal(employeesSql([id])) } } : null;
+};
+
 /** ເງື່ອນໄຂໃບທີ່ເຫັນໄດ້ — scope "mine" = ສະເພາະທີ່ກ່ຽວກັບຕົນເອງ ເຖິງຈະເຫັນທັງໝົດໄດ້ */
 export const visibleWhere = async (viewer: Viewer, scope: unknown): Promise<WhereOptions> => {
   const all = viewer.shared && scope !== "mine";
@@ -199,13 +205,14 @@ export const loadVisible = (req: Request<{ id: string }>, viewer: Viewer, t?: Tr
 
 // ── ສະແດງຜົນ ─────────────────────────────────────────────────────────────────────────
 
-export const employeeAttrs = ["_uuid", "emp_code", "first_name", "last_name", "profile", "work_status"];
+export const employeeAttrs = ["_uuid", "emp_code", "first_name", "last_name", "profile", "branch_id", "work_status"];
 export const personOf = (e: any) => (e ? {
   employee_id: Number(e._uuid),
   emp_code: e.emp_code ?? "",
   first_name: e.first_name ?? "",
   last_name: e.last_name ?? null,
   profile_url: profileUrl(e.profile),
+  branch_id: e.branch_id ?? null,
   work_status: e.work_status ?? null,
 } : null);
 

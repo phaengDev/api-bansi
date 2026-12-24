@@ -8,11 +8,12 @@ import Attendance from "../../models/attendance";
 import { sendError } from "../bansi/bansiHelpers";
 import { profileUrl } from "./hrHelpers";
 import { selfEmployee } from "./attendanceController";
+import { branchNamer, peopleFor } from "./branchView";
 import { PAID_LEAVE, UNPAID_LEAVE, WORKING, employedOn, todayLao } from "./workCalendar";
 
 /**
  * ລາຍຊື່ເພື່ອນຮ່ວມງານ (app ມືຖື — ແຖບ "ທີມງານ"): ສະເພາະຂໍ້ມູນຕິດຕໍ່ວຽກ (ຊື່, ຮູບ, ເບີໂທ, ພະແນກ, ຕຳແໜ່ງ)
- * + ມື້ນີ້ລາພັກ / ວັນເກີດ. ບໍ່ສົ່ງເງິນເດືອນ, ວັນເດືອນປີເກີດ, ທີ່ຢູ່ ຫຼື ຂໍ້ມູນສ່ວນຕົວອື່ນ
+ * + ສາຂາ (ບໍລິສັດທີ່ເປີດໃຊ້), ມື້ນີ້ລາພັກ / ວັນເກີດ. ເຫັນສະເພາະຄົນຂອງສາຂາຕົນ ແລະ ຫົວໜ້າສາຍງານ (branchView). ບໍ່ສົ່ງເງິນເດືອນ, ວັນເດືອນປີເກີດ, ທີ່ຢູ່ ຫຼື ຂໍ້ມູນສ່ວນຕົວອື່ນ
  */
 
 /** "MM-DD" ທີ່ນັບເປັນວັນເກີດມື້ນີ້ (ເກີດ 29 ກຸມພາ ປີທີ່ບໍ່ມີ ນັບວັນທີ 28) */
@@ -31,9 +32,9 @@ export const getMyColleagues = async (req: Request, res: Response) => {
       return;
     }
     const today = todayLao();
-    const [rows, leaves] = await Promise.all([
+    const [rows, leaves, people, branchOf] = await Promise.all([
       Employee.findAll({
-        attributes: ["_uuid", "emp_code", "first_name", "last_name", "phone", "profile", "birthday", "start_date", "end_date", "work_status"],
+        attributes: ["_uuid", "emp_code", "first_name", "last_name", "phone", "profile", "birthday", "start_date", "end_date", "work_status", "branch_id"],
         include: [
           { model: Department, as: "department", attributes: ["_uuid", "depart_name"] },
           { model: Position, as: "position", attributes: ["_uuid", "position_name"] },
@@ -46,11 +47,13 @@ export const getMyColleagues = async (req: Request, res: Response) => {
         attributes: ["employee_id"],
         raw: true,
       }),
+      peopleFor(self.employee._uuid),
+      branchNamer(),
     ]);
     const onLeave = new Set((leaves as any[]).map((a) => Number(a.employee_id)));
     const keys = birthdayKeys(today);
     const data = rows
-      .filter((e) => employedOn(e, today))
+      .filter((e) => employedOn(e, today) && (!people.see || people.see.has(e._uuid)))
       .map((row) => {
         const e: any = row.get({ plain: true });
         return {
@@ -62,6 +65,7 @@ export const getMyColleagues = async (req: Request, res: Response) => {
           profile_url: profileUrl(e.profile),
           department: e.department ?? null,
           position: e.position ?? null,
+          branch: branchOf(e.branch_id),
           birthday_today: !!e.birthday && keys.includes(String(e.birthday).slice(5, 10)),
           on_leave_today: onLeave.has(e._uuid),
           is_me: e._uuid === self.employee._uuid,

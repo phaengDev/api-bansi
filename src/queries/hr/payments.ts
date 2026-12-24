@@ -18,8 +18,8 @@ import { currencyFx, fxJson, payrollFxOf } from "../../controllers/hr/payCurrenc
 const n = (value: unknown) => Number(value) || 0;
 const inYear = (year: number) => ({ [Op.between]: [`${year}-01-01`, `${year}-12-31`] });
 
-const employeeBrief = { model: Employee, as: "employee", attributes: ["_uuid", "emp_code", "first_name", "last_name", "profile"] };
-const person = (e: any) => (e ? { _uuid: e._uuid, emp_code: e.emp_code, first_name: e.first_name, last_name: e.last_name, profile_url: profileUrl(e.profile) } : null);
+const employeeBrief = { model: Employee, as: "employee", attributes: ["_uuid", "emp_code", "first_name", "last_name", "profile", "branch_id"] };
+const person = (e: any) => (e ? { _uuid: e._uuid, emp_code: e.emp_code, first_name: e.first_name, last_name: e.last_name, profile_url: profileUrl(e.profile), branch_id: e.branch_id ?? null } : null);
 /** ບັນຊີເງິນຄັງທີ່ເງິນອອກ / ເຂົ້າ — ທະນາຄານ · ຊື່ · ເລກ */
 const accountBrief = {
   model: TreasuryAccount, as: "account", attributes: ["_uuid", "acountName", "acount_number"],

@@ -11,6 +11,7 @@ import { hideSalaryFields, requireSalaryAccess } from "../middleware/salaryAcces
 import { AUDIT } from "../middleware/auditRoutes";
 import { createRecurringFromExpense, deleteRecurringExpense, getRecurringExpenses, updateRecurringExpense } from "../controllers/bansi/recurringExpenseController";
 import { requireMenu, requireUserAdmin } from "../middleware/menuAccess";
+import { inChosenBranch } from "../middleware/branchAccess";
 import {
   cancelLoanPayment, createLoan, deleteLoan, getAccrualRuns, getLoan, getLoans, payLoan, previewAccrual, previewLoan, runAccrual, undoAccrual, updateLoan,
 } from "../controllers/bansi/loanController";
@@ -759,7 +760,7 @@ router.get("/swap/me/options", getMySwapOptions);
 router.post("/swap/me", createMySwap);
 router.put("/swap/me/answer/:id", answerMySwap);
 router.put("/swap/me/cancel/:id", cancelMySwap);
-router.post("/swap/fetch", requirePermission("updates"), getShiftSwaps);
+router.post("/swap/fetch", requirePermission("updates"), inChosenBranch, getShiftSwaps);
 router.put("/swap/approve/:id", requirePermission("updates"), approveShiftSwap);
 router.put("/swap/reject/:id", requirePermission("updates"), rejectShiftSwap);
 router.put("/shift/:id", requirePermission("updates"), AUDIT.shiftUpdate, updateShift);
@@ -930,7 +931,7 @@ router.get("/overtime/me/requests", getMyOvertimeRequests);
 router.post("/overtime/me/request/check", checkMyOvertimeRequest);
 router.post("/overtime/me/request", createMyOvertimeRequest);
 router.put("/overtime/me/request/cancel/:id", cancelMyOvertimeRequest);
-router.post("/overtime/request/fetch", requirePermission("updates"), getOvertimeRequests);
+router.post("/overtime/request/fetch", requirePermission("updates"), inChosenBranch, getOvertimeRequests);
 router.put("/overtime/request/approve/:id", requirePermission("updates"), approveOvertimeRequest);
 router.put("/overtime/request/reject/:id", requirePermission("updates"), rejectOvertimeRequest);
 // ມາວຽກວັນພັກ (ມີສະແກນ) ແຕ່ຍັງບໍ່ມີ OT — 45 ມື້ຫຼ້າສຸດ
@@ -963,7 +964,7 @@ router.put("/leave/me/cancel/:id", cancelMyLeave);
 router.get("/leave/me/file/:id", getMyLeaveFile);
 router.get("/leave/me/file/:id/link", getMyLeaveFileLink);
 router.get("/leave/file/download/:id", requirePermission("updates"), downloadLeaveFile);
-router.post("/leave/fetch", requirePermission("updates"), getLeaves);
+router.post("/leave/fetch", requirePermission("updates"), inChosenBranch, getLeaves);
 router.post("/leave/balance", requirePermission("updates"), getLeaveBalance);
 // HR ບັນທຶກລາພັກແທນ (ໃບລາເຈ້ຍທີ່ພະນັກງານເຊັນ) — ອະນຸມັດທັນທີ; ແນບຮູບໃບລາໄດ້ (field "files")
 router.post("/leave/create", requirePermission("creates"), leaveFileUpload, createLeave);
@@ -981,7 +982,7 @@ router.delete("/leave-type/:id", requirePermission("deletes"), deleteLeaveType);
 router.get("/correction/me", getMyCorrections);
 router.post("/correction/me", createMyCorrection);
 router.put("/correction/me/cancel/:id", cancelMyCorrection);
-router.post("/correction/fetch", requirePermission("updates"), getCorrections);
+router.post("/correction/fetch", requirePermission("updates"), inChosenBranch, getCorrections);
 router.put("/correction/approve/:id", requirePermission("updates"), approveCorrection);
 router.put("/correction/reject/:id", requirePermission("updates"), rejectCorrection);
 // ========= ເງິນເດືອນ — /setting ແລະ /line/:id ກ່ອນ /:id; ຈ່າຍ = ເງິນອອກຈາກບັນຊີເງິນຄັງ + ລົງບັນຊີຄູ່
@@ -993,7 +994,7 @@ router.put("/advance/me/cancel/:id", cancelMyAdvance);
 router.get("/approve/me", getMyApprovals);
 router.get("/approve/me/:kind", getMyApprovalList);
 router.put("/approve/me/:kind/:id/:action", decideMyApproval);
-router.post("/advance/fetch", requireSalaryAccess, requirePermission("updates"), getAdvances);
+router.post("/advance/fetch", requireSalaryAccess, requirePermission("updates"), inChosenBranch, getAdvances);
 router.post("/advance/create", requireSalaryAccess, requirePermission("creates"), createAdvance);
 router.put("/advance/approve/:id", requireSalaryAccess, requirePermission("updates"), approveAdvance);
 router.put("/advance/reject/:id", requireSalaryAccess, requirePermission("updates"), rejectAdvance);

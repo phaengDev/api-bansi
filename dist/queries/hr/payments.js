@@ -54,8 +54,8 @@ const payCurrency_1 = require("../../controllers/hr/payCurrency");
  */
 const n = (value) => Number(value) || 0;
 const inYear = (year) => ({ [sequelize_1.Op.between]: [`${year}-01-01`, `${year}-12-31`] });
-const employeeBrief = { model: employee_1.default, as: "employee", attributes: ["_uuid", "emp_code", "first_name", "last_name", "profile"] };
-const person = (e) => (e ? { _uuid: e._uuid, emp_code: e.emp_code, first_name: e.first_name, last_name: e.last_name, profile_url: (0, hrHelpers_1.profileUrl)(e.profile) } : null);
+const employeeBrief = { model: employee_1.default, as: "employee", attributes: ["_uuid", "emp_code", "first_name", "last_name", "profile", "branch_id"] };
+const person = (e) => (e ? { _uuid: e._uuid, emp_code: e.emp_code, first_name: e.first_name, last_name: e.last_name, profile_url: (0, hrHelpers_1.profileUrl)(e.profile), branch_id: e.branch_id ?? null } : null);
 /** ບັນຊີເງິນຄັງທີ່ເງິນອອກ / ເຂົ້າ — ທະນາຄານ · ຊື່ · ເລກ */
 const accountBrief = {
     model: treasuryAcount_1.default, as: "account", attributes: ["_uuid", "acountName", "acount_number"],

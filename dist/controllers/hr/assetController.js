@@ -88,7 +88,7 @@ const REQUEST_STATES = {
 const personInclude = {
     model: employee_1.default,
     as: "employee",
-    attributes: ["_uuid", "emp_code", "first_name", "last_name", "profile", "work_status", "currency_id"],
+    attributes: ["_uuid", "emp_code", "first_name", "last_name", "profile", "branch_id", "work_status", "currency_id"],
     include: [
         { model: department_1.default, as: "department", attributes: ["_uuid", "depart_name"] },
         { model: position_1.default, as: "position", attributes: ["_uuid", "position_name"] },
@@ -102,6 +102,7 @@ const personOf = (e) => (e ? {
     profile_url: (0, hrHelpers_1.profileUrl)(e.profile),
     department: e.department?.depart_name ?? null,
     position: e.position?.position_name ?? null,
+    branch_id: e.branch_id ?? null,
     working: Number(e.work_status) === workCalendar_1.WORKING,
 } : null);
 /** ຊື່ຜູ້ເບີກ / ຮັບຄືນ / ອະນຸມັດ (ຊື່ພະນັກງານທີ່ຜູກ ຫຼື ຊື່ບັນຊີ) */

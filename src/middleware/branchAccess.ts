@@ -1,6 +1,6 @@
 import { NextFunction, Request, Response } from "express";
 import { readBranchScope } from "../utils/branchScope";
-import { runInBranches } from "../utils/tenant";
+import { currentBranches, runInBranches } from "../utils/tenant";
 import { USER_TYPE } from "../models/typeUserModel";
 import { hasMenu } from "./menuAccess";
 import type { Account } from "../queries/session";
@@ -30,7 +30,7 @@ const SHARED: Rule[] = [
   ["GET", /^\/(?:skill|holiday|leave-type|shift)\/fetch$/],
   ["GET", /^\/payroll\/cycle$/],
   ["GET", /^\/hr\/pending$/],
-  // ໂຄງຮ່າງ (ຟອມພະນັກງານເລືອກຫົວໜ້າສາຍງານ) — ທັງບໍລິສັດ ຄືທີ່ພະນັກງານທຸກຄົນເຫັນໃນ app: ຫົວໜ້າອາດຢູ່ສາຂາອື່ນ
+  // ໂຄງຮ່າງ (ຟອມພະນັກງານເລືອກຫົວໜ້າສາຍງານ) — ຄົນຂອງສາຂາ + ຫົວໜ້າສາຍງານຂອງເຂົາ (ອາດຢູ່ສາຂາອື່ນ): branchView.chartPeople
   ["GET", /^\/org\/chart$/],
   ["GET", /^\/employee\/option$/],
   ["GET", /^\/ai\/status$/],
@@ -163,4 +163,16 @@ export const enterBranches = async (account: Account | null, req: Request, res: 
     return;
   }
   return runInBranches(branches, () => next());
+};
+
+/**
+ * ຕົວກັ່ນສາຂາຂອງລາຍການ HR: branch_id (body ຫຼື query; 0 = ສຳນັກງານໃຫຍ່, ວ່າງ = ທຸກແຫ່ງ) → ແຖວ, ຈຳນວນ ແລະ ຍອດລວມ
+ * ຄືທີ່ບັນຊີຂອງສາຂານັ້ນເຫັນ. ແຄບລົງຢ່າງດຽວ: ບັນຊີຂອງສາຂາເລືອກສາຂາອື່ນ = ບໍ່ມີແຖວ
+ */
+export const inChosenBranch = (req: Request, _res: Response, next: NextFunction) => {
+  const raw = req.body?.branch_id ?? req.query?.branch_id;
+  const id = Number(raw);
+  if (raw === undefined || raw === null || raw === "" || !Number.isInteger(id) || id < 0) return next();
+  const scope = currentBranches();
+  return runInBranches(scope ? scope.filter((branch) => branch === id) : [id], () => next());
 };

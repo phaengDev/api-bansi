@@ -19,6 +19,7 @@ const workCalendar_1 = require("./workCalendar");
 const workSchedule_1 = require("./workSchedule");
 const shiftController_1 = require("./shiftController");
 const requestChain_1 = require("./requestChain");
+const branchView_1 = require("./branchView");
 /**
  * ແລກກະກັບເພື່ອນ ມື້ດຽວກັນ (ຜູ້ໃຊ້ເລືອກ 22/12/2026) — ສະເພາະບໍລິສັດທີ່ເປີດໃຊ້ກະ: ຜູ້ຂໍເລືອກວັນທີ + ເພື່ອນທີ່ກະຕ່າງກັນ (ຫຼື ເພື່ອນພັກ = ມາແທນ)
  * → ເພື່ອນຕອບຮັບໃນ app → ຫົວໜ້າທີມຂອງຜູ້ຂໍ → ຜູ້ມີສິດ approve_overtime (app) / HR (ເວັບ) → ຕາຕະລາງກະຂອງທັງສອງປ່ຽນ (writeRoster).
@@ -507,9 +508,10 @@ const pendingSwapCount = () => overtimeRequest_1.ShiftSwap.count({ where: { stat
 exports.pendingSwapCount = pendingSwapCount;
 // ================= ອະນຸມັດໃນ app (approvalController)
 const approvalItems = async (rows, viewer) => {
-    const [names, shifts] = await Promise.all([
+    const [names, shifts, branchOf] = await Promise.all([
         (0, requestChain_1.reviewerNames)(rows.map((r) => r.reviewedbyid)),
         shiftRefs(rows.flatMap((r) => [r.my_shift_id, r.partner_shift_id])),
+        (0, branchView_1.branchNamer)(),
     ]);
     return rows.map((row) => {
         const r = row.get({ plain: true });
@@ -546,10 +548,7 @@ const approvalItems = async (rows, viewer) => {
             reviewed_at: r.reviewedAt ?? r.lead_at ?? null,
             review_note: r.review_note ?? r.lead_note ?? null,
             reviewer: names.get(Number(r.reviewedbyid)) ?? (r.lead ? (0, approvers_1.fullName)(r.lead) : null),
-            person: {
-                _uuid: e._uuid, emp_code: e.emp_code, name: (0, approvers_1.fullName)(e), profile_url: (0, requestChain_1.chainPerson)(e)?.profile_url ?? null,
-                department: e.department?.depart_name ?? null, position: e.position?.position_name ?? null,
-            },
+            person: (0, requestChain_1.approvalPerson)(e, branchOf),
         };
     });
 };

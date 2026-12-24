@@ -46,6 +46,7 @@ const employee_1 = __importDefault(require("../models/employee"));
 const department_1 = __importDefault(require("../models/department"));
 const utils_1 = require("../utils");
 const bansiHelpers_1 = require("./bansi/bansiHelpers");
+const accountSettingController_1 = require("./bansi/accountSettingController");
 const permission_1 = require("../middleware/permission");
 const hrHelpers_1 = require("./hr/hrHelpers");
 const tenant_1 = require("../utils/tenant");
@@ -110,12 +111,14 @@ const dropApprovalsIfUnlinked = (input, employeeId) => {
         return input;
     return { ...input, ...Object.fromEntries(APPROVALS.map((flag) => [flag, 0])) };
 };
-/** null = ທຸກສາຂາ; array = ສາຂາຂອງບໍລິສັດນີ້ (0 = ສຳນັກງານໃຫຍ່) ຢ່າງໜ້ອຍ 1 ແຫ່ງ */
+/** null = ທຸກສາຂາ; array = ສາຂາຂອງບໍລິສັດນີ້ (0 = ສຳນັກງານໃຫຍ່) ຢ່າງໜ້ອຍ 1 ແຫ່ງ — ສະເພາະບໍລິສັດທີ່ເປີດໃຊ້ສາຂາ */
 const parseBranchScope = async (input) => {
     if (input === null)
         return { value: null };
     if (!Array.isArray(input))
         return { error: "ຂອບເຂດສາຂາບໍ່ຖືກຕ້ອງ" };
+    if (!(await (0, accountSettingController_1.featureOn)("use_branches")))
+        return { error: "ບໍລິສັດບໍ່ໄດ້ເປີດໃຊ້ສາຂາ" };
     const ids = [...new Set(input.map(Number))].sort((a, b) => a - b);
     if (!ids.length)
         return { error: "ກະລຸນາເລືອກສາຂາທີ່ຜູ້ໃຊ້ນີ້ຄຸມ ຢ່າງໜ້ອຍ 1 ແຫ່ງ" };
@@ -125,11 +128,11 @@ const parseBranchScope = async (input) => {
     return { value: JSON.stringify(ids) };
 };
 /** ປະເພດ ແລະ ສາຂາ ຂອງບັນຊີຫຼັງບັນທຶກ ຕ້ອງໄປນຳກັນ — ຄືນຂໍ້ຄວາມຜິດພາດ ຫຼື null */
-const typeScopeError = ({ type_user, branch_scope }) => {
+const typeScopeError = async ({ type_user, branch_scope }) => {
     if (type_user === typeUserModel_1.USER_TYPE.admin && branch_scope)
         return "ຜູ້ດູແລລະບົບເຫັນທຸກສາຂາ — ຖ້າຈະໃຫ້ເຫັນສະເພາະສາຂາ ໃຫ້ເລືອກປະເພດ ຫົວໜ້າສາຂາ ຫຼື ຜູ້ໃຊ້ທົ່ວໄປ";
     if (type_user === typeUserModel_1.USER_TYPE.head && !branch_scope)
-        return "ກະລຸນາເລືອກສາຂາທີ່ຫົວໜ້າສາຂານີ້ຄຸມ";
+        return (await (0, accountSettingController_1.featureOn)("use_branches")) ? "ກະລຸນາເລືອກສາຂາທີ່ຫົວໜ້າສາຂານີ້ຄຸມ" : "ກະລຸນາເລືອກປະເພດຜູ້ໃຊ້";
     return null;
 };
 /** ເອົາສະເພາະຖັນທີ່ແກ້ໄດ້ ແລະ ກວດຄ່າ — ລະຫັດຜ່ານບໍ່ຜ່ານທາງນີ້ (ໃຊ້ /user/password/:id) */
@@ -239,7 +242,7 @@ const createUser = async (req, res) => {
             res.status(400).json({ message: "ກະລຸນາປ້ອນຊື່, ເບີໂທ ແລະ ເລືອກປະເພດຜູ້ໃຊ້" });
             return;
         }
-        const mismatch = typeScopeError(input);
+        const mismatch = await typeScopeError(input);
         if (mismatch) {
             res.status(400).json({ message: mismatch });
             return;
@@ -316,7 +319,7 @@ const updateUser = async (req, res) => {
             res.status(400).json({ message: "ປ່ຽນປະເພດຂອງບັນຊີຕົນເອງບໍ່ໄດ້ — ໃຫ້ຜູ້ດູແລລະບົບຄົນອື່ນເປັນຜູ້ຕັ້ງ" });
             return;
         }
-        const mismatch = input.type_user !== undefined || input.branch_scope !== undefined ? typeScopeError(next) : null;
+        const mismatch = input.type_user !== undefined || input.branch_scope !== undefined ? await typeScopeError(next) : null;
         if (mismatch) {
             res.status(400).json({ message: mismatch });
             return;

@@ -145,8 +145,18 @@ const present = (row) => {
         complete: (r.end_date ? String(r.end_date) : (0, workCalendar_1.monthOf)(r.period).end) < (0, workCalendar_1.todayLao)(),
     };
 };
+/** ແຖວເງິນເດືອນ + ສາຂາປັດຈຸບັນຂອງພະນັກງານ (ແຖວສຳເນົາໄວ້ແຕ່ພະແນກ / ຕຳແໜ່ງ) — ໜ້າເວັບກັ່ນ ແລະ ລວມຍອດຕາມສາຂາ */
+const withBranch = async (lines) => {
+    const people = await employee_1.default.findAll({ where: { _uuid: { [sequelize_1.Op.in]: lines.map((line) => line.employee_id) } }, attributes: ["_uuid", "branch_id"], raw: true });
+    const branchOf = new Map(people.map((e) => [Number(e._uuid), e.branch_id ?? null]));
+    return lines.map((line) => ({ ...line, branch_id: branchOf.get(Number(line.employee_id)) ?? null }));
+};
 /** ໃບເງິນເດືອນ + ສະກຸນຂອງມັນ (ສັນຍາລັກ, ທົດສະນິຍົມ, ອັດຕາ) — ໜ້າເວັບສະແດງເງິນຕາມສະກຸນຂອງໃບ */
-const presentFx = async (row) => ({ ...present(row), currency: (0, payCurrency_1.fxJson)(await (0, payCurrency_1.payrollFxOf)(row)) });
+const presentFx = async (row) => {
+    const data = present(row);
+    const [fx, lines] = await Promise.all([(0, payCurrency_1.payrollFxOf)(row), data.lines?.length ? withBranch(data.lines) : data.lines]);
+    return { ...data, lines, currency: (0, payCurrency_1.fxJson)(fx) };
+};
 const findFull = (id, t) => payroll_1.default.findByPk(id, {
     include: [{ model: payrollLine_1.default, as: "lines" }, { ...journalHelpers_1.accountInclude, as: "account" }],
     order: lineOrder,

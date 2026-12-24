@@ -63,7 +63,7 @@ export const resignTitle = (row: { kind: unknown; last_day: unknown }) =>
 const employeeInclude = {
   model: Employee,
   as: "employee",
-  attributes: ["_uuid", "emp_code", "first_name", "last_name", "profile", "work_status", "start_date", "end_date", "currency_id"],
+  attributes: ["_uuid", "emp_code", "first_name", "last_name", "profile", "branch_id", "work_status", "start_date", "end_date", "currency_id"],
   include: [
     { model: Department, as: "department", attributes: ["_uuid", "depart_name"] },
     { model: Position, as: "position", attributes: ["_uuid", "position_name"] },

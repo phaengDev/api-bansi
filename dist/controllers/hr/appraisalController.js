@@ -214,7 +214,7 @@ const personInclude = () => [
     { model: department_1.default, as: "department", attributes: ["_uuid", "depart_name"] },
     { model: position_1.default, as: "position", attributes: ["_uuid", "position_name"] },
 ];
-const PERSON_ATTRS = ["_uuid", "emp_code", "first_name", "last_name", "profile", "work_status"];
+const PERSON_ATTRS = ["_uuid", "emp_code", "first_name", "last_name", "profile", "branch_id", "work_status"];
 const personRef = (e) => (e ? {
     _uuid: e._uuid,
     emp_code: e.emp_code,
@@ -223,6 +223,7 @@ const personRef = (e) => (e ? {
     profile_url: (0, hrHelpers_1.profileUrl)(e.profile),
     department: e.department?.depart_name ?? null,
     position: e.position?.position_name ?? null,
+    branch_id: e.branch_id ?? null,
 } : null);
 const COUNT_ATTRS = ["status", "ai_at", "excluded_at", "total"];
 /** ເລີ່ມໃຫ້ຄະແນນແລ້ວ (ລວມຮ່າງຂອງຫົວໜ້າ) — ຮອບທີ່ມີຄົນແບບນີ້ ປ່ຽນຊ່ວງວັນທີ / ເກນ ບໍ່ໄດ້ອີກ */

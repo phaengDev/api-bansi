@@ -36,7 +36,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.scheduleCrmReminders = exports.remindDueFollowUps = exports.updateFollowers = exports.deleteActivity = exports.updateActivity = exports.addActivity = exports.recordActivity = exports.changeQuoteStatus = exports.applyStatus = exports.ACTIONS = exports.deleteQuote = exports.updateQuote = exports.createQuote = exports.quoteName = exports.getQuote = exports.getQuotes = exports.activitiesInclude = exports.lastActivities = exports.presentQuote = exports.followerInclude = exports.quoteIncludes = exports.ownerInclude = exports.partnerInclude = exports.personOf = exports.employeeAttrs = exports.loadVisible = exports.loadVisibleById = exports.visibleWhere = exports.teamWhere = exports.managerOf = exports.branchQuotesSql = exports.viewerOf = exports.rollback = exports.quietly = exports.fail = exports.CrmError = exports.idList = exports.text = exports.WORKING = exports.USER_KINDS = exports.CRM_MENUS = exports.STATUS_TEXT = exports.OPEN_STATUSES = exports.QUOTE_ON_HOLD = exports.QUOTE_LOST = exports.QUOTE_WON = exports.QUOTE_FOLLOWING = exports.QUOTE_DRAFT = void 0;
+exports.scheduleCrmReminders = exports.remindDueFollowUps = exports.updateFollowers = exports.deleteActivity = exports.updateActivity = exports.addActivity = exports.recordActivity = exports.changeQuoteStatus = exports.applyStatus = exports.ACTIONS = exports.deleteQuote = exports.updateQuote = exports.createQuote = exports.quoteName = exports.getQuote = exports.getQuotes = exports.activitiesInclude = exports.lastActivities = exports.presentQuote = exports.followerInclude = exports.quoteIncludes = exports.ownerInclude = exports.partnerInclude = exports.personOf = exports.employeeAttrs = exports.loadVisible = exports.loadVisibleById = exports.visibleWhere = exports.branchWhere = exports.teamWhere = exports.managerOf = exports.branchQuotesSql = exports.viewerOf = exports.rollback = exports.quietly = exports.fail = exports.CrmError = exports.idList = exports.text = exports.WORKING = exports.USER_KINDS = exports.CRM_MENUS = exports.STATUS_TEXT = exports.OPEN_STATUSES = exports.QUOTE_ON_HOLD = exports.QUOTE_LOST = exports.QUOTE_WON = exports.QUOTE_FOLLOWING = exports.QUOTE_DRAFT = void 0;
 const sequelize_1 = require("sequelize");
 const moment_1 = __importDefault(require("moment"));
 const database_1 = __importDefault(require("../../config/database"));
@@ -205,6 +205,12 @@ const teamWhere = (value) => {
     return Number.isInteger(id) && id > 0 ? { team_id: id } : null;
 };
 exports.teamWhere = teamWhere;
+/** ?branch_id= → ໃບທີ່ຜູ້ຮັບຜິດຊອບຢູ່ສາຂານັ້ນ (0 = ສຳນັກງານໃຫຍ່); 1 ໃບ = 1 ສາຂາ ຍອດຂອງແຕ່ລະສາຂາຈຶ່ງບໍ່ນັບຊ້ຳ. ບໍ່ສົ່ງ = ບໍ່ກັ່ນ */
+const branchWhere = (value) => {
+    const id = Number(value);
+    return value !== undefined && value !== "" && Number.isInteger(id) && id >= 0 ? { owner_id: { [sequelize_1.Op.in]: (0, sequelize_1.literal)((0, branchScope_1.employeesSql)([id])) } } : null;
+};
+exports.branchWhere = branchWhere;
 /** ເງື່ອນໄຂໃບທີ່ເຫັນໄດ້ — scope "mine" = ສະເພາະທີ່ກ່ຽວກັບຕົນເອງ ເຖິງຈະເຫັນທັງໝົດໄດ້ */
 const visibleWhere = async (viewer, scope) => {
     const all = viewer.shared && scope !== "mine";
@@ -235,13 +241,14 @@ exports.loadVisibleById = loadVisibleById;
 const loadVisible = (req, viewer, t) => (0, exports.loadVisibleById)(Number((0, bansiHelpers_1.decodeId)(req)), viewer, t);
 exports.loadVisible = loadVisible;
 // ── ສະແດງຜົນ ─────────────────────────────────────────────────────────────────────────
-exports.employeeAttrs = ["_uuid", "emp_code", "first_name", "last_name", "profile", "work_status"];
+exports.employeeAttrs = ["_uuid", "emp_code", "first_name", "last_name", "profile", "branch_id", "work_status"];
 const personOf = (e) => (e ? {
     employee_id: Number(e._uuid),
     emp_code: e.emp_code ?? "",
     first_name: e.first_name ?? "",
     last_name: e.last_name ?? null,
     profile_url: (0, hrHelpers_1.profileUrl)(e.profile),
+    branch_id: e.branch_id ?? null,
     work_status: e.work_status ?? null,
 } : null);
 exports.personOf = personOf;

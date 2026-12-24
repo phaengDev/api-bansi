@@ -264,7 +264,8 @@ const addAction = async (req, res, viewer) => {
     const agendaId = await agendaOf(id, body.agenda_id);
     const by = { user_id: viewer.userId, employee_id: viewer.employeeId };
     const { task, added } = await (0, meetingKit_1.inTransaction)(async (t) => {
-        const { meeting } = await editable(id, viewer, t);
+        const { meeting, people } = await editable(id, viewer, t);
+        (0, meetingKit_1.requirePickable)(viewer, (0, meetingKit_1.idList)(body.assignee_ids), people.map((p) => Number(p.employee_id)), "ມອບໝາຍວຽກໄດ້ສະເພາະພະນັກງານຂອງສາຂາທ່ານ ແລະ ຄົນໃນປະຊຸມ");
         if ((await meeting_1.MeetingAction.count({ where: { meeting_id: id }, transaction: t })) >= MAX_ACTIONS)
             throw new meetingKit_1.MeetingError(`ມອບໝາຍວຽກໄດ້ບໍ່ເກີນ ${MAX_ACTIONS} ວຽກຕໍ່ປະຊຸມ`);
         // ກະດານວຽກເຫັນໄດ້ໂດຍ HR — ບໍ່ໃສ່ຫົວຂໍ້ຂອງປະຊຸມລັບ

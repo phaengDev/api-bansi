@@ -21,6 +21,7 @@ const attendanceController_1 = require("./attendanceController");
 const hrHelpers_1 = require("./hrHelpers");
 const notificationController_1 = require("./notificationController");
 const orgController_1 = require("./orgController");
+const branchView_1 = require("./branchView");
 const workCalendar_1 = require("./workCalendar");
 const session_1 = require("../../queries/session");
 const tenant_1 = require("../../utils/tenant");
@@ -59,7 +60,7 @@ const STATUS_TEXT = { 1: "ລໍຖ້າດຳເນີນການ", 2: "ກ�
 const employeeInclude = {
     model: employee_1.default,
     as: "employee",
-    attributes: ["_uuid", "emp_code", "first_name", "last_name", "profile", "work_status"],
+    attributes: ["_uuid", "emp_code", "first_name", "last_name", "profile", "branch_id", "work_status"],
 };
 const projectInclude = { model: taskParts_1.TaskProject, as: "project", attributes: ["_uuid", "name", "color", "status"] };
 const assigneeInclude = { model: taskParts_1.TaskAssignee, as: "assignees", attributes: ["employee_id", "is_lead", "status", "progress", "active_at"], include: [employeeInclude] };
@@ -92,6 +93,7 @@ const present = (row, today, starred = false, withItems = false, canManage = tru
             emp_code: a.employee?.emp_code ?? "",
             first_name: a.employee?.first_name ?? "",
             last_name: a.employee?.last_name ?? null,
+            branch_id: a.employee?.branch_id ?? null,
             work_status: a.employee?.work_status ?? null,
             profile_url: (0, hrHelpers_1.profileUrl)(a.employee?.profile),
             status: Number(a.status ?? 1),
@@ -1277,7 +1279,7 @@ exports.deleteMyTaskComment = deleteMyTaskComment;
  * ສະເພາະຄົນທີ່ເຮັດວຽກຢູ່; ລຽງ ໃກ້ກ່ອນ → ຕຳແໜ່ງສູງກ່ອນ → ຊື່
  */
 const teamOf = async (employeeId) => {
-    const org = await (0, orgController_1.buildOrg)();
+    const [org, branchOf] = await Promise.all([(0, orgController_1.buildOrg)(), (0, branchView_1.branchNamer)()]);
     const kids = new Map();
     for (const p of org.people) {
         if (p.reports_to_id)
@@ -1306,6 +1308,7 @@ const teamOf = async (employeeId) => {
         profile_url: p.profile_url,
         position: (p.position_id && positions.get(p.position_id)?.position_name) || null,
         department: departments.get(p.department_id)?.depart_name ?? null,
+        branch: branchOf(p.branch_id),
         level: (p.position_id && positions.get(p.position_id)?.level) || null,
         depth: depth.get(p._uuid),
     }))

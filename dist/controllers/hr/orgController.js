@@ -11,14 +11,16 @@ const employee_1 = __importDefault(require("../../models/employee"));
 const bansiHelpers_1 = require("../bansi/bansiHelpers");
 const hrHelpers_1 = require("./hrHelpers");
 const attendanceController_1 = require("./attendanceController");
+const branchView_1 = require("./branchView");
 const workCalendar_1 = require("./workCalendar");
-const buildOrg = async () => {
+/** only = ສະແດງສະເພາະຄົນເຫຼົ່ານີ້ (null = ທັງບໍລິສັດ) — ສາຍງານຄິດຈາກທັງບໍລິສັດກ່ອນແລ້ວຈຶ່ງກັ່ນ */
+const buildOrg = async (only = null) => {
     const today = (0, workCalendar_1.todayLao)();
     const [departments, positions, employees] = await Promise.all([
         department_1.default.findAll({ order: [["sort", "ASC"], ["depart_code", "ASC"]], raw: true }),
         position_1.default.findAll({ attributes: ["_uuid", "position_name", "level", "status"], raw: true }),
         employee_1.default.findAll({
-            attributes: ["_uuid", "emp_code", "first_name", "last_name", "gender", "profile", "department_id", "position_id", "reports_to_id", "start_date", "end_date", "work_status"],
+            attributes: ["_uuid", "emp_code", "first_name", "last_name", "gender", "profile", "department_id", "position_id", "branch_id", "reports_to_id", "start_date", "end_date", "work_status"],
             order: [["first_name", "ASC"]],
             raw: true,
         }),
@@ -38,7 +40,7 @@ const buildOrg = async () => {
         }
         return id && id !== e._uuid ? id : null;
     };
-    const people = working.map((e) => ({
+    const people = working.filter((e) => !only || only.has(e._uuid)).map((e) => ({
         _uuid: e._uuid,
         emp_code: e.emp_code,
         first_name: e.first_name,
@@ -47,6 +49,7 @@ const buildOrg = async () => {
         profile_url: (0, hrHelpers_1.profileUrl)(e.profile),
         department_id: e.department_id,
         position_id: e.position_id,
+        branch_id: e.branch_id ?? null,
         reports_to_id: bossOf(e),
     }));
     // ກັນວົນ (ຂໍ້ມູນເກົ່າ / ແກ້ໃນ DB ໂດຍກົງ) — ຄົນທີ່ຍ່າງຂຶ້ນແລ້ວກັບມາຫາຕົນເອງ ຕັດຫົວໜ້າອອກ
@@ -129,17 +132,18 @@ const moveReports = async (employeeId, transaction) => {
     const next = me?.reports_to_id && me.reports_to_id !== employeeId ? me.reports_to_id : null;
     await employee_1.default.update({ reports_to_id: next }, { where: { reports_to_id: employeeId }, transaction });
 };
-/** GET /org/chart — ຜູ້ໃຊ້ລະບົບ (ໜ້າ HR) */
+/** GET /org/chart — ຜູ້ໃຊ້ລະບົບ (ໜ້າ HR); ບັນຊີຂອງສາຂາ = ຄົນຂອງສາຂາ + ຫົວໜ້າສາຍງານ */
 const getOrgChart = async (_req, res) => {
     try {
-        res.status(200).json(await (0, tenant_1.acrossBranches)(exports.buildOrg));
+        const only = await (0, branchView_1.chartPeople)((0, tenant_1.currentBranches)());
+        res.status(200).json(await (0, tenant_1.acrossBranches)(() => (0, exports.buildOrg)(only)));
     }
     catch (error) {
         (0, bansiHelpers_1.sendError)(res, error, "Error getting organization chart");
     }
 };
 exports.getOrgChart = getOrgChart;
-/** GET /org/me — app ພະນັກງານ: ຂໍ້ມູນດຽວກັນ + me_id ເພື່ອໝາຍ "ຂ້ອຍ" */
+/** GET /org/me — app ພະນັກງານ: ຂໍ້ມູນດຽວກັນ (ສະເພາະຄົນທີ່ຕົນເຫັນ) + ຊື່ສາຂາຂອງແຕ່ລະຄົນ + me_id ເພື່ອໝາຍ "ຂ້ອຍ" */
 const getMyOrg = async (req, res) => {
     try {
         const self = await (0, attendanceController_1.selfEmployee)(req);
@@ -147,7 +151,9 @@ const getMyOrg = async (req, res) => {
             res.status(self.code).json({ message: self.message });
             return;
         }
-        res.status(200).json({ ...(await (0, exports.buildOrg)()), me_id: self.employee._uuid });
+        const [{ see }, branchOf] = await Promise.all([(0, branchView_1.peopleFor)(self.employee._uuid), (0, branchView_1.branchNamer)()]);
+        const org = await (0, exports.buildOrg)(see);
+        res.status(200).json({ ...org, people: org.people.map((p) => ({ ...p, branch: branchOf(p.branch_id) })), me_id: self.employee._uuid });
     }
     catch (error) {
         (0, bansiHelpers_1.sendError)(res, error, "Error getting organization chart");

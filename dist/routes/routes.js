@@ -13,6 +13,7 @@ const salaryAccess_1 = require("../middleware/salaryAccess");
 const auditRoutes_1 = require("../middleware/auditRoutes");
 const recurringExpenseController_1 = require("../controllers/bansi/recurringExpenseController");
 const menuAccess_1 = require("../middleware/menuAccess");
+const branchAccess_1 = require("../middleware/branchAccess");
 const loanController_1 = require("../controllers/bansi/loanController");
 const creditController_1 = require("../controllers/credit/creditController");
 const creditRouting_1 = require("../controllers/credit/creditRouting");
@@ -637,7 +638,7 @@ router.get("/swap/me/options", shiftSwapController_1.getMySwapOptions);
 router.post("/swap/me", shiftSwapController_1.createMySwap);
 router.put("/swap/me/answer/:id", shiftSwapController_1.answerMySwap);
 router.put("/swap/me/cancel/:id", shiftSwapController_1.cancelMySwap);
-router.post("/swap/fetch", (0, permission_1.requirePermission)("updates"), shiftSwapController_1.getShiftSwaps);
+router.post("/swap/fetch", (0, permission_1.requirePermission)("updates"), branchAccess_1.inChosenBranch, shiftSwapController_1.getShiftSwaps);
 router.put("/swap/approve/:id", (0, permission_1.requirePermission)("updates"), shiftSwapController_1.approveShiftSwap);
 router.put("/swap/reject/:id", (0, permission_1.requirePermission)("updates"), shiftSwapController_1.rejectShiftSwap);
 router.put("/shift/:id", (0, permission_1.requirePermission)("updates"), auditRoutes_1.AUDIT.shiftUpdate, shiftController_1.updateShift);
@@ -807,7 +808,7 @@ router.get("/overtime/me/requests", otRequestController_1.getMyOvertimeRequests)
 router.post("/overtime/me/request/check", otRequestController_1.checkMyOvertimeRequest);
 router.post("/overtime/me/request", otRequestController_1.createMyOvertimeRequest);
 router.put("/overtime/me/request/cancel/:id", otRequestController_1.cancelMyOvertimeRequest);
-router.post("/overtime/request/fetch", (0, permission_1.requirePermission)("updates"), otRequestController_1.getOvertimeRequests);
+router.post("/overtime/request/fetch", (0, permission_1.requirePermission)("updates"), branchAccess_1.inChosenBranch, otRequestController_1.getOvertimeRequests);
 router.put("/overtime/request/approve/:id", (0, permission_1.requirePermission)("updates"), otRequestController_1.approveOvertimeRequest);
 router.put("/overtime/request/reject/:id", (0, permission_1.requirePermission)("updates"), otRequestController_1.rejectOvertimeRequest);
 // ມາວຽກວັນພັກ (ມີສະແກນ) ແຕ່ຍັງບໍ່ມີ OT — 45 ມື້ຫຼ້າສຸດ
@@ -840,7 +841,7 @@ router.put("/leave/me/cancel/:id", leaveController_1.cancelMyLeave);
 router.get("/leave/me/file/:id", leaveController_1.getMyLeaveFile);
 router.get("/leave/me/file/:id/link", leaveController_1.getMyLeaveFileLink);
 router.get("/leave/file/download/:id", (0, permission_1.requirePermission)("updates"), leaveController_1.downloadLeaveFile);
-router.post("/leave/fetch", (0, permission_1.requirePermission)("updates"), leaveController_1.getLeaves);
+router.post("/leave/fetch", (0, permission_1.requirePermission)("updates"), branchAccess_1.inChosenBranch, leaveController_1.getLeaves);
 router.post("/leave/balance", (0, permission_1.requirePermission)("updates"), leaveController_1.getLeaveBalance);
 // HR ບັນທຶກລາພັກແທນ (ໃບລາເຈ້ຍທີ່ພະນັກງານເຊັນ) — ອະນຸມັດທັນທີ; ແນບຮູບໃບລາໄດ້ (field "files")
 router.post("/leave/create", (0, permission_1.requirePermission)("creates"), hrHelpers_1.leaveFileUpload, leaveController_1.createLeave);
@@ -858,7 +859,7 @@ router.delete("/leave-type/:id", (0, permission_1.requirePermission)("deletes"),
 router.get("/correction/me", correctionController_1.getMyCorrections);
 router.post("/correction/me", correctionController_1.createMyCorrection);
 router.put("/correction/me/cancel/:id", correctionController_1.cancelMyCorrection);
-router.post("/correction/fetch", (0, permission_1.requirePermission)("updates"), correctionController_1.getCorrections);
+router.post("/correction/fetch", (0, permission_1.requirePermission)("updates"), branchAccess_1.inChosenBranch, correctionController_1.getCorrections);
 router.put("/correction/approve/:id", (0, permission_1.requirePermission)("updates"), correctionController_1.approveCorrection);
 router.put("/correction/reject/:id", (0, permission_1.requirePermission)("updates"), correctionController_1.rejectCorrection);
 // ========= ເງິນເດືອນ — /setting ແລະ /line/:id ກ່ອນ /:id; ຈ່າຍ = ເງິນອອກຈາກບັນຊີເງິນຄັງ + ລົງບັນຊີຄູ່
@@ -870,7 +871,7 @@ router.put("/advance/me/cancel/:id", advanceController_1.cancelMyAdvance);
 router.get("/approve/me", approvalController_1.getMyApprovals);
 router.get("/approve/me/:kind", approvalController_1.getMyApprovalList);
 router.put("/approve/me/:kind/:id/:action", approvalController_1.decideMyApproval);
-router.post("/advance/fetch", salaryAccess_1.requireSalaryAccess, (0, permission_1.requirePermission)("updates"), advanceController_1.getAdvances);
+router.post("/advance/fetch", salaryAccess_1.requireSalaryAccess, (0, permission_1.requirePermission)("updates"), branchAccess_1.inChosenBranch, advanceController_1.getAdvances);
 router.post("/advance/create", salaryAccess_1.requireSalaryAccess, (0, permission_1.requirePermission)("creates"), advanceController_1.createAdvance);
 router.put("/advance/approve/:id", salaryAccess_1.requireSalaryAccess, (0, permission_1.requirePermission)("updates"), advanceController_1.approveAdvance);
 router.put("/advance/reject/:id", salaryAccess_1.requireSalaryAccess, (0, permission_1.requirePermission)("updates"), advanceController_1.rejectAdvance);

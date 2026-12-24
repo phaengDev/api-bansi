@@ -58,7 +58,7 @@ const REQUEST_STATES: Record<number, string> = {
 const personInclude = {
   model: Employee,
   as: "employee",
-  attributes: ["_uuid", "emp_code", "first_name", "last_name", "profile", "work_status", "currency_id"],
+  attributes: ["_uuid", "emp_code", "first_name", "last_name", "profile", "branch_id", "work_status", "currency_id"],
   include: [
     { model: Department, as: "department", attributes: ["_uuid", "depart_name"] },
     { model: Position, as: "position", attributes: ["_uuid", "position_name"] },
@@ -73,6 +73,7 @@ const personOf = (e: any) => (e ? {
   profile_url: profileUrl(e.profile),
   department: e.department?.depart_name ?? null,
   position: e.position?.position_name ?? null,
+  branch_id: e.branch_id ?? null,
   working: Number(e.work_status) === WORKING,
 } : null);
 

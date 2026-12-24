@@ -8,6 +8,7 @@ import DeviceToken from "../../models/deviceToken";
 import { sendPush, type Voice } from "../../utils/push";
 import { actorOf, decodeId, sendError } from "../bansi/bansiHelpers";
 import { selfEmployee } from "./attendanceController";
+import { loadWhoSees } from "./branchView";
 import { WORKING, employedOn, nowLao, todayLao } from "./workCalendar";
 import { forEachCompany } from "../../utils/tenantSchema";
 import { EMPLOYEE_TOKEN } from "../../middleware/auth";
@@ -128,7 +129,9 @@ const notifyBirthdays = async (recipients: Pick<Employee, "_uuid">[]) => {
   });
   const born = people.filter((e) => employedOn(e, today));
   if (!born.length) return;
-  const wanted = recipients.flatMap((me) => born.map((e) => ({
+  // ສາຂາໃຜສາຂາມັນ: ແຈ້ງສະເພາະຄົນທີ່ຜູ້ຮັບເຫັນໃນທີມງານ
+  const sees = await loadWhoSees();
+  const wanted = recipients.flatMap((me) => born.filter((e) => sees(me._uuid, e._uuid)).map((e) => ({
     employee_id: me._uuid,
     ...(e._uuid === me._uuid
       ? { ref: `birthday:me:${today}`, title: "ສຸກສັນວັນເກີດ 🎂", body: "ຂໍໃຫ້ມີສຸຂະພາບແຂງແຮງ ແລະ ມີຄວາມສຸກຫຼາຍໆໃນວັນພິເສດນີ້" }

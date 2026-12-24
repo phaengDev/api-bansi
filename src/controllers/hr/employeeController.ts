@@ -35,6 +35,7 @@ import {
   APP_PHONE, DEFAULT_APP_PASSWORD, DOCUMENT_DIR, PROFILE_FOLDER, districtInclude, originalNameOf, phoneDigits, profileUrl,
   removeQuietly,
 } from "./hrHelpers";
+import { branchNamer } from "./branchView";
 import { selfEmployee, selfEmployeeId } from "./attendanceController";
 import { ATT_MODES, ATT_NORMAL } from "./workCalendar";
 import { advanceBalanceOf, closeAdvancesOfResigned } from "./advanceController";
@@ -172,15 +173,17 @@ export const getEmployees = async (_req: Request, res: Response) => {
 export const getMyEmployee = async (req: Request, res: Response) => {
   try {
     // ໂປຣໄຟລ໌ເຕັມອ່ານພ້ອມກັບການກວດ (ສົ່ງອອກສະເພາະເມື່ອກວດຜ່ານ)
-    const [self, data] = await Promise.all([
+    const [self, data, branchOf] = await Promise.all([
       selfEmployee(req),
       selfEmployeeId(req).then((id) => (id ? findFull(id) : null)),
+      branchNamer(),
     ]);
     if ("code" in self) {
       res.status(self.code).json({ message: self.message });
       return;
     }
-    res.status(200).json({ data: Number(data?._uuid) === self.employee._uuid ? data : await findFull(self.employee._uuid) });
+    const mine = Number(data?._uuid) === self.employee._uuid ? data : await findFull(self.employee._uuid);
+    res.status(200).json({ data: mine && { ...mine, branch: branchOf(mine.branch_id) } });
   } catch (error) {
     sendError(res, error, "Error getting my employee profile");
   }
@@ -217,20 +220,22 @@ export const updateMyProfilePhoto = async (req: Request, res: Response) => {
 /** GET /employee/option — ຄົນທີ່ເຮັດວຽກຢູ່ (ຟອມຜູ້ໃຊ້) + user_id ຂອງບັນຊີທີ່ຜູກແລ້ວ */
 export const getEmployeeOption = async (_req: Request, res: Response) => {
   try {
-    const [rows, users, fxOf] = await Promise.all([
+    const [rows, users, fxOf, branchOf] = await Promise.all([
       Employee.findAll({
         where: { work_status: WORKING },
-        attributes: ["_uuid", "emp_code", "first_name", "last_name", "phone", "profile", "currency_id"],
+        attributes: ["_uuid", "emp_code", "first_name", "last_name", "phone", "profile", "branch_id", "currency_id"],
         include: [{ model: Department, as: "department", attributes: ["_uuid", "depart_name"] }],
         order: [["emp_code", "ASC"]],
       }),
       linkedUsers(),
       payFxOfCompany(),
+      branchNamer(),
     ]);
+    // branch = ສາຂາຂອງຄົນ (ບໍລິສັດບໍ່ໃຊ້ສາຂາ = null).
     // pay_currency = ສະກຸນເງິນເດືອນຂອງຄົນ (ຟອມເງິນເບີກ / OT ສະແດງເງິນຕາມຄົນທີ່ເລືອກ) — route ລຶບອອກໃຫ້ຄົນບໍ່ມີສິດເງິນເດືອນ
     const data = rows.map((row) => {
       const { currency_id, ...r }: any = row.get({ plain: true });
-      return { ...r, profile_url: profileUrl(r.profile), user_id: users.get(r._uuid)?.user_uuid ?? null, pay_currency: fxJson(fxOf(currency_id)) };
+      return { ...r, profile_url: profileUrl(r.profile), user_id: users.get(r._uuid)?.user_uuid ?? null, branch: branchOf(r.branch_id), pay_currency: fxJson(fxOf(currency_id)) };
     });
     res.status(200).json({ data });
   } catch (error) {
@@ -246,7 +251,7 @@ export const getAttendanceModes = async (_req: Request, res: Response) => {
   try {
     const rows = await Employee.findAll({
       where: { work_status: WORKING, attendance_mode: { [Op.ne]: ATT_NORMAL } },
-      attributes: ["_uuid", "emp_code", "first_name", "last_name", "gender", "profile", "attendance_mode", "updatedAt"],
+      attributes: ["_uuid", "emp_code", "first_name", "last_name", "gender", "profile", "branch_id", "attendance_mode", "updatedAt"],
       include: [
         { model: Department, as: "department", attributes: ["_uuid", "depart_name"] },
         { model: Position, as: "position", attributes: ["_uuid", "position_name"] },

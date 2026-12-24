@@ -13,9 +13,11 @@ import Task from "../../models/task";
 import Users from "../../models/userModel";
 import { currentUser, hasPermission } from "../../middleware/permission";
 import { ownPeople, type OwnPeople } from "../../utils/branchPeople";
+import { HEAD_OFFICE } from "../../utils/branchScope";
 import { acrossBranches } from "../../utils/tenant";
 import { sendError } from "../bansi/bansiHelpers";
 import { selfEmployee, selfEmployeeId } from "./attendanceController";
+import { branchNamer, peopleFor } from "./branchView";
 import { profileUrl } from "./hrHelpers";
 import { notify } from "./notificationController";
 import { TASK_DONE, teamOf } from "./taskController";
@@ -26,7 +28,8 @@ import { atLao, clockOf, nowLao, todayLao } from "./workCalendar";
  * - /meeting/me…  ພະນັກງານ (ຂອງຂ້ອຍ / app): ສະເພາະປະຊຸມທີ່ຕົນເອງເປັນ ປະທານ, ເລຂາ, ຜູ້ນັດ ຫຼື ຜູ້ເຂົ້າຮ່ວມ
  * - /meeting…     HR ທີ່ມີເມນູ "ການປະຊຸມ": ທຸກປະຊຸມຂອງບໍລິສັດ; ປະຊຸມລັບທີ່ບໍ່ກ່ຽວກັບຕົນ = ເຫັນແຕ່ເວລາ ແລະ ການເຂົ້າ.
  *   ບັນຊີຂອງສາຂາ: ເຫັນສະເພາະປະຊຸມທີ່ມີຄົນຂອງສາຂາ; ຈັດການໄດ້ສະເພາະທີ່ຄົນຂອງສາຂາເປັນປະທານ ຫຼື ຜູ້ນັດ (rightsOf).
- *   ເຊີນຄົນສາຂາອື່ນໄດ້ (ຄືຫົວໜ້າທີມໃນ /meeting/me) ຈຶ່ງອ່ານພະນັກງານທັງບໍລິສັດ
+ * ເຫັນລາຍຊື່, ເຊີນ, ສົ່ງແທນ ແລະ ມອບໝາຍວຽກໄດ້ ສະເພາະພະນັກງານຂອງສາຂາຕົນ (canPick — /meeting/me: branchView.peopleFor);
+ *   ຄົນສາຂາອື່ນທີ່ admin ເຊີນໄວ້ໃນປະຊຸມແລ້ວ ຢູ່ຕໍ່ໄດ້. ບັນຊີທີ່ເຫັນທຸກສາຂາ = ເຊີນໄດ້ທຸກຄົນ
  * ຂໍ້ມູນຂອງບໍລິສັດອື່ນບໍ່ມາຮອດບ່ອນນີ້ (companyScoped ກັ່ນທຸກ query) — ລະຫັດຂອງບໍລິສັດອື່ນ = "ບໍ່ພົບ"
  */
 
@@ -41,7 +44,7 @@ export type Viewer = {
   hr: boolean;
   employeeId: number | null;
   userId: number | null;
-  /** ພະນັກງານຂອງສາຂາ (ບັນຊີທີ່ຈຳກັດສາຂາ) — null = ທັງບໍລິສັດ */
+  /** ພະນັກງານຂອງສາຂາ — null = ທັງບໍລິສັດ. HR: ປະຊຸມທີ່ເຫັນ / ຈັດການໄດ້; ທັງ 2 ທາງ: ຄົນທີ່ເລືອກໄດ້ (canPick) */
   own: OwnPeople;
   /** ຊື່ທີ່ບັນທຶກໃນການສົ່ງ / ອະນຸມັດ ແລະ ແຈ້ງເຕືອນ */
   name: string;
@@ -64,8 +67,16 @@ const hrViewer = async (req: Request): Promise<Viewer> => {
 const meViewer = async (req: Request): Promise<Viewer> => {
   const self = await selfEmployee(req, []);
   if ("code" in self) throw new MeetingError(self.message, self.code);
-  const user = await currentUser(req);
-  return { hr: false, employeeId: self.employee._uuid, userId: user?.user_uuid ?? null, own: null, name: fullName(self.employee) };
+  const employeeId = self.employee._uuid;
+  const [user, people] = await Promise.all([currentUser(req), peopleFor(employeeId)]);
+  return { hr: false, employeeId, userId: user?.user_uuid ?? null, own: people.pick, name: fullName(self.employee) };
+};
+
+/** ເລືອກຄົນນີ້ໄດ້ບໍ: ຄົນຂອງສາຂາ, ຕົນເອງ ແລະ ຄົນທີ່ຢູ່ໃນປະຊຸມແລ້ວ (already) */
+export const canPick = ({ own, employeeId }: Viewer, id: number, already: number[] = []) => !own || own.has(id) || id === employeeId || already.includes(id);
+
+export const requirePickable = (viewer: Viewer, ids: number[], already: number[], message: string) => {
+  if (ids.some((id) => !canPick(viewer, id, already))) throw new MeetingError(message, 403);
 };
 
 type Handler = (req: Request<any>, res: Response, viewer: Viewer) => Promise<unknown>;
@@ -266,22 +277,27 @@ export const notifyPeople = (meeting: Meeting, employeeIds: Iterable<number>, vi
 
 export type PersonRef = {
   _uuid: number; emp_code: string; first_name: string; last_name: string | null; profile_url: string | null; position: string | null; department: string | null;
+  /** null = ສຳນັກງານໃຫຍ່ */
+  branch_id: number | null;
+  /** ຊື່ສາຂາ — null = ບໍລິສັດບໍ່ໃຊ້ສາຂາ */
+  branch: { _uuid: number; name: string } | null;
 };
 
 /** ພະນັກງານ (ລວມຄົນທີ່ລາອອກແລ້ວ) ຕາມລະຫັດ */
 export const peopleById = async (ids: Iterable<number | null | undefined>) => {
   const list = [...new Set([...ids].map(Number).filter((n) => n > 0))];
   if (!list.length) return new Map<number, PersonRef>();
-  const rows = await Employee.findAll({
+  const [branchOf, rows] = await Promise.all([branchNamer(), Employee.findAll({
     where: { _uuid: { [Op.in]: list } },
-    attributes: ["_uuid", "emp_code", "first_name", "last_name", "profile"],
+    attributes: ["_uuid", "emp_code", "first_name", "last_name", "profile", "branch_id"],
     include: [{ model: Department, as: "department", attributes: ["depart_name"] }, { model: Position, as: "position", attributes: ["position_name"] }],
-  });
+  })]);
   return new Map(rows.map((row) => {
     const e: any = row.get({ plain: true });
     return [Number(e._uuid), {
       _uuid: e._uuid, emp_code: e.emp_code, first_name: e.first_name, last_name: e.last_name, profile_url: profileUrl(e.profile),
       position: e.position?.position_name ?? null, department: e.department?.depart_name ?? null,
+      branch_id: e.branch_id ?? null, branch: branchOf(e.branch_id),
     }] as const;
   }));
 };
@@ -360,6 +376,8 @@ export const presentList = async (rows: Meeting[], viewer: Viewer) => {
         const p = people.get(Number(id));
         return p ? [{ _uuid: p._uuid, first_name: p.first_name, last_name: p.last_name, profile_url: p.profile_url }] : [];
       }),
+      // ສາຂາທີ່ກ່ຽວຂ້ອງ (0 = ສຳນັກງານໃຫຍ່) — ຕົວກັ່ນສາຂາຂອງ admin ຫຼັກ
+      branch_ids: [...new Set([m.chair_id, ...list.map((p) => p.employee_id)].map((id) => people.get(Number(id))).filter((p) => !!p).map((p) => Number(p!.branch_id) || HEAD_OFFICE))],
       people_total: list.length,
       guests_total: m.guests?.length ?? 0,
       rsvp_yes: countOf(list, "rsvp", RSVP_YES),

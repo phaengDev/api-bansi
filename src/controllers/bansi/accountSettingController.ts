@@ -1,6 +1,7 @@
 import { Request, Response } from "express";
-import { Transaction } from "sequelize";
+import { Op, Transaction } from "sequelize";
 import AccountSetting from "../../models/accountSetting";
+import Users from "../../models/userModel";
 import { accountSettingRow, type AccountSettingRow } from "../../queries/settings";
 import { sendError } from "./bansiHelpers";
 
@@ -52,6 +53,14 @@ export const featureOn = async (feature: (typeof FLAGS)[number], t?: Transaction
   return Number(row[feature]) === 1;
 };
 
+/** ປິດສາຂາບໍ່ໄດ້ ຖ້າຍັງມີບັນຊີທີ່ຈຳກັດສາຂາ (ປິດແລ້ວ ໜ້າເວັບບໍ່ສະແດງສາຂາ ຈຶ່ງແກ້ບັນຊີນັ້ນບໍ່ໄດ້ອີກ) — ຄືນຂໍ້ຄວາມ ຫຼື null */
+const branchesInUse = async () => {
+  const users = await Users.findAll({ where: { branch_scope: { [Op.ne]: null } }, attributes: ["user_name"], raw: true });
+  if (!users.length) return null;
+  const names = users.slice(0, 5).map((user) => user.user_name).join(", ");
+  return `ຍັງມີ ${users.length} ບັນຊີທີ່ເຫັນສະເພາະສາຂາ (${names}${users.length > 5 ? " …" : ""}) — ໄປໜ້າຜູ້ໃຊ້ລະບົບ ປ່ຽນປະເພດ ຫຼື ສາຂາ ໃຫ້ເຫັນທຸກສາຂາກ່ອນ ຈຶ່ງປິດສາຂາໄດ້`;
+};
+
 /** GET /account-setting */
 export const getAccountSetting = async (_req: Request, res: Response) => {
   try {
@@ -86,6 +95,11 @@ export const updateAccountSetting = async (req: Request, res: Response) => {
     if (body.invoice_copies !== undefined) patch.invoice_copies = Number(body.invoice_copies) === 1 ? 1 : 2;
     if (body.policies !== undefined) patch.policies = String(body.policies ?? "").trim().slice(0, MAX_POLICIES) || null;
     const row = await loadAccountSetting();
+    const inUse = patch.use_branches === 0 && Number(row.use_branches) === 1 ? await branchesInUse() : null;
+    if (inUse) {
+      res.status(400).json({ message: inUse });
+      return;
+    }
     const scheduleChanged = SCHEDULE_FLAGS.some((f) => patch[f] !== undefined && Number(patch[f]) !== Number(row[f]));
     await row.update({ ...patch, updatedAt: new Date() });
     if (scheduleChanged) {

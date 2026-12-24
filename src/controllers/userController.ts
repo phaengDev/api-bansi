@@ -8,6 +8,7 @@ import Employee from "../models/employee";
 import Department from "../models/department";
 import { maxid } from "../utils";
 import { decodeId, sendError } from "./bansi/bansiHelpers";
+import { featureOn } from "./bansi/accountSettingController";
 import { currentUser, hasPermission } from "../middleware/permission";
 import { profileUrl } from "./hr/hrHelpers";
 import { runAsSystem } from "../utils/tenant";
@@ -101,10 +102,11 @@ const dropApprovalsIfUnlinked = (input: UserInput, employeeId: number | null | u
   return { ...input, ...Object.fromEntries(APPROVALS.map((flag) => [flag, 0])) };
 };
 
-/** null = ທຸກສາຂາ; array = ສາຂາຂອງບໍລິສັດນີ້ (0 = ສຳນັກງານໃຫຍ່) ຢ່າງໜ້ອຍ 1 ແຫ່ງ */
+/** null = ທຸກສາຂາ; array = ສາຂາຂອງບໍລິສັດນີ້ (0 = ສຳນັກງານໃຫຍ່) ຢ່າງໜ້ອຍ 1 ແຫ່ງ — ສະເພາະບໍລິສັດທີ່ເປີດໃຊ້ສາຂາ */
 const parseBranchScope = async (input: unknown): Promise<{ value: string | null } | { error: string }> => {
   if (input === null) return { value: null };
   if (!Array.isArray(input)) return { error: "ຂອບເຂດສາຂາບໍ່ຖືກຕ້ອງ" };
+  if (!(await featureOn("use_branches"))) return { error: "ບໍລິສັດບໍ່ໄດ້ເປີດໃຊ້ສາຂາ" };
   const ids = [...new Set(input.map(Number))].sort((a, b) => a - b);
   if (!ids.length) return { error: "ກະລຸນາເລືອກສາຂາທີ່ຜູ້ໃຊ້ນີ້ຄຸມ ຢ່າງໜ້ອຍ 1 ແຫ່ງ" };
   const branches = ids.filter((id) => id !== HEAD_OFFICE);
@@ -113,9 +115,9 @@ const parseBranchScope = async (input: unknown): Promise<{ value: string | null 
 };
 
 /** ປະເພດ ແລະ ສາຂາ ຂອງບັນຊີຫຼັງບັນທຶກ ຕ້ອງໄປນຳກັນ — ຄືນຂໍ້ຄວາມຜິດພາດ ຫຼື null */
-const typeScopeError = ({ type_user, branch_scope }: Pick<UserInput, "type_user" | "branch_scope">) => {
+const typeScopeError = async ({ type_user, branch_scope }: Pick<UserInput, "type_user" | "branch_scope">) => {
   if (type_user === USER_TYPE.admin && branch_scope) return "ຜູ້ດູແລລະບົບເຫັນທຸກສາຂາ — ຖ້າຈະໃຫ້ເຫັນສະເພາະສາຂາ ໃຫ້ເລືອກປະເພດ ຫົວໜ້າສາຂາ ຫຼື ຜູ້ໃຊ້ທົ່ວໄປ";
-  if (type_user === USER_TYPE.head && !branch_scope) return "ກະລຸນາເລືອກສາຂາທີ່ຫົວໜ້າສາຂານີ້ຄຸມ";
+  if (type_user === USER_TYPE.head && !branch_scope) return (await featureOn("use_branches")) ? "ກະລຸນາເລືອກສາຂາທີ່ຫົວໜ້າສາຂານີ້ຄຸມ" : "ກະລຸນາເລືອກປະເພດຜູ້ໃຊ້";
   return null;
 };
 
@@ -214,7 +216,7 @@ export const createUser = async (req: Request, res: Response) => {
       res.status(400).json({ message: "ກະລຸນາປ້ອນຊື່, ເບີໂທ ແລະ ເລືອກປະເພດຜູ້ໃຊ້" });
       return;
     }
-    const mismatch = typeScopeError(input);
+    const mismatch = await typeScopeError(input);
     if (mismatch) {
       res.status(400).json({ message: mismatch });
       return;
@@ -289,7 +291,7 @@ export const updateUser = async (req: Request<{ id: string }>, res: Response) =>
       res.status(400).json({ message: "ປ່ຽນປະເພດຂອງບັນຊີຕົນເອງບໍ່ໄດ້ — ໃຫ້ຜູ້ດູແລລະບົບຄົນອື່ນເປັນຜູ້ຕັ້ງ" });
       return;
     }
-    const mismatch = input.type_user !== undefined || input.branch_scope !== undefined ? typeScopeError(next) : null;
+    const mismatch = input.type_user !== undefined || input.branch_scope !== undefined ? await typeScopeError(next) : null;
     if (mismatch) {
       res.status(400).json({ message: mismatch });
       return;

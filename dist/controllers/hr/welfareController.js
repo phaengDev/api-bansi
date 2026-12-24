@@ -57,7 +57,7 @@ const getWelfareOverview = async (_req, res) => {
         const [employees, items] = await Promise.all([
             employee_1.default.findAll({
                 where: { work_status: 1 },
-                attributes: ["_uuid", "emp_code", "first_name", "last_name", "profile", "position_id", "department_id", "currency_id"],
+                attributes: ["_uuid", "emp_code", "first_name", "last_name", "profile", "position_id", "department_id", "branch_id", "currency_id"],
                 include: [{ model: position_1.default, as: "position", attributes: ["_uuid", "position_name"] }],
                 order: [["emp_code", "ASC"]],
             }),
@@ -74,6 +74,7 @@ const getWelfareOverview = async (_req, res) => {
                 last_name: e.last_name,
                 profile_url: (0, hrHelpers_1.profileUrl)(e.profile),
                 department_id: e.department_id,
+                branch_id: e.branch_id,
                 position: e.position ?? null,
                 ...infos.get(e._uuid),
                 amounts: Object.fromEntries((0, payTerms_1.welfareAt)(ctx, e._uuid, today, ctx.currency.keyOf(e.currency_id))),

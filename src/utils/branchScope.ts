@@ -34,7 +34,7 @@ const employeeWhere = (scope: number[]): WhereOptions => {
 };
 
 /** (SELECT …) ຂອງພະນັກງານໃນສາຂາເຫຼົ່ານີ້ — ທຸກຄ່າເປັນເລກທີ່ກວດແລ້ວ */
-const employeesSql = (scope: number[]) => {
+export const employeesSql = (scope: number[]) => {
   const branches = scope.filter((id) => id !== HEAD_OFFICE).map(Number);
   const any = [branches.length ? `branch_id IN (${branches.join(",")})` : "1=0", ...(scope.includes(HEAD_OFFICE) ? ["branch_id IS NULL"] : [])];
   const company = currentCompanyId();

@@ -9,7 +9,7 @@ import { BUSINESS_OFFSET } from "../bansi/journalHelpers";
 import { todayLao } from "../hr/workCalendar";
 import {
   OPEN_STATUSES, QUOTE_DRAFT, QUOTE_FOLLOWING, QUOTE_LOST, QUOTE_ON_HOLD, QUOTE_WON, USER_KINDS,
-  employeeAttrs, fail, followerInclude, ownerInclude, partnerInclude, personOf, presentQuote, teamWhere, viewerOf, visibleWhere,
+  branchWhere, employeeAttrs, fail, followerInclude, ownerInclude, partnerInclude, personOf, presentQuote, teamWhere, viewerOf, visibleWhere,
 } from "./crmController";
 import { projectInclude, stageInclude, stagesOf } from "./crmProjects";
 import { averageStageSeconds } from "./crmStages";
@@ -207,6 +207,8 @@ export const getCrmSummary = async (req: Request, res: Response) => {
     const ands: WhereOptions[] = [await visibleWhere(viewer, req.query.scope)];
     const teamFilter = teamWhere(req.query.team_id);
     if (teamFilter) ands.push(teamFilter);
+    const branchFilter = branchWhere(req.query.branch_id);
+    if (branchFilter) ands.push(branchFilter);
     const projectId = Number(req.query.project_id) || 0;
     if (projectId) ands.push({ project_id: projectId });
     const period = periodOf(req.query);

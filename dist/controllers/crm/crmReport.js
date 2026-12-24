@@ -244,6 +244,9 @@ const getCrmSummary = async (req, res) => {
         const teamFilter = (0, crmController_1.teamWhere)(req.query.team_id);
         if (teamFilter)
             ands.push(teamFilter);
+        const branchFilter = (0, crmController_1.branchWhere)(req.query.branch_id);
+        if (branchFilter)
+            ands.push(branchFilter);
         const projectId = Number(req.query.project_id) || 0;
         if (projectId)
             ands.push({ project_id: projectId });

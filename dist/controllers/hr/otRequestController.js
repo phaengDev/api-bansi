@@ -21,6 +21,7 @@ const payCycle_1 = require("./payCycle");
 const workCalendar_1 = require("./workCalendar");
 const workSchedule_1 = require("./workSchedule");
 const requestChain_1 = require("./requestChain");
+const branchView_1 = require("./branchView");
 const otOffer_1 = require("./otOffer");
 /**
  * ຄຳຂໍ OT ຈາກ app ພະນັກງານ (ຜູ້ໃຊ້ເລືອກ 22/12/2026): ຂໍລ່ວງໜ້າ ຫຼື ແຈ້ງຫຼັງເຮັດ → ຫົວໜ້າທີມ → ຜູ້ມີສິດ approve_overtime (app) ຫຼື HR (ເວັບ).
@@ -530,9 +531,10 @@ exports.rejectOvertimeRequest = rejectOvertimeRequest;
 // ================= ອະນຸມັດໃນ app (approvalController)
 /** ລາຍການອະນຸມັດຂອງ app (ຮູບແບບດຽວກັບປະເພດອື່ນ) */
 const approvalItems = async (rows, viewer) => {
-    const [names, scanOf] = await Promise.all([
+    const [names, scanOf, branchOf] = await Promise.all([
         (0, requestChain_1.reviewerNames)(rows.map((r) => r.reviewedbyid)),
         scansFor(rows.filter((r) => Number(r.status) === requestChain_1.REQ_PENDING).map((r) => ({ employee_id: Number(r.employee_id), work_date: String(r.work_date) }))),
+        (0, branchView_1.branchNamer)(),
     ]);
     return rows.map((row) => {
         const r = row.get({ plain: true });
@@ -568,10 +570,7 @@ const approvalItems = async (rows, viewer) => {
             reviewed_at: r.reviewedAt ?? r.lead_at ?? null,
             review_note: r.review_note ?? r.lead_note ?? null,
             reviewer: names.get(Number(r.reviewedbyid)) ?? (r.lead ? (0, approvers_1.fullName)(r.lead) : null),
-            person: {
-                _uuid: e._uuid, emp_code: e.emp_code, name: (0, approvers_1.fullName)(e), profile_url: (0, requestChain_1.chainPerson)(e)?.profile_url ?? null,
-                department: e.department?.depart_name ?? null, position: e.position?.position_name ?? null,
-            },
+            person: (0, requestChain_1.approvalPerson)(e, branchOf),
         };
     });
 };

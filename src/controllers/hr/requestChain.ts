@@ -7,6 +7,7 @@ import Position from "../../models/position";
 import { fullName } from "./approvers";
 import { profileUrl } from "./hrHelpers";
 import { inBranches, ofBranches } from "../../utils/branchScope";
+import type { branchNamer } from "./branchView";
 
 /**
  * ຂັ້ນຕອນຂອງຄຳຂໍ OT ແລະ ຄຳຂໍແລກກະ (ໃຊ້ຮ່ວມກັນ): [ເພື່ອນຕອບຮັບ — ແລກກະ] → ຫົວໜ້າທີມ (ຄືລາພັກ) → ຜູ້ມີສິດ approve_overtime (app) / HR (ເວັບ).
@@ -84,7 +85,19 @@ export const chainPerson = (e: any) => (e ? {
   profile_url: profileUrl(e.profile),
   department: e.department ? { _uuid: e.department._uuid, depart_name: e.department.depart_name } : null,
   position: e.position ? { _uuid: e.position._uuid, position_name: e.position.position_name } : null,
+  branch_id: e.branch_id ?? null,
 } : null);
+
+/** ຜູ້ຂໍໃນລາຍການອະນຸມັດຂອງ app (ທຸກປະເພດຄຳຂໍ); branchOf = branchView.branchNamer */
+export const approvalPerson = (e: any, branchOf: Awaited<ReturnType<typeof branchNamer>>) => ({
+  _uuid: e._uuid,
+  emp_code: e.emp_code,
+  name: fullName(e),
+  profile_url: profileUrl(e.profile),
+  department: e.department?.depart_name ?? null,
+  position: e.position?.position_name ?? null,
+  branch: branchOf(e.branch_id)?.name ?? null,
+});
 
 /** ຊື່ຜູ້ອະນຸມັດ (ຊື່ພະນັກງານທີ່ຜູກ ຫຼື ຊື່ບັນຊີ) */
 export const reviewerNames = async (ids: unknown[]) => {

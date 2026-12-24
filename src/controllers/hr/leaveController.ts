@@ -68,7 +68,7 @@ const MAX_RANGE_DAYS = 60;
 const employeeInclude = {
   model: Employee,
   as: "employee",
-  attributes: ["_uuid", "emp_code", "first_name", "last_name", "phone", "profile"],
+  attributes: ["_uuid", "emp_code", "first_name", "last_name", "phone", "profile", "branch_id"],
   include: [
     { model: Department, as: "department", attributes: ["_uuid", "depart_name"] },
     { model: Position, as: "position", attributes: ["_uuid", "position_name"] },

@@ -22,6 +22,7 @@ import { todayLao } from "./workCalendar";
  * - token ທີ່ໃຊ້ ບວກເຂົ້າ tbl_ai_usage ຂອງຄົນທີ່ຂໍ (ບໍ່ນັບເປັນຄຳຖາມຂອງຜູ້ຊ່ວຍ AI)
  */
 
+
 const MODEL = "claude-opus-5-5";
 /** ຂໍ້ຄວາມຕໍ່ເທື່ອ / ຄວາມຍາວ — ຄືກັບແອັບ (I18n: ຊຸດລະ 60 ແລະ ລວມບໍ່ເກີນ 3,000 ຕົວ, ຂໍ້ຄວາມລະບໍ່ເກີນ 2,000 ຕົວ) */
 const MAX_TEXTS = 60;
