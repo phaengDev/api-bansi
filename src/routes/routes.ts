@@ -212,7 +212,7 @@ import {
 } from "../controllers/hr/taskController";
 import { getBirthdayWall, getMyBirthdayReplies, getMyBirthdays, getMyBirthdayWishes, replyBirthdayWish, sendBirthdayWish } from "../controllers/hr/birthdayController";
 import { announce, getMyNotifications, readAllMyNotifications, readMyNotification, streamMyNotifications, registerDeviceToken } from "../controllers/hr/notificationController";
-import { getMyWeather } from "../controllers/hr/weatherController";
+import { getMyWeather, getPublicWeather } from "../controllers/hr/weatherController";
 import { translateMine } from "../controllers/hr/translateController";
 import {
   addActivity, changeQuoteStatus, createQuote, deleteActivity, deleteQuote, getQuote, getQuotes,
@@ -236,6 +236,7 @@ const router = Router();
 
 // ================= public — ທຸກ route ທີ່ຢູ່ເທິງ router.use(verifyToken) ບໍ່ຕ້ອງ login
 router.post("/user/login", login);
+router.get("/public/weather", getPublicWeather);
 
 // ================= ເຈົ້າຂອງລະບົບ (Ensure Line Office) — ບັນຊີແຍກ (tbl_platform_admin), token ຂອງຕົນເອງ; ບໍ່ຜ່ານ verifyToken ຂອງບໍລິສັດ
 router.post("/platform/auth/login", platformLogin);

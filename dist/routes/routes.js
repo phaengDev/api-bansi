@@ -125,6 +125,7 @@ const assetCategories_1 = require("../controllers/hr/assetCategories");
 const router = (0, express_1.Router)();
 // ================= public — ທຸກ route ທີ່ຢູ່ເທິງ router.use(verifyToken) ບໍ່ຕ້ອງ login
 router.post("/user/login", auth_1.login);
+router.get("/public/weather", weatherController_1.getPublicWeather);
 // ================= ເຈົ້າຂອງລະບົບ (Ensure Line Office) — ບັນຊີແຍກ (tbl_platform_admin), token ຂອງຕົນເອງ; ບໍ່ຜ່ານ verifyToken ຂອງບໍລິສັດ
 router.post("/platform/auth/login", platformAuth_1.platformLogin);
 router.post("/platform/auth/office", platformAuth_1.platformLoginWithOffice);

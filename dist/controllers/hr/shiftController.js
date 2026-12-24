@@ -222,6 +222,7 @@ const paidPeriods = async (dates) => {
 /**
  * POST /shift/roster { start, end, branch_id?, department_id? } — ຕາຕະລາງກະຂອງພະນັກງານທີ່ເຮັດວຽກໃນຊ່ວງ:
  * ແຕ່ລະຄົນ: ກະປະຈຳ, ກະຂອງແຕ່ລະມື້ (shift_ids — null = ບໍ່ມີກະ/ພັກ), ເຮັດວຽກບໍ່ (workdays), ມາຈາກຕາຕະລາງບໍ່ (rostered),
+ * ເວລາປົກກະຕິຂອງຄົນ ບໍ່ນັບກະ (employee.hours — ໜ້າເວັບກວດກະເພີ່ມທັບເວລາ),
  * ເຮັດວຽກບໍ່ຖ້າບໍ່ມີຕາຕະລາງ (base_workdays — ໜ້າເວັບນັບມື້ພັກຕອນທາສີ "ຕາມປົກກະຕິ"), ກະເພີ່ມຂອງແຕ່ລະມື້ (extra_ids).
  * shifts[].weekly_off = ເປົ້າໝາຍມື້ພັກຕໍ່ອາທິດ
  */
@@ -269,6 +270,7 @@ const getRoster = async (req, res) => {
             days: dates.map((date) => ({ date, holiday: sched.holidays.get(date) ?? null, locked: paid.has(date) })),
             data: staff.map((e) => {
                 const plans = dates.map((d) => (0, workSchedule_1.planOf)(sched, e, d));
+                const usual = (0, workSchedule_1.baseRulesOf)(sched, e);
                 return {
                     employee: {
                         _uuid: e._uuid,
@@ -280,6 +282,7 @@ const getRoster = async (req, res) => {
                         position: e.position ?? null,
                         branch_id: e.branch_id,
                         shift_id: e.shift_id,
+                        hours: { work_start: usual.start, work_end: usual.end },
                     },
                     employed: dates.map((d) => (0, workCalendar_1.employedOn)(e, d)),
                     shift_ids: plans.map((p) => p.shift?._uuid ?? null),

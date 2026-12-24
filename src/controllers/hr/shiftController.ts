@@ -13,7 +13,7 @@ import { actorOf, decodeId, sendError, toDateOnly } from "../bansi/bansiHelpers"
 import { profileUrl } from "./hrHelpers";
 import { syncDraftPayrollForDates, syncDraftPayrolls } from "./payrollController";
 import { PRESENT, clockText, employedOn } from "./workCalendar";
-import { blocksOf, loadSchedule, overlapOf, planOf, shiftRefOf, shiftRulesOf } from "./workSchedule";
+import { baseRulesOf, blocksOf, loadSchedule, overlapOf, planOf, shiftRefOf, shiftRulesOf } from "./workSchedule";
 import { replanValues } from "./attendanceController";
 import { lostExtraOf } from "./dayParts";
 import { notifyRosterChange, rosterPlans } from "./mySchedule";
@@ -212,6 +212,7 @@ const paidPeriods = async (dates: string[]) => {
 /**
  * POST /shift/roster { start, end, branch_id?, department_id? } — ຕາຕະລາງກະຂອງພະນັກງານທີ່ເຮັດວຽກໃນຊ່ວງ:
  * ແຕ່ລະຄົນ: ກະປະຈຳ, ກະຂອງແຕ່ລະມື້ (shift_ids — null = ບໍ່ມີກະ/ພັກ), ເຮັດວຽກບໍ່ (workdays), ມາຈາກຕາຕະລາງບໍ່ (rostered),
+ * ເວລາປົກກະຕິຂອງຄົນ ບໍ່ນັບກະ (employee.hours — ໜ້າເວັບກວດກະເພີ່ມທັບເວລາ),
  * ເຮັດວຽກບໍ່ຖ້າບໍ່ມີຕາຕະລາງ (base_workdays — ໜ້າເວັບນັບມື້ພັກຕອນທາສີ "ຕາມປົກກະຕິ"), ກະເພີ່ມຂອງແຕ່ລະມື້ (extra_ids).
  * shifts[].weekly_off = ເປົ້າໝາຍມື້ພັກຕໍ່ອາທິດ
  */
@@ -259,6 +260,7 @@ export const getRoster = async (req: Request, res: Response) => {
       days: dates.map((date) => ({ date, holiday: sched.holidays.get(date) ?? null, locked: paid.has(date) })),
       data: staff.map((e) => {
         const plans = dates.map((d) => planOf(sched, e as any, d));
+        const usual = baseRulesOf(sched, e as any);
         return {
           employee: {
             _uuid: e._uuid,
@@ -270,6 +272,7 @@ export const getRoster = async (req: Request, res: Response) => {
             position: (e as any).position ?? null,
             branch_id: e.branch_id,
             shift_id: e.shift_id,
+            hours: { work_start: usual.start, work_end: usual.end },
           },
           employed: dates.map((d) => employedOn(e as any, d)),
           shift_ids: plans.map((p) => p.shift?._uuid ?? null),

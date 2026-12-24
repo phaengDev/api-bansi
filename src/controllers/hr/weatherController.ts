@@ -5,6 +5,7 @@ import { findCompany } from "./workCalendar";
  * ອາກາດຕອນນີ້ ທີ່ຕັ້ງບໍລິສັດ (ຫົວໜ້າຫຼັກຂອງແອັບ ປ່ຽນຕາມອາກາດແທ້: ຮ້ອນ / ເຢັນ / ໜາວ / ຝົນ / ເມກ / ໝອກ)
  *
  * - GET /weather/me → { temperature, feels_like, symbol, humidity, precipitation, updated_at, source }
+ * - GET /public/weather (ໜ້າເຂົ້າສູ່ລະບົບຂອງເວັບ — ບໍ່ຕ້ອງ login) → ອາກາດນະຄອນຫຼວງວຽງຈັນ + days = 3 ມື້ຂ້າງໜ້າ { date, min, max, symbol }
  * - symbol = ສັນຍາລັກຄາດຄະເນ 1 ຊົ່ວໂມງຂ້າງໜ້າຂອງ MET, ແຕ່ຝົນປອຍໆ (< RAIN_MM ມມ) ບໍ່ນັບວ່າຝົນຕົກ — ໃຊ້ເມກຕອນນີ້ແທນ
  *   (MET ມັກຄາດຄະເນ "lightrain" 0.1–0.4 ມມ ທີ່ຄົນບໍ່ຮູ້ສຶກ → ແອັບບອກວ່າຝົນຕົກ ທັງທີ່ແດດອອກ)
  * - feels_like = ອຸນຫະພູມທີ່ຮູ້ສຶກ (Apparent Temperature ຂອງ BOM: ອຸນຫະພູມ + ຄວາມຊຸ່ມ + ລົມ) — ລາວຊຸ່ມ ຮູ້ສຶກຮ້ອນກວ່າບາຫຼອດ
@@ -17,6 +18,12 @@ import { findCompany } from "./workCalendar";
 const API = "https://api.met.no/weatherapi/locationforecast/2.0/compact";
 const FRESH_MS = 30 * 60 * 1000;
 const STALE_MS = 6 * 60 * 60 * 1000;
+/** ດຶງບໍ່ໄດ້ = ລໍກ່ອນຈຶ່ງລອງໃໝ່ (ບໍ່ໃຫ້ທຸກຄົນທີ່ເປີດໜ້າ login ຍິງ MET ຊ້ຳໆ) */
+const RETRY_MS = 60 * 1000;
+/** ນະຄອນຫຼວງວຽງຈັນ — ກ່ອນ login ຍັງບໍ່ຮູ້ວ່າແມ່ນບໍລິສັດໃດ */
+const VIENTIANE = { lat: 17.9757, lon: 102.6331 };
+const FORECAST_DAYS = 3;
+const LAO_OFFSET_MS = 7 * 60 * 60 * 1000;
 /** ຝົນໃນ 1 ຊົ່ວໂມງ ຕ່ຳກວ່ານີ້ (ມມ) = ບໍ່ສະແດງວ່າຝົນຕົກ */
 const RAIN_MM = 0.5;
 
@@ -47,7 +54,35 @@ const skyOf = (cloud: number, time: string) => {
   return "cloudy";
 };
 
-let cache: { key: string; at: number; data: Weather } | null = null;
+type DayForecast = { date: string; min: number; max: number; symbol: string };
+type Entry = { at: number; data: Weather; days: DayForecast[] };
+
+/** "lat,lon" → ຊຸດຫຼ້າສຸດ (ໜ້າ login ແລະ ແຕ່ລະບໍລິສັດ ຢູ່ຄົນລະບ່ອນ) */
+const cache = new Map<string, Entry>();
+const loading = new Map<string, Promise<Entry>>();
+const failedAt = new Map<string, number>();
+
+/** 3 ມື້ຂ້າງໜ້າ (ວັນທີລາວ): ຕ່ຳສຸດ / ສູງສຸດ ແລະ ທ້ອງຟ້າຕອນກາງເວັນ (07–19 ໂມງ) */
+const daysOf = (series: any[]): DayForecast[] => {
+  const today = new Date(Date.now() + LAO_OFFSET_MS).toISOString().slice(0, 10);
+  const byDate = new Map<string, { temps: number[]; symbol: string }>();
+  for (const point of series) {
+    const local = new Date(Date.parse(point?.time) + LAO_OFFSET_MS).toISOString();
+    const date = local.slice(0, 10);
+    if (date <= today) continue;
+    const day = byDate.get(date) ?? { temps: [], symbol: "" };
+    const temperature = Number(point?.data?.instant?.details?.air_temperature);
+    if (Number.isFinite(temperature)) day.temps.push(temperature);
+    const hour = Number(local.slice(11, 13));
+    if (hour === 7) day.symbol = String(point?.data?.next_12_hours?.summary?.symbol_code ?? "") || day.symbol;
+    if (hour === 13 && !day.symbol) day.symbol = String(point?.data?.next_6_hours?.summary?.symbol_code ?? "");
+    byDate.set(date, day);
+  }
+  return [...byDate]
+    .filter(([, day]) => day.temps.length > 0 && day.symbol)
+    .slice(0, FORECAST_DAYS)
+    .map(([date, day]) => ({ date, min: Math.round(Math.min(...day.temps)), max: Math.round(Math.max(...day.temps)), symbol: day.symbol }));
+};
 
 /** ຈຸດເວລາທີ່ໃກ້ປັດຈຸບັນທີ່ສຸດ (ບໍ່ເກີນປັດຈຸບັນ) ຂອງ timeseries */
 const currentOf = (series: any[]) => {
@@ -60,7 +95,7 @@ const currentOf = (series: any[]) => {
   return best;
 };
 
-const fetchWeather = async (lat: number, lon: number): Promise<Weather> => {
+const fetchWeather = async (lat: number, lon: number): Promise<Entry> => {
   // MET ຂໍໃຫ້ໃຊ້ທົດສະນິຍົມບໍ່ເກີນ 4 ຕຳແໜ່ງ (cache ຂອງເຂົາເຈົ້າ)
   const url = `${API}?lat=${lat.toFixed(4)}&lon=${lon.toFixed(4)}`;
   const answer = await fetch(url, {
@@ -85,7 +120,7 @@ const fetchWeather = async (lat: number, lon: number): Promise<Weather> => {
   const humidity = Number(details.relative_humidity);
   const wind = Number(details.wind_speed);
   const feels = Number.isFinite(humidity) ? apparent(temperature, humidity, Number.isFinite(wind) ? wind : 0) : NaN;
-  return {
+  const data: Weather = {
     temperature: Math.round(temperature * 10) / 10,
     feels_like: Number.isFinite(feels) ? Math.round(feels * 10) / 10 : null,
     symbol,
@@ -94,6 +129,37 @@ const fetchWeather = async (lat: number, lon: number): Promise<Weather> => {
     updated_at: String(point?.time ?? new Date().toISOString()),
     source: "MET Norway",
   };
+  return { at: Date.now(), data, days: daysOf(series) };
+};
+
+/** ອາກາດຂອງຈຸດໜຶ່ງ ຜ່ານໜ່ວຍຄວາມຈຳ — ຫຼາຍຄົນຂໍພ້ອມກັນ = ດຶງເທື່ອດຽວ; null = ດຶງບໍ່ໄດ້ ແລະ ບໍ່ມີຂອງເກົ່າ */
+const weatherAt = async (lat: number, lon: number): Promise<Entry | null> => {
+  const key = `${lat.toFixed(4)},${lon.toFixed(4)}`;
+  const saved = cache.get(key);
+  if (saved && Date.now() - saved.at < FRESH_MS) return saved;
+  // ຂອງເກົ່າຍັງໃຊ້ໄດ້ = ສົ່ງຂອງເກົ່າ (ອາກາດບໍ່ສຳຄັນພໍທີ່ຈະໃຫ້ແອັບຂຶ້ນ error)
+  const stale = saved && Date.now() - saved.at < STALE_MS ? saved : null;
+  if (Date.now() - (failedAt.get(key) ?? 0) < RETRY_MS) return stale;
+  try {
+    if (!loading.has(key)) loading.set(key, fetchWeather(lat, lon).finally(() => loading.delete(key)));
+    const entry = await loading.get(key)!;
+    cache.set(key, entry);
+    failedAt.delete(key);
+    return entry;
+  } catch (error) {
+    failedAt.set(key, Date.now());
+    console.error("weather:", error);
+    return stale;
+  }
+};
+
+const UNAVAILABLE = "ດຶງຂໍ້ມູນອາກາດບໍ່ໄດ້ຕອນນີ້";
+
+/** GET /public/weather — ບໍ່ຕ້ອງ login (ຈຸດດຽວຄົງທີ່ ບໍ່ຮັບຄ່າຈາກຜູ້ເອີ້ນ) */
+export const getPublicWeather = async (_req: Request, res: Response) => {
+  const entry = await weatherAt(VIENTIANE.lat, VIENTIANE.lon);
+  if (entry) res.status(200).json({ ...entry.data, days: entry.days });
+  else res.status(503).json({ message: UNAVAILABLE });
 };
 
 /** GET /weather/me */
@@ -106,25 +172,9 @@ export const getMyWeather = async (_req: Request, res: Response) => {
       res.status(404).json({ message: "ບໍລິສັດຍັງບໍ່ໄດ້ປັກໝຸດທີ່ຕັ້ງ — ບໍ່ມີຂໍ້ມູນອາກາດ" });
       return;
     }
-    const key = `${lat.toFixed(4)},${lon.toFixed(4)}`;
-    const now = Date.now();
-    if (cache && cache.key === key && now - cache.at < FRESH_MS) {
-      res.status(200).json(cache.data);
-      return;
-    }
-    try {
-      const data = await fetchWeather(lat, lon);
-      cache = { key, at: now, data };
-      res.status(200).json(data);
-    } catch (error) {
-      // ຂອງເກົ່າຍັງໃຊ້ໄດ້ = ສົ່ງຂອງເກົ່າ (ອາກາດບໍ່ສຳຄັນພໍທີ່ຈະໃຫ້ແອັບຂຶ້ນ error)
-      if (cache && cache.key === key && now - cache.at < STALE_MS) {
-        res.status(200).json(cache.data);
-        return;
-      }
-      console.error("weather:", error);
-      res.status(503).json({ message: "ດຶງຂໍ້ມູນອາກາດບໍ່ໄດ້ຕອນນີ້" });
-    }
+    const entry = await weatherAt(lat, lon);
+    if (entry) res.status(200).json(entry.data);
+    else res.status(503).json({ message: UNAVAILABLE });
   } catch (error) {
     console.error("weather:", error);
     res.status(500).json({ message: "Error getting weather" });
