@@ -617,6 +617,7 @@ router.post("/company/map-link", (0, permission_1.requirePermission)("updates"),
 // ອັບເດດແອັບພະນັກງານ (Android) — HR ອັບໂຫຼດ APK, ແອັບດາວໂຫຼດຈາກ /image/app/…
 router.get("/app-release/fetch", appReleaseController_1.getAppReleases);
 router.post("/app-release/create", (0, permission_1.requirePermission)("creates"), appReleaseController_1.apkUpload, appReleaseController_1.createAppRelease);
+router.put("/app-release/iphone-link", (0, permission_1.requirePermission)("updates"), appReleaseController_1.saveIphoneLink);
 router.delete("/app-release/:id", (0, permission_1.requirePermission)("deletes"), appReleaseController_1.deleteAppRelease);
 // ========= ການເຂົ້າ-ອອກວຽກ — /scan, /me ສຳລັບ app ມືຖືຂອງພະນັກງານ (ບັນຊີຕ້ອງຜູກກັບພະນັກງານ); ອື່ນໆ ສຳລັບ HR
 router.post("/attendance/scan", attendanceController_1.scanAttendance);

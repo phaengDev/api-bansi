@@ -12,7 +12,7 @@ import { DataTypes, Op, type ModelStatic, type WhereOptions } from "sequelize";
  * SQL ດິບ (sequelize.query) ບໍ່ຜ່ານ hook — ຕ້ອງໃສ່ company_id ເອງ (companySql)
  *
  * ຕາຕະລາງກາງທີ່ໃຊ້ຮ່ວມກັນ (ບໍ່ມີ company_id): tbl_company, tbl_currency, tbl_banks, tbl_province, tbl_district,
- * tbl_otp, tbl_app_release, tbl_device_token, tbl_typeuser, tbl_welfare_item (ລາຍການສະຫວັດດີການທີ່ເຈົ້າຂອງລະບົບບັນທຶກ)
+ * tbl_otp, tbl_app_release, tbl_app_link, tbl_device_token, tbl_typeuser, tbl_welfare_item (ລາຍການສະຫວັດດີການທີ່ເຈົ້າຂອງລະບົບບັນທຶກ)
  */
 
 type TenantContext = {

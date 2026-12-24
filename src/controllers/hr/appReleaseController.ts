@@ -3,6 +3,7 @@ import multer from "multer";
 import { timingSafeEqual } from "crypto";
 import { NextFunction, Request, Response } from "express";
 import { Op } from "sequelize";
+import AppLink from "../../models/appLink";
 import AppRelease from "../../models/appRelease";
 import Users from "../../models/userModel";
 import { url } from "../../utils";
@@ -18,6 +19,9 @@ import { asJson, removeQuietly, storageIn } from "./hrHelpers";
 /** ໄຟລ໌ຢູ່ uploads/app — ເປີດຜ່ານ /image/app/<file_name> */
 export const APP_FOLDER = "app";
 const ANDROID = "android";
+const IPHONE = "ios";
+/** ລິ້ງຕິດຕັ້ງ iPhone ຮັບສະເພາະຂອງ Apple — ກັນແປະລິ້ງຜິດ ແລ້ວພະນັກງານທຸກຄົນເປີດໄປບ່ອນອື່ນ */
+const IPHONE_HOSTS = ["testflight.apple.com", "apps.apple.com"];
 /** applicationId ຂອງແອັບ oacbroker — ກັນອັບໂຫຼດ APK ຂອງແອັບອື່ນຜິດ */
 const APP_PACKAGE = "com.oacbroker.oacbroker";
 /** Cloudflare (ທາງເຂົ້າ api) ຮັບໄຟລ໌ບໍ່ເກີນ 100MB ຕໍ່ເທື່ອ */
@@ -67,14 +71,32 @@ const removeRelease = async (row: AppRelease) => {
   await row.destroy();
 };
 
-/** GET /app-release/fetch — ລຸ້ນທີ່ເກັບໄວ້ (KEEP = 1 ລຸ້ນ) + ຊື່ຜູ້ອັບໂຫຼດ */
+/** ລິ້ງ https ຂອງ Apple ທີ່ສະອາດແລ້ວ — null = ບໍ່ແມ່ນລິ້ງຕິດຕັ້ງ iPhone */
+const cleanIphoneUrl = (value: string): string | null => {
+  try {
+    const link = new URL(/^https?:\/\//i.test(value) ? value : `https://${value}`);
+    if (!IPHONE_HOSTS.includes(link.hostname) || link.port || link.username || link.pathname.length < 2) return null;
+    link.protocol = "https:";
+    return link.href.length <= 300 ? link.href : null;
+  } catch {
+    return null;
+  }
+};
+
+/** GET /app-release/fetch — ລຸ້ນທີ່ເກັບໄວ້ (KEEP = 1 ລຸ້ນ) + ຊື່ຜູ້ອັບໂຫຼດ; iphone = ລິ້ງ TestFlight / App Store (null = ຍັງບໍ່ໄດ້ແປະ) */
 export const getAppReleases = async (_req: Request, res: Response) => {
   try {
-    const rows = await AppRelease.findAll({ where: { platform: ANDROID }, order: [["build_number", "DESC"]] });
+    const [rows, iphone] = await Promise.all([
+      AppRelease.findAll({ where: { platform: ANDROID }, order: [["build_number", "DESC"]] }),
+      AppLink.findByPk(IPHONE),
+    ]);
     const ids = [...new Set(rows.map((r) => Number(r.createdbyid)).filter(Boolean))];
     const users = ids.length ? await Users.findAll({ where: { user_uuid: { [Op.in]: ids } }, attributes: ["user_uuid", "user_name"] }) : [];
     const nameOf = new Map(users.map((u) => [Number(u.user_uuid), u.user_name]));
-    res.status(200).json({ data: rows.map((r) => present(r, nameOf.get(Number(r.createdbyid)) ?? null)) });
+    res.status(200).json({
+      data: rows.map((r) => present(r, nameOf.get(Number(r.createdbyid)) ?? null)),
+      iphone: iphone ? { url: iphone.url, updatedAt: iphone.updatedAt } : null,
+    });
   } catch (error) {
     sendError(res, error, "Error fetching app releases");
   }
@@ -135,6 +157,27 @@ export const deleteAppRelease = async (req: Request<{ id: string }>, res: Respon
     res.status(200).json({ message: "Successfully deleted app release" });
   } catch (error) {
     sendError(res, error, "Error deleting app release");
+  }
+};
+
+/** PUT /app-release/iphone-link { url } — ແປະ / ປ່ຽນລິ້ງຕິດຕັ້ງ iPhone; url ວ່າງ = ເອົາລິ້ງອອກ */
+export const saveIphoneLink = async (req: Request, res: Response) => {
+  try {
+    const typed = String(req.body?.url ?? "").trim();
+    if (!typed) {
+      await AppLink.destroy({ where: { platform: IPHONE } });
+      res.status(200).json({ message: "ເອົາລິ້ງ iPhone ອອກແລ້ວ", data: null });
+      return;
+    }
+    const link = cleanIphoneUrl(typed);
+    if (!link) {
+      res.status(400).json({ message: "ຕ້ອງເປັນລິ້ງ TestFlight (testflight.apple.com/join/...) ຫຼື App Store (apps.apple.com/...)" });
+      return;
+    }
+    await AppLink.upsert({ platform: IPHONE, url: link, updatedbyid: Number(actorOf(req)) || null });
+    res.status(200).json({ message: "ບັນທຶກລິ້ງ iPhone ແລ້ວ", data: { url: link, updatedAt: new Date() } });
+  } catch (error) {
+    sendError(res, error, "Error saving iPhone link");
   }
 };
 
