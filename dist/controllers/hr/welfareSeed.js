@@ -22,6 +22,10 @@ const DEFAULT_WELFARE_ITEMS = [
     { name_la: "ເງິນອິນເຕີເນັດ", name_en: "Internet allowance", name_cn: "网络补贴" },
     { name_la: "ຄ່າໄຟຟ້າ-ນ້ຳປະປາ", name_en: "Electricity and water", name_cn: "水电费补贴" },
     { name_la: "ເງິນຄ່າປິ່ນປົວ", name_en: "Medical allowance", name_cn: "医疗补贴" },
+    { name_la: "ເງິນແຕ່ງຕົວ", name_en: "Clothing allowance", name_cn: "着装补贴" },
+    { name_la: "ເງິນດຸໝັ່ນ", name_en: "Diligence allowance", name_cn: "勤勉津贴" },
+    { name_la: "ເງິນໜ້າທີ່", name_en: "Duty allowance", name_cn: "职务津贴" },
+    { name_la: "ເງິນຄວາມສ່ຽງ", name_en: "Risk allowance", name_cn: "风险津贴" },
 ];
 /** ເອີ້ນຈາກ seedDefaults (ສ່ວນກາງ, ເທື່ອດຽວຕອນເປີດ server) */
 const seedWelfareItems = async () => {

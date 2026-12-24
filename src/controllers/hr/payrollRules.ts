@@ -2,6 +2,7 @@ import { Op, Transaction } from "sequelize";
 import PayrollSetting from "../../models/payrollSetting";
 import Overtime from "../../models/overtime";
 import SalaryAdvance from "../../models/salaryAdvance";
+import { companyHasAccounting } from "../../middleware/accountingAccess";
 import { isSimpleMode } from "../bansi/accountSettingController";
 import { payrollSettingRow, type PayrollSettingRow } from "../../queries/settings";
 import { ATT_NO_DEDUCT, ATT_NO_SCAN } from "./workCalendar";
@@ -263,13 +264,19 @@ export const findPayrollSetting = (t?: Transaction) => PayrollSetting.findOne({ 
 export const payrollSetting = (t?: Transaction): Promise<PayrollSettingRow | null> => (t ? findPayrollSetting(t) : payrollSettingRow());
 
 /**
+ * ບັນຊີແບບທຳມະດາ = ປິດອາກອນລາຍໄດ້ຂອງເງິນເດືອນ. ບໍລິສັດທີ່ບໍ່ມີໂມດູນບັນຊີ ບໍ່ມີໜ້າປ່ຽນຮູບແບບ
+ * ຈຶ່ງຂຶ້ນກັບສະວິດໃນ ຕັ້ງຄ່າເງິນເດືອນ ຢ່າງດຽວ
+ */
+export const payrollTaxLocked = async (t?: Transaction) => (await isSimpleMode(t)) && (await companyHasAccounting());
+
+/**
  * ຕັ້ງຄ່າທີ່ໃຊ້ຄິດເງິນເດືອນແທ້ — ບໍລິສັດແບບທຳມະດາ (ບໍ່ມີອາກອນ) ບໍ່ຫັກອາກອນລາຍໄດ້ ບໍ່ວ່າຈະຕັ້ງໄວ້ແນວໃດ
  * (ຄ່າທີ່ຕັ້ງໄວ້ຍັງເກັບຢູ່ — ປ່ຽນກັບເປັນແບບຄົບຕາມມາດຕະຖານ ກໍ່ໃຊ້ຄືເກົ່າ)
  */
 export const loadPayrollSettings = async (t?: Transaction) => {
-  const [row, simple] = await Promise.all([payrollSetting(t), isSimpleMode(t)]);
+  const [row, locked] = await Promise.all([payrollSetting(t), payrollTaxLocked(t)]);
   const settings = presentSettings(row);
-  return simple ? { ...settings, tax_enabled: false } : settings;
+  return locked ? { ...settings, tax_enabled: false } : settings;
 };
 
 /** ຕົວແປງ currency_id ຂອງພະນັກງານ / ແຖວ → ສະກຸນ (ບໍ່ໄດ້ຕັ້ງ = ສະກຸນຂອງບໍລິສັດ) — ໃຊ້ຫຼາຍແຖວ */

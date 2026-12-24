@@ -16,6 +16,7 @@ import { PRESENT, clockText, employedOn } from "./workCalendar";
 import { blocksOf, loadSchedule, overlapOf, planOf, shiftRefOf, shiftRulesOf } from "./workSchedule";
 import { replanValues } from "./attendanceController";
 import { lostExtraOf } from "./dayParts";
+import { notifyRosterChange, rosterPlans } from "./mySchedule";
 import { failed, parseBreak, parseColor, parseDaysOff, parseHours } from "./workInput";
 
 /**
@@ -290,6 +291,7 @@ export const getRoster = async (req: Request, res: Response) => {
  * extra_shift_id = ກະເພີ່ມຂອງມື້ (ເຮັດ 2 ກະ — ບໍ່ແມ່ນ OT), null = ລຶບກະເພີ່ມ; ບໍ່ສົ່ງ = ບໍ່ປ່ຽນ. ກະເພີ່ມໃສ່ໄດ້ສະເພາະມື້ເຮັດວຽກ
  * ແລະ ເວລາຕ້ອງບໍ່ທັບກະຫຼັກ; ມື້ທີ່ປ່ຽນເປັນມື້ພັກ = ລຶບກະເພີ່ມອອກ.
  * ເດືອນທີ່ຈ່າຍເງິນເດືອນແລ້ວ ແກ້ບໍ່ໄດ້. ມື້ທີ່ມີການເຂົ້າວຽກແລ້ວ = ຄິດມາຊ້າ/ອອກກ່ອນ ໃໝ່ຕາມກະໃໝ່ (ແຍກຊ່ວງ ຖ້າມີຫຼາຍຊ່ວງ)
+ * ພະນັກງານທີ່ແຜນຂອງມື້ນີ້ເປັນຕົ້ນໄປປ່ຽນແທ້ ໄດ້ຮັບແຈ້ງເຕືອນໃນ app (mySchedule.notifyRosterChange) — notified = ຈຳນວນຄົນທີ່ແຈ້ງ
  */
 export type RosterItem = { employee_id: number; work_date: string; shift_id?: number | null | "default"; extra_shift_id?: number | null };
 
@@ -335,9 +337,17 @@ export const saveRoster = async (req: Request, res: Response) => {
       items.set(key, x);
     }
     const list = [...items.values()];
-    const problem = await writeRoster(list, Number(actorOf(req)) || null, shifts);
+    const actor = Number(actorOf(req)) || null;
+    // ແຜນກ່ອນ / ຫຼັງ ໃຊ້ແຈ້ງພະນັກງານ — ມີບັນຫາ = ບໍ່ແຈ້ງ ແຕ່ການບັນທຶກຍັງສຳເລັດ
+    const plansNow = () => rosterPlans(list).catch((error) => {
+      console.error("❌ roster plans:", error);
+      return null;
+    });
+    const before = await plansNow();
+    const problem = await writeRoster(list, actor, shifts);
     if (problem) return fail(problem);
-    res.status(200).json({ message: "Successfully saved shift roster", data: { saved: list.length } });
+    const notified = before ? await notifyRosterChange(before, await plansNow(), actor) : 0;
+    res.status(200).json({ message: "Successfully saved shift roster", data: { saved: list.length, notified } });
   } catch (error) {
     sendError(res, error, "Error saving shift roster");
   }

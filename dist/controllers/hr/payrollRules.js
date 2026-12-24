@@ -3,11 +3,12 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.advancesByEmployee = exports.NO_ADVANCE = exports.ADVANCE_ACTIVE = exports.overtimeByEmployee = exports.NO_OVERTIME = exports.computeLine = exports.lateLeaveDaysOf = exports.LINE_MODES = exports.MODE_ALWAYS = exports.MODE_NONE = exports.MODE_POLICY = exports.MODE_MANUAL = exports.progressiveTax = exports.employeePayFx = exports.payFxOfCompany = exports.loadPayrollSettings = exports.payrollSetting = exports.findPayrollSetting = exports.presentSettings = exports.parseBrackets = exports.otTotals = exports.otFixedOf = exports.OT_PAY_TYPES = exports.OT_PAY_LUMP = exports.OT_PAY_HOURLY = exports.OT_PAY_RATE = exports.otRateOf = exports.OT_KINDS = exports.DEFAULT_SETTINGS = exports.parseSeveranceRates = exports.DEFAULT_SEVERANCE_RATES = exports.DEFAULT_TAX_BRACKETS = exports.LATE_METHODS = exports.LATE_LEAVE = exports.LATE_MONEY = void 0;
+exports.advancesByEmployee = exports.NO_ADVANCE = exports.ADVANCE_ACTIVE = exports.overtimeByEmployee = exports.NO_OVERTIME = exports.computeLine = exports.lateLeaveDaysOf = exports.LINE_MODES = exports.MODE_ALWAYS = exports.MODE_NONE = exports.MODE_POLICY = exports.MODE_MANUAL = exports.progressiveTax = exports.employeePayFx = exports.payFxOfCompany = exports.loadPayrollSettings = exports.payrollTaxLocked = exports.payrollSetting = exports.findPayrollSetting = exports.presentSettings = exports.parseBrackets = exports.otTotals = exports.otFixedOf = exports.OT_PAY_TYPES = exports.OT_PAY_LUMP = exports.OT_PAY_HOURLY = exports.OT_PAY_RATE = exports.otRateOf = exports.OT_KINDS = exports.DEFAULT_SETTINGS = exports.parseSeveranceRates = exports.DEFAULT_SEVERANCE_RATES = exports.DEFAULT_TAX_BRACKETS = exports.LATE_METHODS = exports.LATE_LEAVE = exports.LATE_MONEY = void 0;
 const sequelize_1 = require("sequelize");
 const payrollSetting_1 = __importDefault(require("../../models/payrollSetting"));
 const overtime_1 = __importDefault(require("../../models/overtime"));
 const salaryAdvance_1 = __importDefault(require("../../models/salaryAdvance"));
+const accountingAccess_1 = require("../../middleware/accountingAccess");
 const accountSettingController_1 = require("../bansi/accountSettingController");
 const settings_1 = require("../../queries/settings");
 const workCalendar_1 = require("./workCalendar");
@@ -216,13 +217,19 @@ exports.findPayrollSetting = findPayrollSetting;
 const payrollSetting = (t) => (t ? (0, exports.findPayrollSetting)(t) : (0, settings_1.payrollSettingRow)());
 exports.payrollSetting = payrollSetting;
 /**
+ * ບັນຊີແບບທຳມະດາ = ປິດອາກອນລາຍໄດ້ຂອງເງິນເດືອນ. ບໍລິສັດທີ່ບໍ່ມີໂມດູນບັນຊີ ບໍ່ມີໜ້າປ່ຽນຮູບແບບ
+ * ຈຶ່ງຂຶ້ນກັບສະວິດໃນ ຕັ້ງຄ່າເງິນເດືອນ ຢ່າງດຽວ
+ */
+const payrollTaxLocked = async (t) => (await (0, accountSettingController_1.isSimpleMode)(t)) && (await (0, accountingAccess_1.companyHasAccounting)());
+exports.payrollTaxLocked = payrollTaxLocked;
+/**
  * ຕັ້ງຄ່າທີ່ໃຊ້ຄິດເງິນເດືອນແທ້ — ບໍລິສັດແບບທຳມະດາ (ບໍ່ມີອາກອນ) ບໍ່ຫັກອາກອນລາຍໄດ້ ບໍ່ວ່າຈະຕັ້ງໄວ້ແນວໃດ
  * (ຄ່າທີ່ຕັ້ງໄວ້ຍັງເກັບຢູ່ — ປ່ຽນກັບເປັນແບບຄົບຕາມມາດຕະຖານ ກໍ່ໃຊ້ຄືເກົ່າ)
  */
 const loadPayrollSettings = async (t) => {
-    const [row, simple] = await Promise.all([(0, exports.payrollSetting)(t), (0, accountSettingController_1.isSimpleMode)(t)]);
+    const [row, locked] = await Promise.all([(0, exports.payrollSetting)(t), (0, exports.payrollTaxLocked)(t)]);
     const settings = (0, exports.presentSettings)(row);
-    return simple ? { ...settings, tax_enabled: false } : settings;
+    return locked ? { ...settings, tax_enabled: false } : settings;
 };
 exports.loadPayrollSettings = loadPayrollSettings;
 /** ຕົວແປງ currency_id ຂອງພະນັກງານ / ແຖວ → ສະກຸນ (ບໍ່ໄດ້ຕັ້ງ = ສະກຸນຂອງບໍລິສັດ) — ໃຊ້ຫຼາຍແຖວ */

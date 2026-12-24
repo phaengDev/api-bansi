@@ -890,7 +890,7 @@ export const scheduleCrmReminders = () => {
     forEachCompany(async () => {
       // ແພັກເກດທີ່ບໍ່ມີ CRM — ເປີດ /crm ບໍ່ໄດ້ ຈຶ່ງບໍ່ເຕືອນ
       const companyId = currentCompanyId();
-      if (companyId && !(await planOf(companyId)).modules.has("crm")) return;
+      if (companyId && !(await planOf(companyId)).modules.has("hr")) return;
       const sent = await remindDueFollowUps();
       if (sent) console.log(`📞 CRM: ເຕືອນນັດຕິດຕາມ ${sent} ແຈ້ງເຕືອນ`);
     }, "crm reminders").catch((error) => console.error("❌ crm reminders:", error));

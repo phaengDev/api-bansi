@@ -283,6 +283,8 @@ const INDEXES: [string, string, string[], boolean][] = [
   ["tbl_overtime_request", "idx_overtime_request_status", ["status", "lead_id"], false],
   ["tbl_shift_swap", "idx_shift_swap_employee", ["employee_id", "work_date"], false],
   ["tbl_shift_swap", "idx_shift_swap_partner", ["partner_id", "work_date"], false],
+  // ລາຍໄດ້ເພີ່ມ: 1 ຄົນ + 1 ເດືອນ + 1 ລາຍການ = 1 ແຖວ (_uuid ຂອງພະນັກງານບໍ່ຊ້ຳກັນຂ້າມບໍລິສັດ)
+  ["tbl_extra_pay", "uq_extra_pay_employee_month_item", ["employee_id", "period", "item_id"], true],
 ];
 
 /** [ຕາຕະລາງ, ຊື່ constraint, ຖັນ, ຕາຕະລາງປາຍທາງ, ຖັນປາຍທາງ] — sql/fix_tbl_transfer_money_fk.sql */

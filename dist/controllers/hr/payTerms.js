@@ -36,7 +36,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.loadPayTerms = exports.monthPayOf = exports.welfareAt = exports.allowancesAt = exports.payKeyAt = exports.payCurrencyInfo = exports.payCurrencyInfos = exports.rowCurrencyAt = exports.endOtherCurrencyRows = exports.loadAllowanceContext = void 0;
+exports.loadPayTerms = exports.monthPayOf = exports.allowanceTotals = exports.welfareAt = exports.allowancesAt = exports.payKeyAt = exports.payCurrencyInfo = exports.payCurrencyInfos = exports.rowCurrencyAt = exports.endOtherCurrencyRows = exports.loadAllowanceContext = void 0;
 const moment_1 = __importDefault(require("moment"));
 const sequelize_1 = require("sequelize");
 const allowance_1 = require("../../models/allowance");
@@ -210,6 +210,16 @@ const welfareAt = (ctx, employeeId, date, payKey) => {
     return result;
 };
 exports.welfareAt = welfareAt;
+/** ຍອດລວມຂອງລາຍການ → ຖັນ allowance_* ຂອງແຖວ (ທັງໝົດ, ສ່ວນທີ່ບໍ່ຄິດອາກອນ, ສ່ວນທີ່ບໍ່ນັບ ປກສ) */
+const allowanceTotals = (items, decimals) => {
+    const sum = (pick) => (0, payCurrency_1.roundMoney)(items.filter(pick).reduce((n, item) => n + item.amount, 0), decimals);
+    return {
+        allowance_auto: sum(() => true),
+        allowance_untaxed: sum((item) => item.taxable !== 1),
+        allowance_no_sso: sum((item) => item.in_sso !== 1),
+    };
+};
+exports.allowanceTotals = allowanceTotals;
 const WORKED = ["present", "late", "offwork"];
 /**
  * ຄິດເງິນເດືອນ + ເງິນອຸດໜູນ + ສະຫວັດດີການຂອງເດືອນ ຈາກແຜນ / ສະຖານະຂອງແຕ່ລະມື້ (workSchedule.monthStatsOf) — dates, plans, states ລຽງກັນ;
@@ -275,15 +285,12 @@ const monthPayOf = (emp, timeline, allowances, dates, plans, states, workdays, p
     ]
         .map((item) => ({ ...item, amount: (0, payCurrency_1.roundMoney)(item.amount, decimals) }))
         .filter((item) => item.amount > 0);
-    const sum = (pick) => (0, payCurrency_1.roundMoney)(list.filter(pick).reduce((n, item) => n + item.amount, 0), decimals);
     const varying = segments.length > 1;
     return {
         basic_salary: varying ? (0, payCurrency_1.roundMoney)(average, decimals) : segments[0]?.salary ?? (Number(emp.basic_salary) || 0),
         prorated_base: varying ? (0, payCurrency_1.roundMoney)(base, decimals) : null,
         salary_segments: varying ? segments : null,
-        allowance_auto: sum(() => true),
-        allowance_untaxed: sum((item) => item.taxable !== 1),
-        allowance_no_sso: sum((item) => item.in_sso !== 1),
+        ...(0, exports.allowanceTotals)(list, decimals),
         allowance_items: list,
     };
 };

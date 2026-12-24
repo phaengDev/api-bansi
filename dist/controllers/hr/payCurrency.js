@@ -103,6 +103,6 @@ const moneyText = (value, fx) => `${fx.symbol} ${(0, exports.roundMoney)(value, 
 exports.moneyText = moneyText;
 /** ຍັງບໍ່ມີອັດຕາແລກປ່ຽນຂອງໃບສະກຸນຕ່າງປະເທດ — ຂໍ້ຄວາມ ຫຼື null */
 const missingRateOf = (fx) => !(0, exports.isBaseFx)(fx) && !(Number(fx.rate) > 0)
-    ? `ຍັງບໍ່ມີອັດຕາແລກປ່ຽນ ${fx.code} ຂອງຮອບນີ້ — ໃສ່ອັດຕາໃນໃບເງິນເດືອນ ຫຼື ຕັ້ງຢູ່ ຕັ້ງຄ່າບັນຊີ → ອັດຕາແລກປ່ຽນ`
+    ? `ຍັງບໍ່ມີອັດຕາແລກປ່ຽນ ${fx.code} ຂອງຮອບນີ້ — ໃສ່ອັດຕາໃນໃບເງິນເດືອນ ຫຼື ຕັ້ງຢູ່ໜ້າ ສະກຸນເງິນ ແລະ ອັດຕາແລກປ່ຽນ`
     : null;
 exports.missingRateOf = missingRateOf;

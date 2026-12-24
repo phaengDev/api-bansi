@@ -8,7 +8,7 @@ import { nowLao } from "../controllers/hr/workCalendar";
  *
  * - ໂມດູນ = ກຸ່ມເມນູ desktop (ບັນຊີ / HR / ສິນເຊື່ອ — path ຂອງ tbl_main_menu, ໜ້າຂອງຂ້ອຍ /me/…) + prefix ຂອງ API ຂອງໂມດູນນັ້ນ;
  *   ແພັກເກດ = ຊຸດຂອງໂມດູນທີ່ຂາຍ (ເລືອກຕອນຂາຍ). ຂໍ້ມູນສະແດງ (ຊື່, ໄອຄອນ, ສີ, ຄຳອະທິບາຍ) ສົ່ງໄປ office ທາງ GET /platform/package.
- *   ເມນູທີ່ບໍ່ຢູ່ໃນໂມດູນໃດ = ພື້ນຖານ ທຸກບໍລິສັດໄດ້ (ຕັ້ງຄ່າ, ຜູ້ໃຊ້, ປະຕິທິນ, ທີມ/ອະນຸມັດ, ແຈ້ງເຕືອນ).
+ *   ເມນູທີ່ບໍ່ຢູ່ໃນໂມດູນໃດ = ພື້ນຖານ ທຸກບໍລິສັດໄດ້ (ຕັ້ງຄ່າຂໍ້ມູນພື້ນຖານ, ຜູ້ໃຊ້, ປະຕິທິນ, ທີມ/ອະນຸມັດ, ແຈ້ງເຕືອນ).
  *   API ທີ່ຫຼາຍໜ້າໃຊ້ຮ່ວມກັນ (ຜັງບັນຊີ, ລາຍຊື່ພະນັກງານ, ຄູ່ຄ້າ…) ບໍ່ປິດຕາມໂມດູນ — ປິດແຕ່ເມນູ
  * - tbl_company.package_id null = ທຸກໂມດູນ (ບໍລິສັດຂອງເຮົາເອງ, ຕິດຕັ້ງແຍກ); ມີ = ໂມດູນຂອງແພັກເກດ + plan_addons
  * - plan_expires_at ກາຍແລ້ວ (ເວລາລາວ) = ອ່ານ / ດາວໂຫຼດໄດ້ຢ່າງດຽວ: ທຸກ route ທີ່ຂຽນ (requirePermission) ແລະ
@@ -17,23 +17,25 @@ import { nowLao } from "../controllers/hr/workCalendar";
  */
 
 export const MODULES = [
-  // ບັນຊີ — ກອບ "ບັນຊີ" ຂອງ desktop (ຕັ້ງຄ່າບັນຊີ = ພື້ນຖານ ທຸກບໍລິສັດໄດ້)
+  // ບັນຊີ — ກອບ "ບັນຊີ" ຂອງ desktop ລວມທັງ ຕັ້ງຄ່າບັນຊີ. ບໍລິສັດທີ່ບໍ່ມີໂມດູນນີ້ ຕັ້ງ ອັດຕາແລກປ່ຽນ / ທະນາຄານ / ລະຫັດຜ່ານເມນູ
+  // ຢູ່ ຕັ້ງຄ່າຂໍ້ມູນພື້ນຖານ (/hr — bansi HR_MENU ກຸ່ມ "ທົ່ວໄປ")
   {
     code: "accounting", name_la: "ບັນຊີ", name_en: "Accounting", icon: "fa-calculator", tone: "cyan", requires: [],
     description: "ປຶ້ມບັນຊີ, ເງິນສົດ-ທະນາຄານ, ລູກໜີ້-ເຈົ້າໜີ້, ງົບປະມານ, ຊັບສົມບັດຄົງທີ່, ປິດງວດ ແລະ ລາຍງານການເງິນ",
     menus: [
       "/account/journal", "/account/chart", "/account/ledger", "/account/cash-bank", "/account/trial-balance", "/account/statements",
-      "/account/receivable", "/account/payable", "/account/budget", "/account/fixed-assets", "/account/closing",
+      "/account/receivable", "/account/payable", "/account/budget", "/account/fixed-assets", "/account/closing", "/account/setting",
     ],
     api: ["/budget", "/fixed-asset", "/period-close", "/fx-reval", "/bank-rec"],
   },
   // HR — ກອບ "ບຸກຄະລາກອນ" (ຕັ້ງຄ່າຂໍ້ມູນພື້ນຖານ /hr = ພື້ນຖານ) + ໜ້າຂອງຂ້ອຍທີ່ເປັນຂອງ HR + app ພະນັກງານ (ຜູ້ຊ່ວຍ AI)
+  // + CRM (ໃບສະເໜີລາຄາ, ຕິດຕາມລູກຄ້າ — ມາກັບ HR ບໍ່ຂາຍແຍກ; ລາຍຊື່ລູກຄ້າດຽວກັບບັນຊີ ແລະ /partner ບໍ່ປິດຕາມໂມດູນ)
   // ໜ້າ "ວຽກຂອງຂ້ອຍ" (/me/tasks) ມີແຜນວຽກ + ບັນທຶກ (ພື້ນຖານ) ນຳ — ໜ້າເວັບຊ່ອນແຕ່ແຖບວຽກທີ່ໄດ້ຮັບ / ມອບໝາຍ
   {
     code: "hr", name_la: "HR", name_en: "HR", icon: "fa-people-group", tone: "sky", requires: [],
-    description: "ພະນັກງານ, ເຂົ້າ-ອອກວຽກ / ລາພັກ ຜ່ານ app, ເງິນເດືອນ, ຊັບສິນທີ່ເບີກ, ມອບໝາຍວຽກ, ການປະຊຸມ ແລະ ຜູ້ຊ່ວຍ AI ໃນ app ພະນັກງານ",
-    menus: ["/hr/employees", "/hr/movements", "/hr/resignations", "/hr/assets", "/hr/appraisals", "/hr/attendance", "/hr/payroll", "/hr/tasks", "/hr/meetings", "/me/work", "/me/pay"],
-    api: ["/attendance", "/leave", "/correction", "/overtime", "/shift", "/swap", "/movement", "/resignation", "/asset", "/appraisal", "/payroll", "/advance", "/allowance", "/welfare", "/task", "/meeting", "/app/ai", "/app/voice"],
+    description: "ພະນັກງານ, ເຂົ້າ-ອອກວຽກ / ລາພັກ ຜ່ານ app, ເງິນເດືອນ, ຊັບສິນທີ່ເບີກ, ມອບໝາຍວຽກ, ການປະຊຸມ, CRM (ໃບສະເໜີລາຄາ, ຕິດຕາມລູກຄ້າ) ແລະ ຜູ້ຊ່ວຍ AI ໃນ app ພະນັກງານ",
+    menus: ["/hr/employees", "/hr/movements", "/hr/resignations", "/hr/assets", "/hr/appraisals", "/hr/attendance", "/hr/payroll", "/hr/tasks", "/hr/meetings", "/crm/quotations", "/me/work", "/me/pay"],
+    api: ["/attendance", "/leave", "/correction", "/overtime", "/shift", "/swap", "/movement", "/resignation", "/asset", "/appraisal", "/payroll", "/advance", "/allowance", "/welfare", "/extra-pay", "/task", "/meeting", "/crm", "/app/ai", "/app/voice"],
   },
   // ສິນເຊື່ອ — ກອບ "ສິນເຊື່ອ ແລະ ເງິນກູ້" (ລວມ ເງິນກູ້ /account/loans); ລົງບັນຊີປ່ອຍກູ້ / ຮັບຊຳລະ → ຕ້ອງມີບັນຊີ
   {
@@ -44,13 +46,6 @@ export const MODULES = [
       "/credit/collections", "/credit/classification", "/credit/reports", "/credit/settings",
     ],
     api: ["/loan", "/credit"],
-  },
-  // CRM — ກອບ "CRM": ໃບສະເໜີລາຄາໃຫ້ລູກຄ້າ (ລາຍຊື່ລູກຄ້າດຽວກັບບັນຊີ — /partner ບໍ່ປິດຕາມໂມດູນ) ແລະ ຕິດຕາມຈົນໄດ້ຄຳຕອບ
-  {
-    code: "crm", name_la: "CRM", name_en: "CRM", icon: "fa-handshake", tone: "coral", requires: [],
-    description: "ໃບສະເໜີລາຄາ, ຕິດຕາມລູກຄ້າ (ໂທ / ນັດພົບ) ພ້ອມແຈ້ງເຕືອນມື້ນັດ, ຜູ້ຕິດຕາມນຳ ແລະ ລາຍງານການຂາຍ",
-    menus: ["/crm/quotations"],
-    api: ["/crm"],
   },
   // ໂມດູນໃໝ່: ເພີ່ມອີກແຖວໃນນີ້ (code, ຊື່, ໄອຄອນ, ເມນູ, prefix ຂອງ API) — office ແລະ ເວັບ bansi ອ່ານຈາກນີ້ເອງ
 ] as const;

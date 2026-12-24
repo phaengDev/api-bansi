@@ -969,7 +969,7 @@ const scheduleCrmReminders = () => {
         (0, tenantSchema_1.forEachCompany)(async () => {
             // ແພັກເກດທີ່ບໍ່ມີ CRM — ເປີດ /crm ບໍ່ໄດ້ ຈຶ່ງບໍ່ເຕືອນ
             const companyId = (0, tenant_1.currentCompanyId)();
-            if (companyId && !(await (0, plans_1.planOf)(companyId)).modules.has("crm"))
+            if (companyId && !(await (0, plans_1.planOf)(companyId)).modules.has("hr"))
                 return;
             const sent = await (0, exports.remindDueFollowUps)();
             if (sent)

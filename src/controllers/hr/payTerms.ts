@@ -192,10 +192,23 @@ export const welfareAt = (ctx: AllowanceContext, employeeId: number, date: strin
   return result;
 };
 
-/** ລາຍການໃນໃບເງິນເດືອນ: ເງິນອຸດໜູນ (type_id) ຫຼື ສະຫວັດດີການ (welfare_id, type_id = 0 — ມີຊື່ 3 ພາສາ) */
+/**
+ * ລາຍການໃນໃບເງິນເດືອນ: ເງິນອຸດໜູນ (type_id), ສະຫວັດດີການ (welfare_id, type_id = 0 — ມີຊື່ 3 ພາສາ)
+ * ຫຼື ລາຍໄດ້ເພີ່ມທີ່ HR ປ້ອນປະຈຳເດືອນ (extra_id, type_id = 0 — extraPayRules; grp = ຫົວຂໍ້, amount = price × qty)
+ */
 export type AllowanceItem = {
-  type_id: number; welfare_id?: number; name: string; name_la?: string; name_en?: string; name_cn?: string;
-  basis: number; amount: number; days: number; taxable: number; in_sso: number;
+  type_id: number; welfare_id?: number; extra_id?: number; name: string; name_la?: string; name_en?: string; name_cn?: string;
+  grp?: string; basis: number; price?: number; qty?: number; amount: number; days: number; taxable: number; in_sso: number;
+};
+
+/** ຍອດລວມຂອງລາຍການ → ຖັນ allowance_* ຂອງແຖວ (ທັງໝົດ, ສ່ວນທີ່ບໍ່ຄິດອາກອນ, ສ່ວນທີ່ບໍ່ນັບ ປກສ) */
+export const allowanceTotals = (items: AllowanceItem[], decimals: number) => {
+  const sum = (pick: (item: AllowanceItem) => boolean) => roundMoney(items.filter(pick).reduce((n, item) => n + item.amount, 0), decimals);
+  return {
+    allowance_auto: sum(() => true),
+    allowance_untaxed: sum((item) => item.taxable !== 1),
+    allowance_no_sso: sum((item) => item.in_sso !== 1),
+  };
 };
 export type SalarySegment = { from: string; to: string; salary: number };
 
@@ -281,15 +294,12 @@ export const monthPayOf = (
   ]
     .map((item) => ({ ...item, amount: roundMoney(item.amount, decimals) }))
     .filter((item) => item.amount > 0);
-  const sum = (pick: (item: AllowanceItem) => boolean) => roundMoney(list.filter(pick).reduce((n, item) => n + item.amount, 0), decimals);
   const varying = segments.length > 1;
   return {
     basic_salary: varying ? roundMoney(average, decimals) : segments[0]?.salary ?? (Number(emp.basic_salary) || 0),
     prorated_base: varying ? roundMoney(base, decimals) : null,
     salary_segments: varying ? segments : null,
-    allowance_auto: sum(() => true),
-    allowance_untaxed: sum((item) => item.taxable !== 1),
-    allowance_no_sso: sum((item) => item.in_sso !== 1),
+    ...allowanceTotals(list, decimals),
     allowance_items: list,
   };
 };

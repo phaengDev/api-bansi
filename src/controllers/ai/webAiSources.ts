@@ -85,7 +85,7 @@ export const AI_SOURCES: AiSource[] = [
     about: "Work waiting for accounting: payrolls sent by HR to pay, approved salary advances to pay out, repayments to confirm." },
 
   // ---------------- ລູກໜີ້ / ເຈົ້າໜີ້
-  { key: "partners", label: "ລູກຄ້າ ແລະ ຜູ້ສະໜອງ", module: ["accounting", "crm"], menus: ["/account/receivable", "/account/payable", "/account/journal", "/crm/quotations"], method: "GET", path: "/partner/fetch",
+  { key: "partners", label: "ລູກຄ້າ ແລະ ຜູ້ສະໜອງ", module: ["accounting", "hr"], menus: ["/account/receivable", "/account/payable", "/account/journal", "/crm/quotations"], method: "GET", path: "/partner/fetch",
     about: "Customers and suppliers (partner_type 1 customer, 2 supplier, 3 both) with outstanding balance in LAK and number of open documents." },
   { key: "invoices_bills", label: "ໃບແຈ້ງໜີ້ / ໃບບິນ", module: "accounting", menus: ["/account/receivable", "/account/payable"], method: "POST", path: "/partner-doc/fetch",
     about: `Customer invoices (kind 1, receivables) or supplier bills (kind 2, payables) with lines, partner, payments applied, currency and remaining amount. params: kind (required: 1 or 2), partner_id?, open_only? (1 = unpaid only), status?, start_date?, end_date?.` },
@@ -144,7 +144,7 @@ export const AI_SOURCES: AiSource[] = [
   { key: "payrolls", label: "ໃບເງິນເດືອນ", module: "hr", menus: ["/hr/payroll"], method: "POST", path: "/payroll/fetch",
     about: "Payroll runs (one per month) with status (1 draft, 3 sent to accounting, 2 paid), totals gross / deductions / net, no per-person lines. params: year?." },
   { key: "payroll_detail", label: "ລາຍລະອຽດເງິນເດືອນ", module: "hr", menus: ["/hr/payroll"], method: "GET", path: "/payroll/:id", base64Id: true,
-    about: "One payroll run with a line per employee (basic, absence / late deductions, allowances, shift allowance, OT, extra shifts — extra_shift_pay for a second shift the same day: hourly wage × hours + that shift's allowance, not overtime —, bonus, social security, tax, other and advance deductions, net) and the paying account. Each line's allowance_items lists every allowance type (type_id) and every welfare benefit (welfare_id, e.g. house rent, school fees) with its own amount; allowance_auto is their sum, allowance is the extra amount HR typed in. Always list these items one by one. params: id (payrolls _uuid)." },
+    about: "One payroll run with a line per employee (basic, absence / late deductions, allowances, shift allowance, OT, extra shifts — extra_shift_pay for a second shift the same day: hourly wage × hours + that shift's allowance, not overtime —, bonus, social security, tax, other and advance deductions, net) and the paying account. Each line's allowance_items lists every allowance type (type_id) every welfare benefit (welfare_id, e.g. house rent, school fees) and every extra-pay item of the month (extra_id, e.g. surgery case fee, with an optional note) with its own amount; allowance_auto is their sum, allowance is the extra amount HR typed in. Always list these items one by one. params: id (payrolls _uuid)." },
   { key: "payroll_tax_report", label: "ລາຍງານອາກອນ ແລະ ປກສ", module: "hr", menus: ["/hr/payroll"], method: "POST", path: "/payroll/tax-report",
     about: "Salary income tax and social security per employee per month of a year (paid payrolls only). params: year." },
   { key: "payroll_settings", label: "ຕັ້ງຄ່າເງິນເດືອນ", module: "hr", menus: ["/hr/payroll"], method: "GET", path: "/payroll/setting",
@@ -155,6 +155,8 @@ export const AI_SOURCES: AiSource[] = [
     about: "Allowance types and who receives what (by position and per person)." },
   { key: "welfare", label: "ສະຫວັດດີການ", module: "hr", menus: ["/hr/payroll"], method: "GET", path: "/welfare/overview",
     about: "Welfare benefits (house rent, children's school fees, spouse allowance, fuel, phone, meals…): the system-wide item list and each working employee's monthly amount per item (amounts keyed by item _uuid; missing = not received). Paid automatically in the monthly payroll." },
+  { key: "extra_pay", label: "ລາຍໄດ້ເພີ່ມ", module: "hr", menus: ["/hr/payroll"], method: "GET", path: "/extra-pay/month",
+    about: "Extra pay of one payroll month: items the company defined itself, optionally under a heading grp (e.g. ເງິນເຄສ: cases, packages, echo) with a usual unit price, and who got how many of each (entries keyed by item_id: price × qty = amount), entered by HR at month end. state per person: open, locked (payroll already submitted / paid), missing (not in the draft payroll). params: period? (YYYY-MM, default current)." },
   { key: "tasks", label: "ວຽກທີ່ມອບໝາຍ", module: "hr", menus: ["/hr/tasks"], method: "POST", path: "/task/fetch",
     about: "Assigned tasks with status (1 pending, 2 doing, 3 done), priority, assignees, due date, checklist progress, plus a summary (total, pending, doing, done, overdue). params: archived? (1 = archived only)." },
   { key: "meetings", label: "ການປະຊຸມ", module: "hr", menus: ["/hr/meetings"], method: "GET", path: "/meeting/fetch",
@@ -187,11 +189,11 @@ export const AI_SOURCES: AiSource[] = [
     about: "Credit products with rate, term, amount limits and rules." },
 
   // ---------------- CRM
-  { key: "crm_summary", label: "ລາຍງານການຂາຍ CRM", module: "crm", menus: ["/crm/quotations"], method: "GET", path: "/crm/summary",
+  { key: "crm_summary", label: "ລາຍງານການຂາຍ CRM", module: "hr", menus: ["/crm/quotations"], method: "GET", path: "/crm/summary",
     about: "Quotation totals per status and currency, follow-ups due, 12-month win rate, per salesperson. params: scope? (mine | all)." },
-  { key: "crm_quotes", label: "ໃບສະເໜີລາຄາ", module: "crm", menus: ["/crm/quotations"], method: "GET", path: "/crm/quote/fetch",
+  { key: "crm_quotes", label: "ໃບສະເໜີລາຄາ", module: "hr", menus: ["/crm/quotations"], method: "GET", path: "/crm/quote/fetch",
     about: "Quotations the user can see with status (1 draft, 2 following, 3 won, 4 lost, 5 on hold), customer, amount, next follow-up. params: scope? (mine | all), status?, partner_id?." },
-  { key: "crm_quote_detail", label: "ລາຍລະອຽດໃບສະເໜີລາຄາ", module: "crm", menus: ["/crm/quotations"], method: "GET", path: "/crm/quote/:id",
+  { key: "crm_quote_detail", label: "ລາຍລະອຽດໃບສະເໜີລາຄາ", module: "hr", menus: ["/crm/quotations"], method: "GET", path: "/crm/quote/:id",
     about: "One quotation with lines, followers and the follow-up activity log. params: id (crm_quotes _uuid)." },
 
   // ---------------- ຂອງຂ້ອຍ (ບັນຊີທີ່ຜູກກັບພະນັກງານ)
@@ -200,7 +202,7 @@ export const AI_SOURCES: AiSource[] = [
   { key: "my_leaves", label: "ວັນລາຂອງຂ້ອຍ", module: "hr", menus: null, method: "GET", path: "/leave/me",
     about: "The user's own leave requests of a year, approved days, and days left per leave type (linked accounts only). params: year?." },
   { key: "my_payslips", label: "ເງິນເດືອນຂອງຂ້ອຍ", module: "hr", menus: null, method: "GET", path: "/payroll/me",
-    about: "The user's own paid payslips, newest first (linked accounts only). Each payslip's allowance_items lists every allowance type and welfare benefit (welfare_id) with its own amount: list them one by one. params: year?." },
+    about: "The user's own paid payslips, newest first (linked accounts only). Each payslip's allowance_items lists every allowance type, welfare benefit (welfare_id) and extra-pay item of the month (extra_id, heading grp, price × qty = amount) with its own amount: list them one by one. params: year?." },
   { key: "my_meetings", label: "ປະຊຸມຂອງຂ້ອຍ", module: "hr", menus: null, method: "GET", path: "/meeting/me",
     about: "Meetings the user chairs, takes minutes for, created or is invited to (linked accounts only), with needs = what is waiting for the user (rsvp answer the invitation, start open the meeting, minutes write the minutes, approve approve them, ack confirm having read them). params: from?, to? (YYYY-MM-DD)." },
   { key: "my_tasks", label: "ວຽກຂອງຂ້ອຍ", module: "hr", menus: null, method: "GET", path: "/task/me",

@@ -90,9 +90,11 @@ const meetingMinutesController_1 = require("../controllers/hr/meetingMinutesCont
 const meetingHistoryController_1 = require("../controllers/hr/meetingHistoryController");
 const meetingRoomController_1 = require("../controllers/hr/meetingRoomController");
 const branchController_1 = require("../controllers/hr/branchController");
+const mySchedule_1 = require("../controllers/hr/mySchedule");
 const shiftController_1 = require("../controllers/hr/shiftController");
 const allowanceController_1 = require("../controllers/hr/allowanceController");
 const welfareController_1 = require("../controllers/hr/welfareController");
+const extraPayController_1 = require("../controllers/hr/extraPayController");
 const movementController_1 = require("../controllers/hr/movementController");
 const resignationController_1 = require("../controllers/hr/resignationController");
 const appraisalController_1 = require("../controllers/hr/appraisalController");
@@ -618,6 +620,8 @@ router.delete("/app-release/:id", (0, permission_1.requirePermission)("deletes")
 // ========= ການເຂົ້າ-ອອກວຽກ — /scan, /me ສຳລັບ app ມືຖືຂອງພະນັກງານ (ບັນຊີຕ້ອງຜູກກັບພະນັກງານ); ອື່ນໆ ສຳລັບ HR
 router.post("/attendance/scan", attendanceController_1.scanAttendance);
 router.get("/attendance/me", attendanceController_1.getMyAttendance);
+// ຕາຕະລາງວຽກຂອງຕົນເອງ ລາຍເດືອນ (ກະ, ມື້ພັກ, ວັນພັກ — ເບິ່ງເດືອນໜ້າໄດ້)
+router.get("/attendance/me/schedule", mySchedule_1.getMySchedule);
 // ອາກາດຕອນນີ້ ທີ່ຕັ້ງບໍລິສັດ (ຫົວໜ້າຫຼັກຂອງແອັບ) — MET Norway, ເກັບໄວ້ 30 ນາທີ
 router.get("/weather/me", weatherController_1.getMyWeather);
 // ແປຂໍ້ມູນຂອງບໍລິສັດ (ພະແນກ, ຕຳແໜ່ງ, ວັນພັກ…) ເປັນ English / 中文 ສຳລັບແອັບພະນັກງານ — AI ແປເທື່ອດຽວແລ້ວຈື່ໄວ້ (tbl_translation)
@@ -662,6 +666,13 @@ router.get("/welfare/employee/:id", salaryAccess_1.requireSalaryAccess, welfareC
 router.post("/welfare/employee/:id", salaryAccess_1.requireSalaryAccess, (0, permission_1.requirePermission)("updates"), welfareController_1.saveEmployeeWelfare);
 router.put("/welfare/employee/end/:id", salaryAccess_1.requireSalaryAccess, (0, permission_1.requirePermission)("updates"), welfareController_1.endEmployeeWelfare);
 router.delete("/welfare/employee/row/:id", salaryAccess_1.requireSalaryAccess, (0, permission_1.requirePermission)("deletes"), welfareController_1.deleteEmployeeWelfare);
+// ລາຍໄດ້ເພີ່ມ — ລາຍການທີ່ບໍລິສັດຕັ້ງເອງ (ຄ່າເຄດ, ຄ່າຂາຍຢາ …) ແລະ ຍອດຂອງແຕ່ລະຄົນໃນແຕ່ລະເດືອນ → ໃບເງິນເດືອນ
+router.get("/extra-pay/item/fetch", salaryAccess_1.requireSalaryAccess, extraPayController_1.getExtraPayItems);
+router.post("/extra-pay/item/create", salaryAccess_1.requireSalaryAccess, (0, permission_1.requirePermission)("creates"), extraPayController_1.createExtraPayItems);
+router.put("/extra-pay/item/:id", salaryAccess_1.requireSalaryAccess, (0, permission_1.requirePermission)("updates"), auditRoutes_1.AUDIT.extraPayItemUpdate, extraPayController_1.updateExtraPayItem);
+router.delete("/extra-pay/item/:id", salaryAccess_1.requireSalaryAccess, (0, permission_1.requirePermission)("deletes"), extraPayController_1.deleteExtraPayItem);
+router.get("/extra-pay/month", salaryAccess_1.requireSalaryAccess, extraPayController_1.getExtraPayMonth);
+router.post("/extra-pay/save", salaryAccess_1.requireSalaryAccess, (0, permission_1.requirePermission)("updates"), extraPayController_1.saveExtraPay);
 // ການເຄື່ອນໄຫວພະນັກງານ — HR ສະເໜີ, ຜູ້ມີສິດ approve_movement ອະນຸມັດ (ເງິນເດືອນເຊື່ອງສຳລັບຜູ້ບໍ່ມີສິດເງິນເດືອນ)
 router.get("/movement/fetch", movementController_1.getMovements);
 router.get("/movement/file/:id", movementController_1.downloadMovementFile);

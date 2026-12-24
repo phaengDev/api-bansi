@@ -21,6 +21,7 @@ const workCalendar_1 = require("./workCalendar");
 const workSchedule_1 = require("./workSchedule");
 const attendanceController_1 = require("./attendanceController");
 const dayParts_1 = require("./dayParts");
+const mySchedule_1 = require("./mySchedule");
 const workInput_1 = require("./workInput");
 /**
  * ກະເຮັດວຽກ (tbl_shift) ແລະ ຕາຕະລາງໝູນກະ (tbl_shift_roster) — ໃຊ້ເມື່ອບໍລິສັດເປີດ use_shifts.
@@ -347,10 +348,18 @@ const saveRoster = async (req, res) => {
             items.set(key, x);
         }
         const list = [...items.values()];
-        const problem = await (0, exports.writeRoster)(list, Number((0, bansiHelpers_1.actorOf)(req)) || null, shifts);
+        const actor = Number((0, bansiHelpers_1.actorOf)(req)) || null;
+        // ແຜນກ່ອນ / ຫຼັງ ໃຊ້ແຈ້ງພະນັກງານ — ມີບັນຫາ = ບໍ່ແຈ້ງ ແຕ່ການບັນທຶກຍັງສຳເລັດ
+        const plansNow = () => (0, mySchedule_1.rosterPlans)(list).catch((error) => {
+            console.error("❌ roster plans:", error);
+            return null;
+        });
+        const before = await plansNow();
+        const problem = await (0, exports.writeRoster)(list, actor, shifts);
         if (problem)
             return fail(problem);
-        res.status(200).json({ message: "Successfully saved shift roster", data: { saved: list.length } });
+        const notified = before ? await (0, mySchedule_1.notifyRosterChange)(before, await plansNow(), actor) : 0;
+        res.status(200).json({ message: "Successfully saved shift roster", data: { saved: list.length, notified } });
     }
     catch (error) {
         (0, bansiHelpers_1.sendError)(res, error, "Error saving shift roster");

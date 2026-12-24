@@ -165,6 +165,7 @@ import {
 import { getMyMeetingHistory } from "../controllers/hr/meetingHistoryController";
 import { createMeetingRoom, deleteMeetingRoom, getMeetingRooms, saveMeetingSetting, updateMeetingRoom } from "../controllers/hr/meetingRoomController";
 import { createBranch, deleteBranch, getBranchOptions, getBranchScanQr, getBranches, saveBranchScanQr, updateBranch } from "../controllers/hr/branchController";
+import { getMySchedule } from "../controllers/hr/mySchedule";
 import { createShift, deleteShift, getRoster, getShifts, saveRoster, updateShift } from "../controllers/hr/shiftController";
 import {
   createAllowanceType, deleteAllowanceType, deleteEmployeeAllowance, endEmployeeAllowance, getAllowanceOverview, getAllowanceTypes, getEmployeeAllowances,
@@ -173,6 +174,9 @@ import {
 import {
   deleteEmployeeWelfare, endEmployeeWelfare, getEmployeeWelfare, getMyWelfare, getWelfareItems, getWelfareOverview, saveEmployeeWelfare,
 } from "../controllers/hr/welfareController";
+import {
+  createExtraPayItems, deleteExtraPayItem, getExtraPayItems, getExtraPayMonth, saveExtraPay, updateExtraPayItem,
+} from "../controllers/hr/extraPayController";
 import {
   approveMovement, cancelMovement, createMovement, downloadMovementFile, getMovementCurrent, getMovements, rejectMovement, updateMovement,
 } from "../controllers/hr/movementController";
@@ -740,6 +744,8 @@ router.delete("/app-release/:id", requirePermission("deletes"), deleteAppRelease
 // ========= ການເຂົ້າ-ອອກວຽກ — /scan, /me ສຳລັບ app ມືຖືຂອງພະນັກງານ (ບັນຊີຕ້ອງຜູກກັບພະນັກງານ); ອື່ນໆ ສຳລັບ HR
 router.post("/attendance/scan", scanAttendance);
 router.get("/attendance/me", getMyAttendance);
+// ຕາຕະລາງວຽກຂອງຕົນເອງ ລາຍເດືອນ (ກະ, ມື້ພັກ, ວັນພັກ — ເບິ່ງເດືອນໜ້າໄດ້)
+router.get("/attendance/me/schedule", getMySchedule);
 // ອາກາດຕອນນີ້ ທີ່ຕັ້ງບໍລິສັດ (ຫົວໜ້າຫຼັກຂອງແອັບ) — MET Norway, ເກັບໄວ້ 30 ນາທີ
 router.get("/weather/me", getMyWeather);
 // ແປຂໍ້ມູນຂອງບໍລິສັດ (ພະແນກ, ຕຳແໜ່ງ, ວັນພັກ…) ເປັນ English / 中文 ສຳລັບແອັບພະນັກງານ — AI ແປເທື່ອດຽວແລ້ວຈື່ໄວ້ (tbl_translation)
@@ -784,6 +790,14 @@ router.get("/welfare/employee/:id", requireSalaryAccess, getEmployeeWelfare);
 router.post("/welfare/employee/:id", requireSalaryAccess, requirePermission("updates"), saveEmployeeWelfare);
 router.put("/welfare/employee/end/:id", requireSalaryAccess, requirePermission("updates"), endEmployeeWelfare);
 router.delete("/welfare/employee/row/:id", requireSalaryAccess, requirePermission("deletes"), deleteEmployeeWelfare);
+
+// ລາຍໄດ້ເພີ່ມ — ລາຍການທີ່ບໍລິສັດຕັ້ງເອງ (ຄ່າເຄດ, ຄ່າຂາຍຢາ …) ແລະ ຍອດຂອງແຕ່ລະຄົນໃນແຕ່ລະເດືອນ → ໃບເງິນເດືອນ
+router.get("/extra-pay/item/fetch", requireSalaryAccess, getExtraPayItems);
+router.post("/extra-pay/item/create", requireSalaryAccess, requirePermission("creates"), createExtraPayItems);
+router.put("/extra-pay/item/:id", requireSalaryAccess, requirePermission("updates"), AUDIT.extraPayItemUpdate, updateExtraPayItem);
+router.delete("/extra-pay/item/:id", requireSalaryAccess, requirePermission("deletes"), deleteExtraPayItem);
+router.get("/extra-pay/month", requireSalaryAccess, getExtraPayMonth);
+router.post("/extra-pay/save", requireSalaryAccess, requirePermission("updates"), saveExtraPay);
 // ການເຄື່ອນໄຫວພະນັກງານ — HR ສະເໜີ, ຜູ້ມີສິດ approve_movement ອະນຸມັດ (ເງິນເດືອນເຊື່ອງສຳລັບຜູ້ບໍ່ມີສິດເງິນເດືອນ)
 router.get("/movement/fetch", getMovements);
 router.get("/movement/file/:id", downloadMovementFile);

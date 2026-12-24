@@ -60,6 +60,7 @@ const companyDocument_1 = __importDefault(require("../models/companyDocument"));
 const branch_1 = __importDefault(require("../models/branch"));
 const shift_1 = __importDefault(require("../models/shift"));
 const allowance_1 = require("../models/allowance");
+const extraPay_1 = require("../models/extraPay");
 const expenseRecurring_1 = __importDefault(require("../models/expenseRecurring"));
 const loan_1 = __importStar(require("../models/loan"));
 const loanCredit_1 = require("../models/loanCredit");
@@ -172,6 +173,7 @@ exports.AUDIT = {
     branchUpdate: (0, audit_1.audit)({ entity: "branch", action: "update", load: byPk(branch_1.default), label: (r) => text(r.branch_code, r.name), fields: BRANCH_FIELDS }),
     branchDelete: (0, audit_1.audit)({ entity: "branch", action: "delete", load: byPk(branch_1.default), label: (r) => text(r.branch_code, r.name), fields: ["name"] }),
     shiftUpdate: (0, audit_1.audit)({ entity: "shift", action: "update", load: byPk(shift_1.default), label: (r) => text(r.code, r.name), fields: SHIFT_FIELDS }),
+    extraPayItemUpdate: (0, audit_1.audit)({ entity: "extra_pay_item", action: "update", load: byPk(extraPay_1.ExtraPayItem), label: (r) => r.name, fields: ["name", "grp", "price", "taxable", "in_sso", "status"] }),
     allowanceTypeUpdate: (0, audit_1.audit)({ entity: "allowance_type", action: "update", load: byPk(allowance_1.AllowanceType), label: (r) => r.name, fields: ["name", "basis", "taxable", "in_sso", "status"] }),
     shiftDelete: (0, audit_1.audit)({ entity: "shift", action: "delete", load: byPk(shift_1.default), label: (r) => text(r.code, r.name), fields: ["name"] }),
     employeeAppPassword: (0, audit_1.audit)({ ...employee, action: "password" }),
