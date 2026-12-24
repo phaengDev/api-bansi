@@ -115,7 +115,7 @@ import { appLogin, changeAppPassword, requestAppOtp, verifyAppOtp } from "../con
 import { aiChat, aiSpeak, aiTranscribe, voiceQuestionUpload } from "../controllers/hr/aiController";
 import { getWebAiStatus, webAiChat } from "../controllers/ai/webAiController";
 import { getAttendanceVoice } from "../controllers/hr/voiceController";
-import { apkUpload, createAppRelease, deleteAppRelease, getAppReleases, getLatestAppRelease, requireReleaseKey, saveIphoneLink } from "../controllers/hr/appReleaseController";
+import { apkUpload, createAppRelease, deleteAppRelease, getAppReleases, getLatestAppRelease, ownCompanyOnly, requireReleaseKey, saveIphoneLink } from "../controllers/hr/appReleaseController";
 import { addMyWorkPlanProgress, createMyWorkPlan, deleteMyWorkPlan, getMyWorkPlan, getMyWorkPlans, updateMyWorkPlan } from "../controllers/hr/myWorkPlanController";
 import {
   createMyMoneyAccount, createMyMoneyCategory, createMyMoneyEntry, deleteMyMoneyAccount, deleteMyMoneyCategory, deleteMyMoneyEntry,
@@ -740,9 +740,9 @@ router.put("/company/scan-qr", requirePermission("updates"), saveScanQr);
 router.post("/company/map-link", requirePermission("updates"), resolveMapLink);
 // ອັບເດດແອັບພະນັກງານ (Android) — HR ອັບໂຫຼດ APK, ແອັບດາວໂຫຼດຈາກ /image/app/…
 router.get("/app-release/fetch", getAppReleases);
-router.post("/app-release/create", requirePermission("creates"), apkUpload, createAppRelease);
-router.put("/app-release/iphone-link", requirePermission("updates"), saveIphoneLink);
-router.delete("/app-release/:id", requirePermission("deletes"), deleteAppRelease);
+router.post("/app-release/create", requirePermission("creates"), ownCompanyOnly, apkUpload, createAppRelease);
+router.put("/app-release/iphone-link", requirePermission("updates"), ownCompanyOnly, saveIphoneLink);
+router.delete("/app-release/:id", requirePermission("deletes"), ownCompanyOnly, deleteAppRelease);
 // ========= ການເຂົ້າ-ອອກວຽກ — /scan, /me ສຳລັບ app ມືຖືຂອງພະນັກງານ (ບັນຊີຕ້ອງຜູກກັບພະນັກງານ); ອື່ນໆ ສຳລັບ HR
 router.post("/attendance/scan", scanAttendance);
 router.get("/attendance/me", getMyAttendance);

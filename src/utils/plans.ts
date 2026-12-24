@@ -132,6 +132,18 @@ export const planOf = async (companyId: number): Promise<CompanyPlan> => {
   return plan;
 };
 
+/**
+ * ບໍລິສັດຂອງເຈົ້າຂອງລະບົບເອງ (ຫຼື ຕິດຕັ້ງແຍກ) ບໍ່ແມ່ນລູກຄ້າ — ບໍ່ມີແພັກເກດ, ບໍ່ທົດລອງ, ບໍ່ມີງວດຈ່າຍ ແລະ ບໍ່ໝົດອາຍຸ.
+ * ອ່ານຈາກແຖວບໍລິສັດໂດຍກົງ ບໍ່ຜ່ານ planOf: ແພັກເກດທີ່ຖືກລຶບ ຫຼື ບໍລິສັດທີ່ບໍ່ພົບ ຕ້ອງບໍ່ກາຍເປັນ "ບໍລິສັດເຮົາເອງ"
+ */
+export const isOwnCompany = async (companyId: number | null) => {
+  if (!companyId) return false;
+  const company = await Company.findByPk(companyId, {
+    attributes: ["_uuid", "package_id", "plan_expires_at", "plan_trial", "billing_cycle"], raw: true,
+  }) as Company | null;
+  return !!company && !company.package_id && !company.plan_expires_at && !company.billing_cycle && Number(company.plan_trial) !== 1;
+};
+
 /** ມື້ນີ້ຕາມເວລາລາວ "YYYY-MM-DD" */
 const todayLao = () => nowLao().format("YYYY-MM-DD");
 

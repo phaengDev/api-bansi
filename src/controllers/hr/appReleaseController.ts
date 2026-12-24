@@ -8,6 +8,8 @@ import AppRelease from "../../models/appRelease";
 import Users from "../../models/userModel";
 import { url } from "../../utils";
 import { readApkInfo } from "../../utils/apkInfo";
+import { isOwnCompany } from "../../utils/plans";
+import { currentCompanyId } from "../../utils/tenant";
 import { actorOf, decodeId, sendError } from "../bansi/bansiHelpers";
 import { asJson, removeQuietly, storageIn } from "./hrHelpers";
 
@@ -60,6 +62,19 @@ export const requireReleaseKey = (req: Request, res: Response, next: NextFunctio
   next();
 };
 
+/**
+ * ແອັບ ແລະ ລິ້ງ ໃຊ້ຮ່ວມກັນທຸກບໍລິສັດ — ອັບໂຫຼດ / ປ່ຽນ / ລຶບ ໄດ້ສະເພາະບໍລິສັດຂອງເຈົ້າຂອງລະບົບ, ລູກຄ້າເບິ່ງ ແລະ ສຳເນົາຢ່າງດຽວ.
+ * ໃສ່ກ່ອນ multer — ລູກຄ້າສົ່ງໄຟລ໌ມາ ກໍ່ບໍ່ຖືກເກັບ
+ */
+export const ownCompanyOnly = async (_req: Request, res: Response, next: NextFunction) => {
+  try {
+    if (await isOwnCompany(currentCompanyId())) return next();
+    res.status(403).json({ message: "ບໍລິສັດຂອງທ່ານເບິ່ງ ແລະ ສຳເນົາລິ້ງໄດ້ຢ່າງດຽວ — ຜູ້ໃຫ້ບໍລິການລະບົບເປັນຜູ້ອັບເດດແອັບ" });
+  } catch (error) {
+    sendError(res, error, "Error checking company");
+  }
+};
+
 const present = (row: AppRelease, uploader?: string | null) => ({
   ...row.get({ plain: true }),
   url: `${url()}/${APP_FOLDER}/${row.file_name}`,
@@ -83,18 +98,21 @@ const cleanIphoneUrl = (value: string): string | null => {
   }
 };
 
-/** GET /app-release/fetch — ລຸ້ນທີ່ເກັບໄວ້ (KEEP = 1 ລຸ້ນ) + ຊື່ຜູ້ອັບໂຫຼດ; iphone = ລິ້ງ TestFlight / App Store (null = ຍັງບໍ່ໄດ້ແປະ) */
+/** GET /app-release/fetch — ລຸ້ນທີ່ເກັບໄວ້ (KEEP = 1 ລຸ້ນ) + ຊື່ຜູ້ອັບໂຫຼດ; iphone = ລິ້ງ TestFlight / App Store (null = ຍັງບໍ່ໄດ້ແປະ); can_manage = ອັບໂຫຼດ / ປ່ຽນ / ລຶບໄດ້ (ownCompanyOnly) */
 export const getAppReleases = async (_req: Request, res: Response) => {
   try {
-    const [rows, iphone] = await Promise.all([
+    const [rows, iphone, can_manage] = await Promise.all([
       AppRelease.findAll({ where: { platform: ANDROID }, order: [["build_number", "DESC"]] }),
       AppLink.findByPk(IPHONE),
+      isOwnCompany(currentCompanyId()),
     ]);
-    const ids = [...new Set(rows.map((r) => Number(r.createdbyid)).filter(Boolean))];
+    // ລູກຄ້າບໍ່ຕ້ອງເຫັນຊື່ຄົນຂອງບໍລິສັດອື່ນ
+    const ids = !can_manage ? [] : [...new Set(rows.map((r) => Number(r.createdbyid)).filter(Boolean))];
     const users = ids.length ? await Users.findAll({ where: { user_uuid: { [Op.in]: ids } }, attributes: ["user_uuid", "user_name"] }) : [];
     const nameOf = new Map(users.map((u) => [Number(u.user_uuid), u.user_name]));
     res.status(200).json({
       data: rows.map((r) => present(r, nameOf.get(Number(r.createdbyid)) ?? null)),
+      can_manage,
       iphone: iphone ? { url: iphone.url, updatedAt: iphone.updatedAt } : null,
     });
   } catch (error) {
