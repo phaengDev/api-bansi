@@ -3,7 +3,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.branchNamer = exports.loadWhoSees = exports.chartPeople = exports.peopleFor = void 0;
+exports.branchNamer = exports.loadWhoSees = exports.chartPeople = exports.peopleFor = exports.lineOf = void 0;
 const branch_1 = __importDefault(require("../../models/branch"));
 const employee_1 = __importDefault(require("../../models/employee"));
 const userModel_1 = __importDefault(require("../../models/userModel"));
@@ -24,6 +24,12 @@ const bossesOf = (staff, id) => {
         chain.push(at);
     return chain;
 };
+/** ສາຍງານຂອງຄົນນີ້ໃນໂຄງຮ່າງ: above = ຫົວໜ້າທຸກຂັ້ນ (ໃກ້ສຸດກ່ອນ), below = ຄົນໃຕ້ຕົນທຸກຂັ້ນ */
+const lineOf = async (employeeId) => {
+    const staff = await loadPeople();
+    return { above: bossesOf(staff, employeeId), below: [...staff.keys()].filter((id) => id !== employeeId && bossesOf(staff, id).includes(employeeId)) };
+};
+exports.lineOf = lineOf;
 const branchPeople = (staff, branches) => new Set([...staff.values()].filter((p) => (0, branchScope_1.inBranches)(branches, p.branch_id)).map((p) => Number(p._uuid)));
 const withBosses = (staff, people) => new Set([...people, ...[...people].flatMap((id) => bossesOf(staff, id))]);
 /** ສາຂາທີ່ພະນັກງານຄົນນີ້ເຫັນ — null = ທຸກສາຂາ */

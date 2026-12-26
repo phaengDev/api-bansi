@@ -64,6 +64,7 @@ const INDEXES: [string, string, string[], boolean][] = [
   ["tbl_journal_entry", "idx_journal_entry_source", ["source_type", "source_id"], false],
   ["tbl_journal_line", "idx_journal_line_entry", ["entry_id"], false],
   ["tbl_journal_line", "idx_journal_line_account", ["account_id"], false],
+  ["tbl_partner_contact", "idx_partner_contact_partner", ["partner_id"], false],
   ["tbl_partner_doc", "idx_partner_doc_partner", ["doc_kind", "partner_id"], false],
   ["tbl_partner_doc", "idx_partner_doc_due", ["doc_kind", "status", "due_date"], false],
   ["tbl_partner_doc_line", "idx_partner_doc_line_doc", ["doc_id"], false],

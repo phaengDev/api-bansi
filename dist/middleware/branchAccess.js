@@ -108,14 +108,16 @@ const BY_MENU = {
         ["PUT", /^\/task\/(?:(?:status|star|item)\/)?[^/]+$/],
         ["DELETE", /^\/task\/(?:file|comment)\/[^/]+$/],
     ],
-    // ລູກຄ້າເປັນຂອງທັງບໍລິສັດ (ອ່ານ + ເພີ່ມໃໝ່ — ບໍ່ມີຍອດໜີ້); ໂປຣເຈັກ, ທີມຂາຍ, ປະເພດເອກະສານ = ອ່ານຢ່າງດຽວ
+    // ລູກຄ້າເປັນຂອງທັງບໍລິສັດ (ອ່ານ + ເພີ່ມໃໝ່ — ບໍ່ມີຍອດໜີ້; ຜູ້ຕິດຕໍ່ = ເພີ່ມ / ແກ້ໄດ້); ໂປຣເຈັກ, ປະເພດເອກະສານ = ອ່ານຢ່າງດຽວ; ທີມຂາຍ = ລູກທີມຂອງຕົນ
     "/crm/quotations": [
-        ["GET", /^\/crm\/(?:summary|quote\/[^/]+|file\/[^/]+|(?:project|doc-type|team)\/fetch)$/],
-        ["POST", /^\/crm\/quote\/(?:create|[^/]+\/(?:activity|files))$/],
-        ["PUT", /^\/crm\/(?:quote\/[^/]+(?:\/(?:status|followers))?|activity\/[^/]+)$/],
-        ["DELETE", /^\/crm\/(?:quote|activity|file)\/[^/]+$/],
+        ["GET", /^\/crm\/(?:summary|people|quote\/[^/]+|file\/[^/]+|(?:project|doc-type|team)\/fetch)$/],
+        ["POST", /^\/crm\/(?:team\/create|quote\/(?:create|[^/]+\/(?:activity|files)))$/],
+        ["PUT", /^\/crm\/(?:quote\/[^/]+(?:\/(?:status|followers))?|(?:activity|team)\/[^/]+)$/],
+        ["DELETE", /^\/crm\/(?:quote|activity|file|team)\/[^/]+$/],
         ["GET", /^\/partner\/fetch$/],
-        ["POST", /^\/partner\/create$/],
+        ["POST", /^\/partner\/(?:create|[^/]+\/contact)$/],
+        ["PUT", /^\/partner\/contact\/[^/]+$/],
+        ["DELETE", /^\/partner\/contact\/[^/]+$/],
     ],
 };
 exports.BRANCH_MENUS = Object.keys(BY_MENU);

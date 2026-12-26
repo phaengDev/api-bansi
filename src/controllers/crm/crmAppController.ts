@@ -6,9 +6,11 @@ import path from "path";
 import sequelize from "../../config/database";
 import { adminJwtConfig } from "../../config/jwtConfig";
 import CrmQuote, { CrmFollower, CrmQuoteFile, CrmTeam } from "../../models/crm";
+import PartnerContact from "../../models/partnerContact";
 import Users from "../../models/userModel";
 import { accountOfEmployee } from "../../queries/session";
 import { decodeId, sendError } from "../bansi/bansiHelpers";
+import { CONTACT_ACTIVE, contactAttrs } from "../bansi/partnerContacts";
 import { selfEmployee } from "../hr/attendanceController";
 import { todayLao } from "../hr/workCalendar";
 import {
@@ -16,6 +18,7 @@ import {
   personOf, presentQuote, quoteIncludes, recordActivity, rollback, Viewer,
 } from "./crmController";
 import { crmFileCounts, crmFilePath, filesInclude, latestCrmFile } from "./crmFiles";
+import { crmPeopleOf, leadsPeople, teamQuotesWhere } from "./crmPeople";
 import { inStageOrder, stagesOf } from "./crmProjects";
 import { stagesInclude } from "./crmStages";
 import { leaderInclude, membersInclude } from "./crmTeamController";
@@ -23,9 +26,10 @@ import { teamIdsOfEmployee } from "./crmTeams";
 
 /**
  * CRM ໃນ app ພະນັກງານ — ເບິ່ງ, ບັນທຶກການຕິດຕາມ / ຄອມເມັນ ແລະ ປິດໃບ (ບໍ່ສ້າງ ແລະ ບໍ່ແກ້ໄຂໃບ — ເຮັດໃນເວັບ):
- * - GET  /crm/me/quotes                     ໃບທີ່ກ່ຽວກັບຕົນເອງທັງໝົດ (ຮັບຜິດຊອບ, ຕິດຕາມ, ສ້າງຈາກບັນຊີເວັບທີ່ຜູກໄວ້, ໃບຂອງທີມຂາຍທີ່ຕົນຢູ່)
+ * - GET  /crm/me/quotes                     ໃບທີ່ກ່ຽວກັບຕົນເອງທັງໝົດ (ຮັບຜິດຊອບ, ຕິດຕາມ, ສ້າງຈາກບັນຊີເວັບທີ່ຜູກໄວ້) + ໃບຂອງລູກທີມ ຖ້າເປັນຫົວໜ້າ (crmPeople.ts)
  *                                            + teams = ທີມທີ່ຕົນເປັນຫົວໜ້າ / ສະມາຊິກ (ທີມທີ່ໃຊ້ຢູ່) ພ້ອມຫົວໜ້າ ແລະ ສະມາຊິກ
  * - GET  /crm/me/quote/:id                  ລາຍລະອຽດ + ຜູ້ຕິດຕາມ + ປະຫວັດ + ເສັ້ນທາງ (ຢູ່ແຕ່ລະຂັ້ນດົນປານໃດ) + ໄຟລ໌ທັງໝົດ
+ *                                            + contacts = ຜູ້ຕິດຕໍ່ທຸກຄົນຂອງລູກຄ້າ (ໂທຈາກ app ໄດ້; contact_id = ຄົນຂອງໃບນີ້)
  *                                            + project_stages = ຂັ້ນຕອນຂອງໂປຣເຈັກ ຕາມລຳດັບ (app ແຕ້ມເສັ້ນຄວາມຄືບໜ້າ)
  * - POST /crm/me/quote/:id/activity         ບັນທຶກການຕິດຕາມ { kind, note?, outcome?, next_follow_up? } — kind "note" = ຄອມເມັນ
  * - PUT  /crm/me/quote/:id/status           ປິດໃບ { action: won | lost, reason? } — ສະເພາະຜູ້ຮັບຜິດຊອບ / ຜູ້ສ້າງ
@@ -42,15 +46,16 @@ const fileLinkSecret = () => createHmac("sha256", adminJwtConfig.secret).update(
 
 type AppViewer = Viewer & { employeeId: number; userIds: number[]; teamIds: number[] };
 
-/** ພະນັກງານທີ່ເອີ້ນ + ບັນຊີເວັບທີ່ຜູກໄວ້ (ໃບທີ່ສ້າງຈາກບັນຊີນັ້ນ ກໍ່ເປັນຂອງຕົນ) + ທີມຂາຍທີ່ໃຊ້ຢູ່ ທີ່ຕົນເປັນຫົວໜ້າ / ສະມາຊິກ */
+/** ພະນັກງານທີ່ເອີ້ນ + ບັນຊີເວັບທີ່ຜູກໄວ້ (ໃບທີ່ສ້າງຈາກບັນຊີນັ້ນ ກໍ່ເປັນຂອງຕົນ) + ທີມຂາຍທີ່ໃຊ້ຢູ່ ທີ່ຕົນເປັນຫົວໜ້າ / ສະມາຊິກ + ລູກທີມຂອງຕົນ */
 const appViewerOf = async (req: Request): Promise<AppViewer> => {
   const self = await selfEmployee(req, []);
   if ("code" in self) throw new CrmError(self.message, self.code);
   const employeeId = Number(self.employee._uuid);
-  const [users, account, teamIds] = await Promise.all([
+  const [users, account, teamIds, people] = await Promise.all([
     Users.findAll({ where: { employee_id: employeeId }, attributes: ["user_uuid"], raw: true }),
     accountOfEmployee(employeeId),
     teamIdsOfEmployee(employeeId),
+    crmPeopleOf(employeeId),
   ]);
   return {
     userId: Number(account?.user_uuid) || 0,
@@ -62,12 +67,14 @@ const appViewerOf = async (req: Request): Promise<AppViewer> => {
     manage: false,
     branches: null,
     canDelete: false,
+    people,
+    leads: leadsPeople(people),
   };
 };
 
 const authorOf = (viewer: AppViewer): Author => ({ userId: viewer.userId || null, employeeId: viewer.employeeId });
 
-/** ໃບທີ່ພະນັກງານເຫັນໄດ້: ຮັບຜິດຊອບ, ເປັນຜູ້ຕິດຕາມ, ສ້າງຈາກບັນຊີເວັບຂອງຕົນ ຫຼື ຢູ່ໃນທີມຂາຍຂອງຕົນ
+/** ໃບທີ່ພະນັກງານເຫັນໄດ້: ຮັບຜິດຊອບ, ເປັນຜູ້ຕິດຕາມ, ສ້າງຈາກບັນຊີເວັບຂອງຕົນ ຫຼື ຂອງລູກທີມ (ຫົວໜ້າ) — ຄືກັບເວັບ
  *  (ລະດັບສູງສຸດໃນເວັບ ບໍ່ເຫັນທັງໝົດໃນ app) */
 const visibleWhere = async (viewer: AppViewer): Promise<WhereOptions> => {
   const followed = ((await CrmFollower.findAll({ where: { employee_id: viewer.employeeId }, attributes: ["quote_id"], raw: true })) as any[])
@@ -75,7 +82,7 @@ const visibleWhere = async (viewer: AppViewer): Promise<WhereOptions> => {
   const ors: WhereOptions[] = [{ owner_id: viewer.employeeId }];
   if (followed.length) ors.push({ _uuid: { [Op.in]: followed } });
   if (viewer.userIds.length) ors.push({ createdbyid: { [Op.in]: viewer.userIds } });
-  if (viewer.teamIds.length) ors.push({ team_id: { [Op.in]: viewer.teamIds } });
+  ors.push(...(await teamQuotesWhere(viewer.people)));
   return { [Op.or]: ors };
 };
 
@@ -98,8 +105,8 @@ const present = (row: CrmQuote, viewer: AppViewer, files: Map<number, number>, l
   can_close: canClose(row, viewer),
   has_file: !!files.get(row._uuid),
   file_count: files.get(row._uuid) ?? 0,
-  /** ໃບຂອງທີມຂາຍທີ່ຂ້ອຍຢູ່ */
-  my_team: !!row.team_id && viewer.teamIds.includes(Number(row.team_id)),
+  /** ໃບຂອງລູກທີມ (ຂ້ອຍເປັນຫົວໜ້າ) */
+  my_team: viewer.people.below.includes(Number(row.owner_id)) || viewer.people.led.includes(Number(row.team_id)),
 });
 
 /** ທີມຂາຍຂອງຂ້ອຍ (ທີມທີ່ໃຊ້ຢູ່): ຫົວໜ້າ + ສະມາຊິກ; lead = ຂ້ອຍເປັນຫົວໜ້າ */
@@ -130,7 +137,7 @@ export const getMyQuotes = async (req: Request, res: Response) => {
     const viewer = await appViewerOf(req);
     const rows = await CrmQuote.findAll({
       where: await visibleWhere(viewer),
-      include: [...quoteIncludes(), { association: "currency" }],
+      include: quoteIncludes(),
       order: [["quote_date", "DESC"], ["_uuid", "DESC"]],
     });
     const ids = rows.map((r) => r._uuid);
@@ -150,12 +157,12 @@ export const getMyQuote = async (req: Request<{ id: string }>, res: Response) =>
       include: [
         ...quoteIncludes(), activitiesInclude, stagesInclude, filesInclude,
         { association: "creator", attributes: ["user_uuid", "user_name"] },
-        { association: "currency" },
       ],
     });
-    const [counts, stages] = await Promise.all([
+    const [counts, stages, contacts] = await Promise.all([
       crmFileCounts([found._uuid]),
       row!.project_id ? stagesOf(Number(row!.project_id)) : Promise.resolve([]),
+      PartnerContact.findAll({ where: { partner_id: found.partner_id, status: CONTACT_ACTIVE }, attributes: contactAttrs, order: [["sort_order", "ASC"], ["_uuid", "ASC"]] }),
     ]);
     const { files = [] }: any = row!.get({ plain: true });
     res.status(200).json({
@@ -163,6 +170,7 @@ export const getMyQuote = async (req: Request<{ id: string }>, res: Response) =>
       data: {
         ...present(row!, viewer, counts),
         files: files.map((f: any) => ({ _uuid: f._uuid, original_name: f.original_name, mime_type: f.mime_type, file_size: f.file_size, createdAt: f.createdAt })),
+        contacts,
         project_stages: inStageOrder(stages.map((s) => s.get({ plain: true }) as any)).map((s: any) => ({ _uuid: s._uuid, name: s.name, status: s.status, color: s.color, sort_order: s.sort_order })),
       },
     });

@@ -31,6 +31,12 @@ const bossesOf = (staff: Staff, id: number) => {
   return chain;
 };
 
+/** ສາຍງານຂອງຄົນນີ້ໃນໂຄງຮ່າງ: above = ຫົວໜ້າທຸກຂັ້ນ (ໃກ້ສຸດກ່ອນ), below = ຄົນໃຕ້ຕົນທຸກຂັ້ນ */
+export const lineOf = async (employeeId: number) => {
+  const staff = await loadPeople();
+  return { above: bossesOf(staff, employeeId), below: [...staff.keys()].filter((id) => id !== employeeId && bossesOf(staff, id).includes(employeeId)) };
+};
+
 const branchPeople = (staff: Staff, branches: number[]) => new Set([...staff.values()].filter((p) => inBranches(branches, p.branch_id)).map((p) => Number(p._uuid)));
 const withBosses = (staff: Staff, people: Set<number>) => new Set([...people, ...[...people].flatMap((id) => bossesOf(staff, id))]);
 

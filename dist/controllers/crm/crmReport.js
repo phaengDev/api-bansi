@@ -257,7 +257,7 @@ const getCrmSummary = async (req, res) => {
                 "_uuid", "quote_no", "title", "partner_id", "status", "total", "currency_id", "next_follow_up", "owner_id", "team_id", "project_id", "stage_id", "status_at",
                 "quote_date", "valid_until", "sent_at", "last_activity_at", "createdbyid", "createdAt",
             ],
-            include: [crmController_1.partnerInclude, crmController_1.ownerInclude, crmController_1.followerInclude, crmTeams_1.teamInclude, crmProjects_1.projectInclude, crmProjects_1.stageInclude],
+            include: [crmController_1.partnerInclude, crmController_1.ownerInclude, crmController_1.followerInclude, crmTeams_1.teamInclude, crmProjects_1.projectInclude, crmProjects_1.stageInclude, { association: "currency" }],
             order: [["next_follow_up", "ASC"], ["_uuid", "DESC"]],
         });
         const today = (0, workCalendar_1.todayLao)();
@@ -378,6 +378,7 @@ const getCrmSummary = async (req, res) => {
                 avg_won_seconds: year.avg_won_seconds,
                 top: viewer.top,
                 shared: viewer.shared,
+                leads: viewer.leads,
             },
         });
     }

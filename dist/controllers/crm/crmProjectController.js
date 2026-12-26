@@ -111,7 +111,7 @@ const getProjects = async (req, res) => {
         const stages = ids.length
             ? await crm_1.CrmStage.findAll({ where: { project_id: { [sequelize_1.Op.in]: ids }, removed: 0 }, order: [["sort_order", "ASC"], ["_uuid", "ASC"]], raw: true })
             : [];
-        // ຈຳນວນໃບ = ຂອງທັງບໍລິສັດ — ສະເພາະຜູ້ທີ່ເຫັນທຸກໃບ
+        // ຈຳນວນໃບ = ສະເພາະໃບທີ່ຜູ້ໃຊ້ເຫັນໄດ້
         const counts = viewer.shared ? await (0, crmProjects_1.quotesPerStage)(ids, undefined, await (0, crmController_1.visibleWhere)(viewer, "all")) : new Map();
         res.status(200).json({
             data: rows.map((r) => {

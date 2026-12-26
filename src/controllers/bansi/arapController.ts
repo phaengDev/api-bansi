@@ -21,10 +21,11 @@ import {
   round2, tablesReady, treasuryAccountId,
 } from "./glCore";
 import { companySql, currentBranches } from "../../utils/tenant";
+import { contactsInclude, readContactList, saveContacts } from "./partnerContacts";
 
 /**
  * ລູກໜີ້ (AR, kind 1) ແລະ ເຈົ້າໜີ້ (AP, kind 2):
- * - ຄູ່ຄ້າ (tbl_partner)
+ * - ຄູ່ຄ້າ (tbl_partner) + ຜູ້ຕິດຕໍ່ຫຼາຍຄົນ (partnerContacts.ts)
  * - ໃບແຈ້ງໜີ້ / ໃບບິນ (tbl_partner_doc + lines) — ລົງບັນຊີ:
  *     AR: ໜີ້ ລູກໜີ້ (ຍອດລວມ) / ມີ ລາຍຮັບແຕ່ລະແຖວ (ກ່ອນອາກອນ) + ມີ ອາກອນຂາອອກ
  *     AP: ໜີ້ ລາຍຈ່າຍ/ຊັບສິນແຕ່ລະແຖວ + ໜີ້ ອາກອນຂາເຂົ້າ / ມີ ເຈົ້າໜີ້ (ຍອດລວມ)
@@ -82,18 +83,18 @@ const sameCurrency = async (a: number | null, b: number | null, t: Transaction) 
 // ======================= ຄູ່ຄ້າ =======================
 
 const PARTNER_FIELDS = [
-  "partner_code", "name", "partner_type", "contact_person", "phone", "email", "address", "tax_number",
+  "partner_code", "name", "partner_type", "phone", "email", "address", "tax_number",
   "credit_days", "receivable_account_id", "payable_account_id", "description", "status",
 ] as const;
 
-/** GET /partner/fetch — ທຸກຄູ່ຄ້າ + ຍອດຄ້າງ (LAK ຕາມອັດຕາຂອງໃບ) ແລະ ຈຳນວນໃບທີ່ຍັງຄ້າງ */
+/** GET /partner/fetch — ທຸກຄູ່ຄ້າ + ຜູ້ຕິດຕໍ່ (contacts) + ຍອດຄ້າງ (LAK ຕາມອັດຕາຂອງໃບ) ແລະ ຈຳນວນໃບທີ່ຍັງຄ້າງ */
 export const getPartners = async (_req: Request, res: Response) => {
   try {
     if (!(await arapReady())) return notReady(res);
     // ບັນຊີຂອງສາຂາ (ໃບສະເໜີລາຄາ) ໃຊ້ລາຍຊື່ລູກຄ້າ — ຍອດໜີ້ເປັນຂອງບັນຊີທັງບໍລິສັດ ຈຶ່ງບໍ່ສົ່ງ
     const limited = !!currentBranches();
     const [partners, open] = await Promise.all([
-      Partner.findAll({ order: [["partner_code", "ASC"]] }),
+      Partner.findAll({ order: [["partner_code", "ASC"]], include: [contactsInclude] }),
       limited ? [] : sequelize.query<{ partner_id: number; doc_kind: number; open_base: string; docs: number; overdue_base: string }>(
         `SELECT partner_id, doc_kind, SUM((total - paid) * exchange_rate) AS open_base, COUNT(*) AS docs,
                 SUM(CASE WHEN due_date < :today THEN (total - paid) * exchange_rate ELSE 0 END) AS overdue_base
@@ -142,7 +143,6 @@ const preparePartner = async (body: Record<string, any>, existing?: any) => {
     partner_code: code,
     name,
     partner_type: type,
-    contact_person: String(merged.contact_person ?? "").trim() || null,
     phone: String(merged.phone ?? "").trim() || null,
     email: String(merged.email ?? "").trim() || null,
     address: String(merged.address ?? "").trim() || null,
@@ -161,14 +161,27 @@ const discardLogo = (req: Request) => {
   if (req.file) deleteFile(PARTNER_FOLDER, req.file.filename);
 };
 
-/** POST /partner/create — JSON ຫຼື multipart (+ ໂລໂກ້ field "logo") */
+/** ຂໍ້ມູນຂອງຄູ່ຄ້າ + ລາຍຊື່ຜູ້ຕິດຕໍ່ ບັນທຶກພ້ອມກັນ; ຄືນແຖວພ້ອມ contacts */
+const savePartner = async (contacts: ReturnType<typeof readContactList>, write: (t: Transaction) => Promise<number>) => {
+  const id = await sequelize.transaction(async (t) => {
+    const partnerId = await write(t);
+    if (contacts) await saveContacts(partnerId, contacts, t);
+    return partnerId;
+  });
+  return Partner.findByPk(id, { include: [contactsInclude] });
+};
+
+/** POST /partner/create — JSON ຫຼື multipart (+ ໂລໂກ້ field "logo"); contacts = [{ name, position?, phone?, email? }] (ຄົນທຳອິດ = ຫຼັກ) */
 export const createPartner = async (req: Request, res: Response) => {
   try {
     if (!(await arapReady())) {
       discardLogo(req);
       return notReady(res);
     }
-    const row = await Partner.create({ ...(await preparePartner(pickFields(req.body, PARTNER_FIELDS))), logo: uploadedLogo(req) ?? null });
+    // contact_person = ໜ້າເວັບລຸ້ນເກົ່າ (ຊື່ດຽວ)
+    const contacts = readContactList(req.body?.contacts ?? (req.body?.contact_person ? [{ name: req.body.contact_person, phone: req.body.phone, email: req.body.email }] : undefined));
+    const fields = await preparePartner(pickFields(req.body, PARTNER_FIELDS));
+    const row = await savePartner(contacts, async (t) => (await Partner.create({ ...fields, logo: uploadedLogo(req) ?? null } as any, { transaction: t }))._uuid);
     res.status(200).json({ message: "Successfully created partner", data: row });
   } catch (error) {
     discardLogo(req);
@@ -176,7 +189,7 @@ export const createPartner = async (req: Request, res: Response) => {
   }
 };
 
-/** PUT /partner/:id (base64) — JSON ຫຼື multipart; ໂລໂກ້ໃໝ່ field "logo", remove_logo=1 = ລຶບໂລໂກ້, ບໍ່ສົ່ງ = ຄືເດີມ */
+/** PUT /partner/:id (base64) — JSON ຫຼື multipart; contacts = ລາຍຊື່ໃໝ່ທັງໝົດ (ບໍ່ສົ່ງ = ຄືເດີມ); ໂລໂກ້ໃໝ່ field "logo", remove_logo=1 = ລຶບໂລໂກ້, ບໍ່ສົ່ງ = ຄືເດີມ */
 export const updatePartner = async (req: Request<{ id: string }>, res: Response) => {
   try {
     if (!(await arapReady())) {
@@ -192,13 +205,14 @@ export const updatePartner = async (req: Request<{ id: string }>, res: Response)
     const uploaded = uploadedLogo(req as Request);
     const changesLogo = !!uploaded || Number(req.body?.remove_logo) === 1;
     const oldLogo = changesLogo ? row.logo : null;
-    await row.update({
-      ...(await preparePartner(pickFields(req.body, PARTNER_FIELDS), row)),
-      ...(changesLogo ? { logo: uploaded ?? null } : {}),
-      updatedAt: new Date(),
+    const contacts = readContactList(req.body?.contacts);
+    const fields = await preparePartner(pickFields(req.body, PARTNER_FIELDS), row);
+    const saved = await savePartner(contacts, async (t) => {
+      await row.update({ ...fields, ...(changesLogo ? { logo: uploaded ?? null } : {}), updatedAt: new Date() }, { transaction: t });
+      return Number(row._uuid);
     });
     if (oldLogo) deleteFile(PARTNER_FOLDER, oldLogo);
-    res.status(200).json({ message: "Successfully updated partner", data: row });
+    res.status(200).json({ message: "Successfully updated partner", data: saved });
   } catch (error) {
     discardLogo(req as Request);
     fail(res, error, "Error updating partner");

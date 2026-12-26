@@ -45,6 +45,7 @@ const welfareSeed_1 = require("../controllers/hr/welfareSeed");
 const crmDocTypes_1 = require("../controllers/crm/crmDocTypes");
 const crmProjects_1 = require("../controllers/crm/crmProjects");
 const crmFiles_1 = require("../controllers/crm/crmFiles");
+const partnerContacts_1 = require("../controllers/bansi/partnerContacts");
 const crmStages_1 = require("../controllers/crm/crmStages");
 const moment_1 = __importDefault(require("moment"));
 const database_1 = __importDefault(require("../config/database"));
@@ -470,6 +471,10 @@ const seedCompanyDefaults = async () => {
     await (0, treasuryAcountController_1.ensureTreasuryAccountCodes)();
     await (0, hrOptionController_1.seedHrOptions)();
     await (0, skillController_1.seedSkills)();
+    // ຄູ່ຄ້າທີ່ມີຜູ້ຕິດຕໍ່ຊື່ດຽວ (contact_person) → ຄົນທຳອິດຂອງລາຍຊື່ຜູ້ຕິດຕໍ່
+    const contacts = await (0, partnerContacts_1.backfillContacts)();
+    if (contacts)
+        console.log(`🌱 tbl_partner_contact: ${contacts} contacts`);
     // CRM: ໃບທີ່ສ້າງກ່ອນມີເສັ້ນທາງ (tbl_crm_stage_log) → ສ້າງຈາກປະຫວັດການຕິດຕາມ (ເທື່ອດຽວຕໍ່ໃບ)
     const backfilled = await (0, crmStages_1.backfillStageLogs)();
     if (backfilled)

@@ -3,7 +3,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.getLatestAppRelease = exports.saveIphoneLink = exports.deleteAppRelease = exports.createAppRelease = exports.getAppReleases = exports.requireReleaseKey = exports.apkUpload = exports.APP_FOLDER = void 0;
+exports.getLatestAppRelease = exports.saveIphoneLink = exports.deleteAppRelease = exports.createAppRelease = exports.getAppReleases = exports.ownCompanyOnly = exports.requireReleaseKey = exports.apkUpload = exports.APP_FOLDER = void 0;
 const path_1 = __importDefault(require("path"));
 const multer_1 = __importDefault(require("multer"));
 const crypto_1 = require("crypto");
@@ -13,6 +13,8 @@ const appRelease_1 = __importDefault(require("../../models/appRelease"));
 const userModel_1 = __importDefault(require("../../models/userModel"));
 const utils_1 = require("../../utils");
 const apkInfo_1 = require("../../utils/apkInfo");
+const plans_1 = require("../../utils/plans");
+const tenant_1 = require("../../utils/tenant");
 const bansiHelpers_1 = require("../bansi/bansiHelpers");
 const hrHelpers_1 = require("./hrHelpers");
 /**
@@ -57,6 +59,21 @@ const requireReleaseKey = (req, res, next) => {
     next();
 };
 exports.requireReleaseKey = requireReleaseKey;
+/**
+ * ແອັບ ແລະ ລິ້ງ ໃຊ້ຮ່ວມກັນທຸກບໍລິສັດ — ອັບໂຫຼດ / ປ່ຽນ / ລຶບ ໄດ້ສະເພາະບໍລິສັດຂອງເຈົ້າຂອງລະບົບ, ລູກຄ້າເບິ່ງ ແລະ ສຳເນົາຢ່າງດຽວ.
+ * ໃສ່ກ່ອນ multer — ລູກຄ້າສົ່ງໄຟລ໌ມາ ກໍ່ບໍ່ຖືກເກັບ
+ */
+const ownCompanyOnly = async (_req, res, next) => {
+    try {
+        if (await (0, plans_1.isOwnCompany)((0, tenant_1.currentCompanyId)()))
+            return next();
+        res.status(403).json({ message: "ບໍລິສັດຂອງທ່ານເບິ່ງ ແລະ ສຳເນົາລິ້ງໄດ້ຢ່າງດຽວ — ຜູ້ໃຫ້ບໍລິການລະບົບເປັນຜູ້ອັບເດດແອັບ" });
+    }
+    catch (error) {
+        (0, bansiHelpers_1.sendError)(res, error, "Error checking company");
+    }
+};
+exports.ownCompanyOnly = ownCompanyOnly;
 const present = (row, uploader) => ({
     ...row.get({ plain: true }),
     url: `${(0, utils_1.url)()}/${exports.APP_FOLDER}/${row.file_name}`,
@@ -79,18 +96,21 @@ const cleanIphoneUrl = (value) => {
         return null;
     }
 };
-/** GET /app-release/fetch — ລຸ້ນທີ່ເກັບໄວ້ (KEEP = 1 ລຸ້ນ) + ຊື່ຜູ້ອັບໂຫຼດ; iphone = ລິ້ງ TestFlight / App Store (null = ຍັງບໍ່ໄດ້ແປະ) */
+/** GET /app-release/fetch — ລຸ້ນທີ່ເກັບໄວ້ (KEEP = 1 ລຸ້ນ) + ຊື່ຜູ້ອັບໂຫຼດ; iphone = ລິ້ງ TestFlight / App Store (null = ຍັງບໍ່ໄດ້ແປະ); can_manage = ອັບໂຫຼດ / ປ່ຽນ / ລຶບໄດ້ (ownCompanyOnly) */
 const getAppReleases = async (_req, res) => {
     try {
-        const [rows, iphone] = await Promise.all([
+        const [rows, iphone, can_manage] = await Promise.all([
             appRelease_1.default.findAll({ where: { platform: ANDROID }, order: [["build_number", "DESC"]] }),
             appLink_1.default.findByPk(IPHONE),
+            (0, plans_1.isOwnCompany)((0, tenant_1.currentCompanyId)()),
         ]);
-        const ids = [...new Set(rows.map((r) => Number(r.createdbyid)).filter(Boolean))];
+        // ລູກຄ້າບໍ່ຕ້ອງເຫັນຊື່ຄົນຂອງບໍລິສັດອື່ນ
+        const ids = !can_manage ? [] : [...new Set(rows.map((r) => Number(r.createdbyid)).filter(Boolean))];
         const users = ids.length ? await userModel_1.default.findAll({ where: { user_uuid: { [sequelize_1.Op.in]: ids } }, attributes: ["user_uuid", "user_name"] }) : [];
         const nameOf = new Map(users.map((u) => [Number(u.user_uuid), u.user_name]));
         res.status(200).json({
             data: rows.map((r) => present(r, nameOf.get(Number(r.createdbyid)) ?? null)),
+            can_manage,
             iphone: iphone ? { url: iphone.url, updatedAt: iphone.updatedAt } : null,
         });
     }

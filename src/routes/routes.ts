@@ -98,6 +98,7 @@ import {
   updatePartnerDoc, cancelPartnerDoc,
   getPartnerPayments, createPartnerPayment, cancelPartnerPayment,
 } from "../controllers/bansi/arapController";
+import { createPartnerContact, removePartnerContact, updatePartnerContact } from "../controllers/bansi/partnerContactController";
 import {
   getBudgets, createBudget, updateBudget, deleteBudget, getBudgetExpenses, checkBudget,
 } from "../controllers/bansi/budgetController";
@@ -224,7 +225,7 @@ import { addQuoteFiles, deleteCrmFile, downloadCrmFile } from "../controllers/cr
 import { crmFilesUpload } from "../controllers/crm/crmFiles";
 import { getDocTypes, saveDocTypes } from "../controllers/crm/crmDocTypeController";
 import { addStage, createProject, deleteProject, getProjects, updateProject } from "../controllers/crm/crmProjectController";
-import { createTeam, deleteTeam, getTeams, updateTeam } from "../controllers/crm/crmTeamController";
+import { createTeam, deleteTeam, getCrmPeople, getTeams, updateTeam } from "../controllers/crm/crmTeamController";
 import {
   approveAssetRequest, cancelMyAssetRequest, confirmMyAsset, createAssetIssue, createAssetItem, createAssetItems, createMyAssetRequest, deleteAssetIssue, deleteAssetItem,
   getAssetIssues, getAssetRequests, getAssetReturnInfo, getAssets, getAssetSetting, getMyAssets, rejectAssetRequest, returnAssetIssue, saveAssetSetting,
@@ -469,7 +470,8 @@ router.put("/crm/project/:id", requirePermission("updates"), updateProject);
 router.delete("/crm/project/:id", requirePermission("deletes"), deleteProject);
 router.get("/crm/doc-type/fetch", getDocTypes);
 router.put("/crm/doc-type/save", requirePermission("creates", "updates"), saveDocTypes);
-// ທີມຂາຍ — ຜູ້ມີເມນູ CRM ສ້າງ / ແກ້ / ປິດ / ລຶບ ເອງໄດ້ (ກວດໃນ crmTeamController)
+// ທີມຂາຍ — ຜູ້ມີເມນູ CRM ສ້າງຈາກລູກທີມຂອງຕົນ; ແກ້ / ປິດ / ລຶບ = ຫົວໜ້າທີມ (ກວດໃນ crmTeamController)
+router.get("/crm/people", getCrmPeople);
 router.get("/crm/team/fetch", getTeams);
 router.post("/crm/team/create", requirePermission("creates"), createTeam);
 router.put("/crm/team/:id", requirePermission("updates"), updateTeam);
@@ -604,6 +606,10 @@ router.post("/gl/ledger", getGlLedger);
 router.get("/partner/fetch", getPartners);
 router.post("/partner/create", requirePermission("creates"), partnerLogoUpload, createPartner);
 router.put("/partner/:id", requirePermission("updates"), partnerLogoUpload, updatePartner);
+// ຜູ້ຕິດຕໍ່ທີລະຄົນ — ໃບສະເໜີລາຄາ (ຟອມຄູ່ຄ້າສົ່ງທັງລາຍຊື່)
+router.post("/partner/:id/contact", requirePermission("creates"), createPartnerContact);
+router.put("/partner/contact/:id", requirePermission("updates"), updatePartnerContact);
+router.delete("/partner/contact/:id", requirePermission("updates"), removePartnerContact);
 // ໃບແຈ້ງໜີ້ / ໃບບິນ — ແກ້ໄຂ/ຍົກເລີກໄດ້ສະເພາະໃບທີ່ຍັງບໍ່ໄດ້ຕັດໜີ້ (ສິດ ເພີ່ມ / ແກ້ໄຂ / ລຶບ ຂອງຜູ້ໃຊ້)
 router.post("/partner-doc/fetch", getPartnerDocs);
 router.post("/partner-doc/create", requirePermission("creates"), createPartnerDoc);

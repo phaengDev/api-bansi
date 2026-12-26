@@ -4,19 +4,21 @@ import moment from "moment";
 import sequelize from "../../config/database";
 import CrmQuote, { CrmActivity, CrmDocType, CrmFollower, CrmProject, CrmQuoteFile, CrmStage, CrmStageLog, CrmTeam } from "../../models/crm";
 import Partner from "../../models/partner";
+import PartnerContact from "../../models/partnerContact";
 import { USER_TYPE } from "../../models/typeUserModel";
 import Employee from "../../models/employee";
 import Notification from "../../models/notification";
 import { currentUser, hasPermission } from "../../middleware/permission";
-import { branchPeopleSql, employeesSql, readBranchScope } from "../../utils/branchScope";
-import { ownPeople } from "../../utils/branchPeople";
+import { employeesSql, readBranchScope } from "../../utils/branchScope";
 import { hasMenu } from "../../middleware/menuAccess";
 import { docTypeInclude, docTypes, legacyCodeOf } from "./crmDocTypes";
 import { defaultProject, firstStageOf, PROJECT_ACTIVE, projectInclude, stageInclude, stageInProject } from "./crmProjects";
 import { moveStage, presentStages, stagesInclude, undoAutoMove } from "./crmStages";
 import { addCrmFiles, crmFileCounts, filesInclude, removeCrmFiles } from "./crmFiles";
+import { CrmPeople, crmPeopleOf, leadsPeople, pickFollowers, pickOwners, teamQuotesWhere } from "./crmPeople";
 import { defaultTeamOf, TEAM_ACTIVE, teamInclude } from "./crmTeams";
 import { decodeId, sendError, toDateOnly } from "../bansi/bansiHelpers";
+import { CONTACT_ACTIVE, contactAttrs } from "../bansi/partnerContacts";
 import { docNumberOf } from "../bansi/docNumberingController";
 import { baseCurrencyId, currencyDecimals, currencyMap } from "../../queries/currencies";
 import { profileUrl } from "../hr/hrHelpers";
@@ -43,9 +45,10 @@ import { planOf } from "../../utils/plans";
  * - PUT  /crm/quote/:id/followers { employee_ids }              ຜູ້ຕິດຕາມນຳ — ຄົນທີ່ເພີ່ມໃໝ່ໄດ້ຮັບແຈ້ງເຕືອນ
  * - DELETE /crm/quote/:id                                       ລຶບໄດ້ສະເພາະຮ່າງທີ່ບໍ່ເຄີຍສົ່ງ (ອັນທີ່ສົ່ງແລ້ວ = ຍົກເລີກ)
  * - GET  /crm/summary                                          ລາຍງານການຂາຍ — crmReport.ts
- * ເຫັນໄດ້ (ເວັບ): ຜູ້ມີເມນູ CRM (CRM_MENUS) ຫຼື ຜູ້ດູແລລະບົບ ເຫັນທຸກໃບຂອງບໍລິສັດ (scope=mine = ກັ່ນສະເພາະຂອງຕົນ);
- * ຄົນອື່ນ (ເຊັ່ນ ຜູ້ຕິດຕາມທີ່ບໍ່ມີເມນູ ເປີດຈາກແຈ້ງເຕືອນ) ເຫັນສະເພາະໃບທີ່ຕົນສ້າງ / ຮັບຜິດຊອບ / ຕິດຕາມ.
- * ບັນຊີຂອງສາຂາ (branch_scope) ທີ່ມີເມນູ: ເຫັນທຸກໃບຂອງສາຂາ (ຜູ້ຮັບຜິດຊອບ ຫຼື ຜູ້ສ້າງ ເປັນພະນັກງານຂອງສາຂາ); ໂປຣເຈັກ / ທີມ / ປະເພດ = ອ່ານຢ່າງດຽວ
+ * ເຫັນໄດ້ (ເວັບ): ຜູ້ດູແລລະບົບ = ທຸກໃບຂອງບໍລິສັດ; ຫົວໜ້າ (ມີເມນູ CRM) = ຂອງຕົນ + ຂອງລູກທີມ, ບໍ່ເຫັນຂອງຜູ້ທີ່ສູງກວ່າ (crmPeople.ts);
+ * ພະນັກງານ = ສະເພາະໃບທີ່ຕົນສ້າງ / ຮັບຜິດຊອບ / ຖືກເພີ່ມເປັນຜູ້ຕິດຕາມ (scope=mine = ກັ່ນສະເພາະແບບນີ້).
+ * ຫົວໜ້າສາຂາ: ຄົນຂອງສາຂາ = ລູກທີມ. ບັນຊີຂອງສາຂາ: ໂປຣເຈັກ / ປະເພດເອກະສານ = ອ່ານຢ່າງດຽວ
+ * ຜູ້ຮັບຜິດຊອບ ແລະ ຜູ້ຕິດຕາມໃໝ່ ເລືອກໄດ້ສະເພາະ ຕົນເອງ, ລູກທີມ ແລະ ຫົວໜ້າ 1 ຂັ້ນ (ຜູ້ດູແລລະບົບ = ທຸກຄົນ)
  * ທຸກການປ່ຽນສະຖານະ ບັນທຶກເສັ້ນທາງ (crmStages.moveStage). ທີມ = crmTeamController.
  * ມື້ນັດຕິດຕາມ (next_follow_up) ຮອດ → ແຈ້ງເຕືອນເຈົ້າຂອງ + ຜູ້ຕິດຕາມ (scheduleCrmReminders)
  */
@@ -58,7 +61,7 @@ export const QUOTE_ON_HOLD = 5;
 /** ຍັງເປີດຢູ່ (ແກ້ໄຂ / ບັນທຶກການຕິດຕາມໄດ້) */
 export const OPEN_STATUSES = [QUOTE_DRAFT, QUOTE_FOLLOWING, QUOTE_ON_HOLD];
 export const STATUS_TEXT: Record<number, string> = { 1: "ຮ່າງ", 2: "ກຳລັງຕິດຕາມ", 3: "ປິດໄດ້", 4: "ຍົກເລີກ", 5: "ພັກຕິດຕາມ" };
-/** ມີເມນູໃດໜຶ່ງນີ້ = ເຫັນທຸກໃບຂອງບໍລິສັດ ແລະ ຈັດການທີມໄດ້ */
+/** ມີເມນູໃດໜຶ່ງນີ້ = ໃຊ້ໜ້າຕ່າງ CRM ໄດ້ (ໂປຣເຈັກ, ທີມຂາຍ, ລາຍງານ) */
 export const CRM_MENUS = ["/crm/quotations"];
 /** ການຕິດຕາມທີ່ຜູ້ໃຊ້ບັນທຶກເອງ (ອັນອື່ນ — create, send, status — ລະບົບບັນທຶກ ລຶບບໍ່ໄດ້) */
 export const USER_KINDS = ["call", "meeting", "email", "message", "visit", "note"];
@@ -124,10 +127,12 @@ const bodyOf = (req: Request) => {
 // ── ຜູ້ໃຊ້ ແລະ ສິດເຫັນ ────────────────────────────────────────────────────────────────
 
 /**
- * shared = ເຫັນທຸກໃບຂອງບໍລິສັດ (ມີເມນູ CRM ຫຼື ຜູ້ດູແລລະບົບ) — branches ມີຄ່າ = ທຸກໃບຂອງສາຂາເຫຼົ່ານີ້;
- * manage = ຈັດການທີມ / ໂປຣເຈັກ / ປະເພດເອກະສານ (ຂອງທັງບໍລິສັດ) ໄດ້
+ * top = ຜູ້ດູແລລະບົບ (ເຫັນທຸກໃບ); shared = ມີເມນູ CRM; manage = ຈັດການໂປຣເຈັກ / ປະເພດເອກະສານ (ຂອງທັງບໍລິສັດ) ໄດ້;
+ * people = ລູກທີມ / ຫົວໜ້າຂອງຕົນ (crmPeople.ts); leads = ເຫັນໃບຂອງຄົນອື່ນ (ຜູ້ດູແລລະບົບ ຫຼື ມີລູກທີມ)
  */
-export type Viewer = { userId: number; employeeId: number | null; top: boolean; shared: boolean; manage: boolean; branches: number[] | null; canDelete: boolean };
+export type Viewer = {
+  userId: number; employeeId: number | null; top: boolean; shared: boolean; manage: boolean; branches: number[] | null; canDelete: boolean; people: CrmPeople; leads: boolean;
+};
 
 export const viewerOf = async (req: Request): Promise<Viewer> => {
   const user = await currentUser(req);
@@ -140,22 +145,25 @@ export const viewerOf = async (req: Request): Promise<Viewer> => {
     if (shared) break;
     shared = await hasMenu(req, menu);
   }
+  const employeeId = Number(user.employee_id) > 0 ? Number(user.employee_id) : null;
+  const people = await crmPeopleOf(employeeId, !!branches && Number(user.type_user) === USER_TYPE.head);
   return {
     userId: Number(user.user_uuid),
-    employeeId: Number(user.employee_id) > 0 ? Number(user.employee_id) : null,
+    employeeId,
     top,
     shared,
     manage: shared && !branches,
     branches,
     canDelete: hasPermission(user, "deletes"),
+    people,
+    leads: top || (shared && leadsPeople(people)),
   };
 };
 
-/** ໃບຂອງສາຂາ (SQL ດິບ; alias ຂອງ tbl_crm_quote) — ບໍ່ຈຳກັດສາຂາ = "1=1" */
-export const branchQuotesSql = ({ branches }: Pick<Viewer, "branches">, alias = "") =>
-  (branches ? `(${branchPeopleSql(branches, ["owner_id"], "createdbyid", alias)})` : "1=1");
+/** ເລືອກໄດ້ທຸກຄົນ: ສະເພາະຜູ້ດູແລລະບົບທີ່ບັນຊີບໍ່ໄດ້ຜູກກັບພະນັກງານ (ບໍ່ຮູ້ວ່າໃຜເປັນລູກທີມ) */
+export const picksAnyone = (viewer: Viewer) => viewer.top && !viewer.employeeId;
 
-/** ຈັດການທີມ / ໂປຣເຈັກ / ປະເພດເອກະສານ ໄດ້ສະເພາະຜູ້ທີ່ເຫັນທຸກໃບຂອງບໍລິສັດ (ມີເມນູ CRM) */
+/** ຈັດການໂປຣເຈັກ / ປະເພດເອກະສານ ໄດ້ສະເພາະຜູ້ທີ່ມີເມນູ CRM (ບໍ່ແມ່ນບັນຊີຂອງສາຂາ) */
 export const managerOf = async (req: Request) => {
   const viewer = await viewerOf(req);
   if (!viewer.manage) throw new CrmError(viewer.shared ? "ໃຊ້ຮ່ວມກັນທັງບໍລິສັດ — ໃຫ້ຜູ້ດູແລລະບົບເປັນຜູ້ແກ້" : "ສະເພາະຜູ້ທີ່ມີເມນູ CRM", 403);
@@ -179,12 +187,12 @@ export const branchWhere = (value: unknown): WhereOptions | null => {
   return value !== undefined && value !== "" && Number.isInteger(id) && id >= 0 ? { owner_id: { [Op.in]: literal(employeesSql([id])) } } : null;
 };
 
-/** ເງື່ອນໄຂໃບທີ່ເຫັນໄດ້ — scope "mine" = ສະເພາະທີ່ກ່ຽວກັບຕົນເອງ ເຖິງຈະເຫັນທັງໝົດໄດ້ */
+/** ເງື່ອນໄຂໃບທີ່ເຫັນໄດ້ — scope "mine" = ສະເພາະທີ່ກ່ຽວກັບຕົນເອງ ເຖິງຈະເຫັນຂອງລູກທີມ / ທັງໝົດໄດ້ */
 export const visibleWhere = async (viewer: Viewer, scope: unknown): Promise<WhereOptions> => {
-  const all = viewer.shared && scope !== "mine";
-  if (all && !viewer.branches) return {};
+  const all = viewer.leads && scope !== "mine";
+  if (all && viewer.top) return {};
   const ors: WhereOptions[] = [{ createdbyid: viewer.userId }];
-  if (all) ors.push(literal(branchQuotesSql(viewer, "`CrmQuote`")) as unknown as WhereOptions);
+  if (all) ors.push(...(await teamQuotesWhere(viewer.people)));
   if (viewer.employeeId) {
     ors.push({ owner_id: viewer.employeeId });
     const followed = await followedIds(viewer.employeeId);
@@ -217,18 +225,22 @@ export const personOf = (e: any) => (e ? {
 } : null);
 
 export const partnerInclude = { model: Partner, as: "partner", attributes: ["_uuid", "partner_code", "name", "phone", "email", "address", "contact_person", "tax_number", "logo_url"] };
+/** ຄົນທີ່ຕິດຕໍ່ໃນໃບ — ລວມຄົນທີ່ເອົາອອກຈາກລາຍຊື່ແລ້ວ (ໃບເກົ່າຍັງມີຊື່) */
+const contactInclude = { model: PartnerContact, as: "contact", attributes: contactAttrs };
 export const ownerInclude = { model: Employee, as: "owner", attributes: employeeAttrs };
-/** ສິ່ງທີ່ບັດ / ແຖວຂອງໃບສະແດງ */
-export const quoteIncludes = () => [partnerInclude, ownerInclude, followerInclude, teamInclude, projectInclude, stageInclude, docTypeInclude];
+/** ສິ່ງທີ່ບັດ / ແຖວຂອງໃບສະແດງ — ລວມສະກຸນເງິນ (ບໍ່ສົ່ງ = ໜ້າເວັບຖືວ່າເປັນກີບ ແລະ ບວກຍອດຕ່າງສະກຸນເຂົ້າກັນ) */
+export const quoteIncludes = () => [partnerInclude, contactInclude, ownerInclude, followerInclude, teamInclude, projectInclude, stageInclude, docTypeInclude, { association: "currency" }];
 export const followerInclude: any = { model: CrmFollower, as: "followers", separate: true, attributes: ["quote_id", "employee_id"], include: [{ model: Employee, as: "employee", attributes: employeeAttrs }] };
 
 export const presentQuote = (row: CrmQuote, viewer: Pick<Viewer, "userId" | "employeeId">, last?: any) => {
   // file_* ຂອງໃບ = ລຸ້ນເກົ່າ (ຍ້າຍໄປ files ແລ້ວ) — ບໍ່ສົ່ງອອກ
-  const { followers = [], owner, activities, stages, team, file_name: _n, file_size: _s, file_at: _a, file_by: _b, ...r }: any = row.get({ plain: true });
+  const { followers = [], owner, activities, stages, team, contact, file_name: _n, file_size: _s, file_at: _a, file_by: _b, ...r }: any = row.get({ plain: true });
   const today = todayLao();
   const open = [QUOTE_FOLLOWING, QUOTE_ON_HOLD].includes(Number(r.status));
   return {
     ...r,
+    // ຂໍ້ມູນຫຼ້າສຸດຂອງຄົນໃນລາຍຊື່ — ບໍ່ແມ່ນສຳເນົາຕອນເລືອກ
+    ...(contact ? { contact_name: contact.name, contact_position: contact.position, contact_phone: contact.phone, contact_email: contact.email } : {}),
     owner: personOf(owner),
     team: team ?? null,
     followers: followers.map((f: any) => personOf(f.employee) ?? { employee_id: Number(f.employee_id) }),
@@ -286,7 +298,7 @@ export const getQuotes = async (req: Request, res: Response) => {
     });
     const ids = rows.map((r) => r._uuid);
     const [last, files] = await Promise.all([lastActivities(ids), crmFileCounts(ids)]);
-    res.status(200).json({ data: rows.map((r) => ({ ...presentQuote(r, viewer, last.get(r._uuid)), file_count: files.get(r._uuid) ?? 0 })), top: viewer.top, shared: viewer.shared });
+    res.status(200).json({ data: rows.map((r) => ({ ...presentQuote(r, viewer, last.get(r._uuid)), file_count: files.get(r._uuid) ?? 0 })), top: viewer.top, shared: viewer.shared, leads: viewer.leads });
   } catch (error) {
     fail(res, error, "Error getting quotations");
   }
@@ -302,7 +314,6 @@ export const getQuote = async (req: Request<{ id: string }>, res: Response) => {
         ...quoteIncludes(),
         activitiesInclude, stagesInclude, filesInclude,
         { association: "creator", attributes: ["user_uuid", "user_name"] },
-        { association: "currency" },
       ],
     });
     const data = presentQuote(row!, viewer);
@@ -334,6 +345,23 @@ const readProject = async (value: unknown, t: Transaction, currentId?: number | 
   return project;
 };
 
+/** ຜູ້ຕິດຕໍ່ຂອງໃບ: contact_id = ຄົນໃນລາຍຊື່ຂອງລູກຄ້າ (ຄົນທີ່ເອົາອອກແລ້ວ ໃບເດີມຮັກສາໄວ້ໄດ້); ບໍ່ມີ = contact_* ທີ່ສົ່ງມາ (ເບີບໍລິສັດ / ໃບລຸ້ນເກົ່າ) */
+const readQuoteContact = async (body: any, partnerId: number, t: Transaction, current?: CrmQuote) => {
+  const id = Number(body.contact_id) > 0 ? Number(body.contact_id) : null;
+  if (!id) {
+    return {
+      contact_id: null,
+      contact_name: text(body.contact_name, 150),
+      contact_position: text(body.contact_position, 100),
+      contact_phone: text(body.contact_phone, 50),
+      contact_email: text(body.contact_email, 150),
+    };
+  }
+  const contact = await PartnerContact.findOne({ where: { _uuid: id, partner_id: partnerId }, transaction: t });
+  if (!contact || (Number(contact.status) !== CONTACT_ACTIVE && Number(current?.contact_id) !== id)) throw new CrmError("ຜູ້ຕິດຕໍ່ນີ້ບໍ່ຢູ່ໃນລາຍຊື່ຂອງລູກຄ້າແລ້ວ — ເລືອກໃໝ່");
+  return { contact_id: id, contact_name: contact.name, contact_position: contact.position, contact_phone: contact.phone, contact_email: contact.email };
+};
+
 /** body → ຖັນຂອງໃບ (ກວດຄ່າ). ຂອງເດີມທີ່ບໍ່ປ່ຽນ (ລູກຄ້າທີ່ປິດແລ້ວ, ພະນັກງານທີ່ລາອອກ) ຮັກສາໄວ້ໄດ້ */
 const readQuote = async (body: any, viewer: Viewer, t: Transaction, current?: CrmQuote) => {
   const partnerId = Number(body.partner_id ?? current?.partner_id);
@@ -343,6 +371,7 @@ const readQuote = async (body: any, viewer: Viewer, t: Transaction, current?: Cr
   if (!samePartner && (Number(partner.status) !== 1 || !CUSTOMER_TYPES.includes(Number(partner.partner_type)))) {
     throw new CrmError("ລູກຄ້ານີ້ຖືກປິດ ຫຼື ບໍ່ແມ່ນລູກຄ້າ");
   }
+  const contact = await readQuoteContact(body, partnerId, t, current);
   const title = text(body.title, 255);
   if (!title) throw new CrmError("ກະລຸນາໃສ່ຫົວຂໍ້ຂອງເອກະສານ");
   const quoteDate = toDateOnly(body.quote_date) ?? todayLao();
@@ -355,14 +384,20 @@ const readQuote = async (body: any, viewer: Viewer, t: Transaction, current?: Cr
   const total = Number(body.total ?? 0);
   if (!Number.isFinite(total) || total < 0) throw new CrmError("ມູນຄ່າບໍ່ຖືກຕ້ອງ");
 
-  const ownerId = Number(body.owner_id) > 0 ? Number(body.owner_id) : null;
+  // ບໍ່ສົ່ງ = ຄືເດີມ
+  const pickedOwner = body.owner_id === undefined ? current?.owner_id : body.owner_id;
+  const ownerId = Number(pickedOwner) > 0 ? Number(pickedOwner) : null;
   if (ownerId && ownerId !== Number(current?.owner_id)) {
-    const owner = await Employee.findByPk(ownerId, { attributes: ["work_status"], transaction: t, raw: true }) as any;
+    if (!picksAnyone(viewer) && !pickOwners(viewer.people).has(ownerId)) throw new CrmError("ຜູ້ຮັບຜິດຊອບເລືອກໄດ້ສະເພາະ ຕົນເອງ ຫຼື ລູກທີມ", 403);
+    // ລູກທີມອາດຢູ່ສາຂາອື່ນ — ໃຜເລືອກໄດ້ ກວດຂ້າງເທິງແລ້ວ
+    const owner = await acrossBranches(() => Employee.findByPk(ownerId, { attributes: ["work_status"], transaction: t, raw: true })) as any;
     if (!owner) throw new CrmError("ບໍ່ພົບພະນັກງານທີ່ຮັບຜິດຊອບ");
     if (Number(owner.work_status) !== WORKING) throw new CrmError("ພະນັກງານທີ່ຮັບຜິດຊອບລາອອກແລ້ວ");
   }
-  // ບໍ່ມີຜູ້ຮັບຜິດຊອບ = ບໍ່ຮູ້ວ່າແມ່ນໃບຂອງສາຂາໃດ — ຄົນອື່ນໃນສາຂາຈະບໍ່ເຫັນ
-  if (viewer.branches && !ownerId && !(current ? null : viewer.employeeId)) throw new CrmError("ກະລຸນາເລືອກຜູ້ຮັບຜິດຊອບ");
+  // ໃບໃໝ່ທີ່ບໍ່ເລືອກ = ຂອງຜູ້ສ້າງເອງ (createQuote). ໃບທີ່ມີເຈົ້າຂອງແລ້ວ ປ່ຽນໄດ້ ແຕ່ເອົາອອກບໍ່ໄດ້.
+  // ບັນຊີສາຂາຕ້ອງມີສະເໝີ: ບໍ່ມີ = ບໍ່ຮູ້ວ່າແມ່ນໃບຂອງສາຂາໃດ — ຄົນອື່ນໃນສາຂາຈະບໍ່ເຫັນ
+  const needsOwner = current ? !!viewer.branches || (!!current.owner_id && !picksAnyone(viewer)) : !!viewer.branches && !viewer.employeeId;
+  if (!ownerId && needsOwner) throw new CrmError("ກະລຸນາເລືອກຜູ້ຮັບຜິດຊອບ");
 
   // ທີມ: ບໍ່ສົ່ງ = ຄືເດີມ (ໃບໃໝ່ = undefined → ທີມຂອງຜູ້ຮັບຜິດຊອບ); ທີມທີ່ປິດແລ້ວ ເລືອກໃໝ່ບໍ່ໄດ້ ແຕ່ຮັກສາຂອງເດີມໄວ້ໄດ້
   let teamId: number | null | undefined = current ? current.team_id ?? null : undefined;
@@ -377,9 +412,7 @@ const readQuote = async (body: any, viewer: Viewer, t: Transaction, current?: Cr
 
   return {
     partner_id: partnerId,
-    contact_name: text(body.contact_name, 150),
-    contact_phone: text(body.contact_phone, 50),
-    contact_email: text(body.contact_email, 150),
+    ...contact,
     title,
     quote_date: quoteDate,
     valid_until: validUntil,
@@ -396,18 +429,16 @@ const readQuote = async (body: any, viewer: Viewer, t: Transaction, current?: Cr
 const followerIdsOf = async (quoteId: number, t: Transaction) =>
   ((await CrmFollower.findAll({ where: { quote_id: quoteId }, attributes: ["employee_id"], transaction: t, raw: true })) as any[]).map((f) => Number(f.employee_id));
 
-/** ຜູ້ຕິດຕາມ = ພະນັກງານທີ່ມີຢູ່ແທ້ (ບໍ່ລວມເຈົ້າຂອງ); ຄົນທີ່ເພີ່ມໃໝ່ຕ້ອງຍັງເຮັດວຽກ — ຄົນເດີມທີ່ລາອອກແລ້ວ ຢູ່ຕໍ່ໄດ້ */
-const readFollowers = async (value: unknown, ownerId: number | null, t: Transaction, existing: number[] = []) => {
+/** ຜູ້ຕິດຕາມ = ພະນັກງານທີ່ມີຢູ່ແທ້ (ບໍ່ລວມເຈົ້າຂອງ); ຄົນທີ່ເພີ່ມໃໝ່ຕ້ອງຍັງເຮັດວຽກ ແລະ ເລືອກໄດ້ (pickFollowers) — ຄົນເດີມຢູ່ຕໍ່ໄດ້ */
+const readFollowers = async (value: unknown, ownerId: number | null, viewer: Viewer, t: Transaction, existing: number[] = []) => {
   const ids = idList(value).filter((id) => id !== ownerId);
   if (ids.length > MAX_FOLLOWERS) throw new CrmError(`ຜູ້ຕິດຕາມໄດ້ບໍ່ເກີນ ${MAX_FOLLOWERS} ຄົນ`);
   if (!ids.length) return [];
-  // ບັນຊີຂອງສາຂາ: ເພີ່ມໄດ້ສະເພາະຄົນຂອງສາຂາ; ຄົນສາຂາອື່ນທີ່ຕິດຕາມຢູ່ແລ້ວ ຢູ່ຕໍ່
-  const [found, own] = await Promise.all([
-    acrossBranches(() => Employee.findAll({ where: { _uuid: { [Op.in]: ids } }, attributes: ["_uuid", "work_status"], transaction: t, raw: true })),
-    ownPeople(),
-  ]);
+  const pick = picksAnyone(viewer) ? null : pickFollowers(viewer.people);
+  if (pick && ids.some((id) => !pick.has(id) && !existing.includes(id))) throw new CrmError("ຜູ້ຕິດຕາມເພີ່ມໄດ້ສະເພາະ ລູກທີມ ຫຼື ຫົວໜ້າ 1 ຂັ້ນ", 403);
+  const found = await acrossBranches(() => Employee.findAll({ where: { _uuid: { [Op.in]: ids } }, attributes: ["_uuid", "work_status"], transaction: t, raw: true }));
   return (found as any[])
-    .filter((e) => (Number(e.work_status) === WORKING && (!own || own.has(Number(e._uuid)))) || existing.includes(Number(e._uuid)))
+    .filter((e) => Number(e.work_status) === WORKING || existing.includes(Number(e._uuid)))
     .map((e) => Number(e._uuid));
 };
 
@@ -448,7 +479,7 @@ const notifyAdded = async (row: CrmQuote, employeeIds: number[], viewer: Viewer,
   })));
 };
 
-/** POST /crm/quote/create { partner_id, title, doc_type?, quote_date?, valid_until?, currency_id?, total?, contact_*, note?, owner_id?, follower_ids? } (+ files) */
+/** POST /crm/quote/create { partner_id, title, doc_type?, quote_date?, valid_until?, currency_id?, total?, contact_id? | contact_*, note?, owner_id?, follower_ids? } (+ files) */
 export const createQuote = async (req: Request, res: Response) => {
   const files = uploadedOf(req);
   let viewer: Viewer;
@@ -486,7 +517,7 @@ export const createQuote = async (req: Request, res: Response) => {
       createdbyid: viewer.userId,
       updatedbyid: viewer.userId,
     } as any, { transaction: t });
-    const followers = await readFollowers(body.follower_ids, ownerId, t);
+    const followers = await readFollowers(body.follower_ids, ownerId, viewer, t);
     await setFollowers(row._uuid, followers, t);
     await logActivity(row._uuid, { userId: viewer.userId }, { kind: "create", status: QUOTE_DRAFT }, t, now);
     await moveStage(row._uuid, null, { status: QUOTE_DRAFT, stageId: stage._uuid }, { userId: viewer.userId }, t, { at: now });
@@ -531,7 +562,7 @@ export const updateQuote = async (req: Request<{ id: string }>, res: Response) =
     let added: number[] = [];
     if (body.follower_ids !== undefined) {
       const existing = await followerIdsOf(row._uuid, t);
-      added = await setFollowers(row._uuid, await readFollowers(body.follower_ids, row.owner_id, t, existing), t);
+      added = await setFollowers(row._uuid, await readFollowers(body.follower_ids, row.owner_id, viewer, t, existing), t);
     }
     // ເຈົ້າຂອງໃໝ່ທີ່ເຄີຍເປັນຜູ້ຕິດຕາມ — ອອກຈາກລາຍຊື່ຜູ້ຕິດຕາມ
     if (row.owner_id) await CrmFollower.destroy({ where: { quote_id: row._uuid, employee_id: row.owner_id }, transaction: t });
@@ -842,7 +873,7 @@ export const updateFollowers = async (req: Request<{ id: string }>, res: Respons
   try {
     const row = await loadVisible(req, viewer, t);
     const existing = await followerIdsOf(row._uuid, t);
-    const added = await setFollowers(row._uuid, await readFollowers(req.body?.employee_ids, row.owner_id, t, existing), t);
+    const added = await setFollowers(row._uuid, await readFollowers(req.body?.employee_ids, row.owner_id, viewer, t, existing), t);
     await t.commit();
     await quietly(() => notifyAdded(row, added, viewer, "follower"));
     res.status(200).json({ data: { added: added.length } });

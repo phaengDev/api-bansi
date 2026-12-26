@@ -218,7 +218,7 @@ export const getCrmSummary = async (req: Request, res: Response) => {
         "_uuid", "quote_no", "title", "partner_id", "status", "total", "currency_id", "next_follow_up", "owner_id", "team_id", "project_id", "stage_id", "status_at",
         "quote_date", "valid_until", "sent_at", "last_activity_at", "createdbyid", "createdAt",
       ],
-      include: [partnerInclude, ownerInclude, followerInclude, teamInclude, projectInclude, stageInclude],
+      include: [partnerInclude, ownerInclude, followerInclude, teamInclude, projectInclude, stageInclude, { association: "currency" }],
       order: [["next_follow_up", "ASC"], ["_uuid", "DESC"]],
     });
     const today = todayLao();
@@ -339,6 +339,7 @@ export const getCrmSummary = async (req: Request, res: Response) => {
         avg_won_seconds: year.avg_won_seconds,
         top: viewer.top,
         shared: viewer.shared,
+        leads: viewer.leads,
       },
     });
   } catch (error) {

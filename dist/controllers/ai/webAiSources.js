@@ -63,7 +63,7 @@ exports.AI_SOURCES = [
         about: "Work waiting for accounting: payrolls sent by HR to pay, approved salary advances to pay out, repayments to confirm." },
     // ---------------- ລູກໜີ້ / ເຈົ້າໜີ້
     { key: "partners", label: "ລູກຄ້າ ແລະ ຜູ້ສະໜອງ", module: ["accounting", "hr"], menus: ["/account/receivable", "/account/payable", "/account/journal", "/crm/quotations"], method: "GET", path: "/partner/fetch",
-        about: "Customers and suppliers (partner_type 1 customer, 2 supplier, 3 both) with outstanding balance in LAK and number of open documents." },
+        about: "Customers and suppliers (partner_type 1 customer, 2 supplier, 3 both) with their contact people (contacts: name, position, phone, email; the first is the main one), outstanding balance in LAK and number of open documents." },
     { key: "invoices_bills", label: "ໃບແຈ້ງໜີ້ / ໃບບິນ", module: "accounting", menus: ["/account/receivable", "/account/payable"], method: "POST", path: "/partner-doc/fetch",
         about: `Customer invoices (kind 1, receivables) or supplier bills (kind 2, payables) with lines, partner, payments applied, currency and remaining amount. params: kind (required: 1 or 2), partner_id?, open_only? (1 = unpaid only), status?, start_date?, end_date?.` },
     { key: "partner_payments", label: "ການຮັບ / ຈ່າຍຊຳລະ", module: "accounting", menus: ["/account/receivable", "/account/payable"], method: "POST", path: "/partner-payment/fetch",

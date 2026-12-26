@@ -3,6 +3,7 @@ import sequelize from "../config/database";
 import { autoSync } from "../utils/autoSync";
 import { companyScoped } from "../utils/tenant";
 import Partner from "./partner";
+import PartnerContact from "./partnerContact";
 import Employee from "./employee";
 import Users from "./userModel";
 import Currency from "./currencyModel";
@@ -10,6 +11,8 @@ import Currency from "./currencyModel";
 /**
  * CRM — ໃບສະເໜີລາຄາ ແລະ ການຕິດຕາມ (controllers/crm/crmController.ts):
  * - CrmQuote: ບ່ອນຕິດຕາມເອກະສານທີ່ສົ່ງໃຫ້ລູກຄ້າ (tbl_partner — ລາຍຊື່ດຽວກັບບັນຊີລູກໜີ້).
+ *   contact_id = ຄົນທີ່ຕິດຕໍ່ໃນໃບນີ້ (PartnerContact); contact_* = ສຳເນົາຕອນເລືອກ — ສະແດງຂອງ contact_id ກ່ອນ (ແກ້ເບີໂທໃນລາຍຊື່ = ປ່ຽນທຸກໃບ),
+ *   ບໍ່ມີ contact_id = ເບີຂອງບໍລິສັດ ຫຼື ຊື່ທີ່ພິມເອງໃນໃບລຸ້ນເກົ່າ.
  *   ຕົວເອກະສານເຮັດຢູ່ນອກລະບົບ — ອັບໂຫຼດໄຟລ໌ທີ່ສົ່ງໃຫ້ລູກຄ້າມາໄວ້ (CrmQuoteFile). file_name / file_size / file_at / file_by =
  *   ໄຟລ໌ Excel ຂອງລຸ້ນເກົ່າທີ່ຂຽນໃນລະບົບ: ບໍ່ຂຽນໃໝ່ແລ້ວ, ຍົກໄປເປັນ CrmQuoteFile ຕອນເປີດ server (crmFiles.backfillCrmFiles).
  *   doc_type_id = ປະເພດເອກະສານທີ່ບໍລິສັດຕັ້ງເອງ (CrmDocType); doc_type = ເລກເກົ່າໃຫ້ app: 1 ໃບສະເໜີລາຄາ, 2 ໃບປະມູນ, 3 ໃບເກັບເງິນ, 4 ໃບສັ່ງຊື້, 9 ອື່ນໆ.
@@ -44,7 +47,9 @@ export class CrmQuote extends Model {
   public _uuid!: number;
   public quote_no!: string;
   public partner_id!: number;
+  public contact_id!: number | null;
   public contact_name!: string | null;
+  public contact_position!: string | null;
   public contact_phone!: string | null;
   public contact_email!: string | null;
   public title!: string;
@@ -81,7 +86,9 @@ CrmQuote.init(
     _uuid: id(),
     quote_no: { type: DataTypes.STRING(40), allowNull: false },
     partner_id: { type: DataTypes.INTEGER, allowNull: false },
+    contact_id: DataTypes.INTEGER,
     contact_name: DataTypes.STRING(150),
+    contact_position: DataTypes.STRING(100),
     contact_phone: DataTypes.STRING(50),
     contact_email: DataTypes.STRING(150),
     title: { type: DataTypes.STRING(255), allowNull: false },
@@ -337,6 +344,7 @@ CrmTeamMember.init(
 );
 
 CrmQuote.belongsTo(Partner, { foreignKey: "partner_id", as: "partner", constraints: false });
+CrmQuote.belongsTo(PartnerContact, { foreignKey: "contact_id", as: "contact", constraints: false });
 CrmQuote.belongsTo(CrmTeam, { foreignKey: "team_id", as: "team", constraints: false });
 CrmQuote.hasMany(CrmStageLog, { foreignKey: "quote_id", as: "stages", constraints: false });
 CrmQuote.belongsTo(CrmDocType, { foreignKey: "doc_type_id", as: "doc", constraints: false });

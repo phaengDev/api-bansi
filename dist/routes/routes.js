@@ -58,6 +58,7 @@ const fixedAssetController_1 = require("../controllers/bansi/fixedAssetControlle
 const chartAccountController_1 = require("../controllers/bansi/chartAccountController");
 const journalController_1 = require("../controllers/bansi/journalController");
 const arapController_1 = require("../controllers/bansi/arapController");
+const partnerContactController_1 = require("../controllers/bansi/partnerContactController");
 const budgetController_1 = require("../controllers/bansi/budgetController");
 // ======== ຂໍ້ມູນພື້ນຖານ (HR)
 const departmentController_1 = require("../controllers/hr/departmentController");
@@ -347,7 +348,8 @@ router.put("/crm/project/:id", (0, permission_1.requirePermission)("updates"), c
 router.delete("/crm/project/:id", (0, permission_1.requirePermission)("deletes"), crmProjectController_1.deleteProject);
 router.get("/crm/doc-type/fetch", crmDocTypeController_1.getDocTypes);
 router.put("/crm/doc-type/save", (0, permission_1.requirePermission)("creates", "updates"), crmDocTypeController_1.saveDocTypes);
-// ທີມຂາຍ — ຜູ້ມີເມນູ CRM ສ້າງ / ແກ້ / ປິດ / ລຶບ ເອງໄດ້ (ກວດໃນ crmTeamController)
+// ທີມຂາຍ — ຜູ້ມີເມນູ CRM ສ້າງຈາກລູກທີມຂອງຕົນ; ແກ້ / ປິດ / ລຶບ = ຫົວໜ້າທີມ (ກວດໃນ crmTeamController)
+router.get("/crm/people", crmTeamController_1.getCrmPeople);
 router.get("/crm/team/fetch", crmTeamController_1.getTeams);
 router.post("/crm/team/create", (0, permission_1.requirePermission)("creates"), crmTeamController_1.createTeam);
 router.put("/crm/team/:id", (0, permission_1.requirePermission)("updates"), crmTeamController_1.updateTeam);
@@ -480,6 +482,10 @@ router.post("/gl/ledger", journalController_1.getGlLedger);
 router.get("/partner/fetch", arapController_1.getPartners);
 router.post("/partner/create", (0, permission_1.requirePermission)("creates"), hrHelpers_1.partnerLogoUpload, arapController_1.createPartner);
 router.put("/partner/:id", (0, permission_1.requirePermission)("updates"), hrHelpers_1.partnerLogoUpload, arapController_1.updatePartner);
+// ຜູ້ຕິດຕໍ່ທີລະຄົນ — ໃບສະເໜີລາຄາ (ຟອມຄູ່ຄ້າສົ່ງທັງລາຍຊື່)
+router.post("/partner/:id/contact", (0, permission_1.requirePermission)("creates"), partnerContactController_1.createPartnerContact);
+router.put("/partner/contact/:id", (0, permission_1.requirePermission)("updates"), partnerContactController_1.updatePartnerContact);
+router.delete("/partner/contact/:id", (0, permission_1.requirePermission)("updates"), partnerContactController_1.removePartnerContact);
 // ໃບແຈ້ງໜີ້ / ໃບບິນ — ແກ້ໄຂ/ຍົກເລີກໄດ້ສະເພາະໃບທີ່ຍັງບໍ່ໄດ້ຕັດໜີ້ (ສິດ ເພີ່ມ / ແກ້ໄຂ / ລຶບ ຂອງຜູ້ໃຊ້)
 router.post("/partner-doc/fetch", arapController_1.getPartnerDocs);
 router.post("/partner-doc/create", (0, permission_1.requirePermission)("creates"), arapController_1.createPartnerDoc);
@@ -616,9 +622,9 @@ router.put("/company/scan-qr", (0, permission_1.requirePermission)("updates"), c
 router.post("/company/map-link", (0, permission_1.requirePermission)("updates"), companyController_1.resolveMapLink);
 // ອັບເດດແອັບພະນັກງານ (Android) — HR ອັບໂຫຼດ APK, ແອັບດາວໂຫຼດຈາກ /image/app/…
 router.get("/app-release/fetch", appReleaseController_1.getAppReleases);
-router.post("/app-release/create", (0, permission_1.requirePermission)("creates"), appReleaseController_1.apkUpload, appReleaseController_1.createAppRelease);
-router.put("/app-release/iphone-link", (0, permission_1.requirePermission)("updates"), appReleaseController_1.saveIphoneLink);
-router.delete("/app-release/:id", (0, permission_1.requirePermission)("deletes"), appReleaseController_1.deleteAppRelease);
+router.post("/app-release/create", (0, permission_1.requirePermission)("creates"), appReleaseController_1.ownCompanyOnly, appReleaseController_1.apkUpload, appReleaseController_1.createAppRelease);
+router.put("/app-release/iphone-link", (0, permission_1.requirePermission)("updates"), appReleaseController_1.ownCompanyOnly, appReleaseController_1.saveIphoneLink);
+router.delete("/app-release/:id", (0, permission_1.requirePermission)("deletes"), appReleaseController_1.ownCompanyOnly, appReleaseController_1.deleteAppRelease);
 // ========= ການເຂົ້າ-ອອກວຽກ — /scan, /me ສຳລັບ app ມືຖືຂອງພະນັກງານ (ບັນຊີຕ້ອງຜູກກັບພະນັກງານ); ອື່ນໆ ສຳລັບ HR
 router.post("/attendance/scan", attendanceController_1.scanAttendance);
 router.get("/attendance/me", attendanceController_1.getMyAttendance);

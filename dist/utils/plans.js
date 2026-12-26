@@ -3,7 +3,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.EXPIRED_MESSAGE = exports.seedPackages = exports.trialPlanValues = exports.TRIAL_DAYS = exports.blockedMenus = exports.companyUsesModule = exports.daysLeft = exports.isExpired = exports.planOf = exports.forgetPlanCache = exports.moduleOfMenu = exports.moduleOfPath = exports.readModules = exports.withRequired = exports.ALL_MODULES = exports.MODULES = void 0;
+exports.EXPIRED_MESSAGE = exports.seedPackages = exports.trialPlanValues = exports.TRIAL_DAYS = exports.blockedMenus = exports.companyUsesModule = exports.daysLeft = exports.isExpired = exports.isOwnCompany = exports.planOf = exports.forgetPlanCache = exports.moduleOfMenu = exports.moduleOfPath = exports.readModules = exports.withRequired = exports.ALL_MODULES = exports.MODULES = void 0;
 const company_1 = __importDefault(require("../models/company"));
 const package_1 = __importDefault(require("../models/package"));
 const workCalendar_1 = require("../controllers/hr/workCalendar");
@@ -118,6 +118,19 @@ const planOf = async (companyId) => {
     return plan;
 };
 exports.planOf = planOf;
+/**
+ * ບໍລິສັດຂອງເຈົ້າຂອງລະບົບເອງ (ຫຼື ຕິດຕັ້ງແຍກ) ບໍ່ແມ່ນລູກຄ້າ — ບໍ່ມີແພັກເກດ, ບໍ່ທົດລອງ, ບໍ່ມີງວດຈ່າຍ ແລະ ບໍ່ໝົດອາຍຸ.
+ * ອ່ານຈາກແຖວບໍລິສັດໂດຍກົງ ບໍ່ຜ່ານ planOf: ແພັກເກດທີ່ຖືກລຶບ ຫຼື ບໍລິສັດທີ່ບໍ່ພົບ ຕ້ອງບໍ່ກາຍເປັນ "ບໍລິສັດເຮົາເອງ"
+ */
+const isOwnCompany = async (companyId) => {
+    if (!companyId)
+        return false;
+    const company = await company_1.default.findByPk(companyId, {
+        attributes: ["_uuid", "package_id", "plan_expires_at", "plan_trial", "billing_cycle"], raw: true,
+    });
+    return !!company && !company.package_id && !company.plan_expires_at && !company.billing_cycle && Number(company.plan_trial) !== 1;
+};
+exports.isOwnCompany = isOwnCompany;
 /** ມື້ນີ້ຕາມເວລາລາວ "YYYY-MM-DD" */
 const todayLao = () => (0, workCalendar_1.nowLao)().format("YYYY-MM-DD");
 /** ໝົດອາຍຸແລ້ວບໍ (ໃຊ້ໄດ້ຮອດ plan_expires_at ລວມມື້ນັ້ນ) */

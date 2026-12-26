@@ -6,6 +6,7 @@ import { seedWelfareItems } from "../controllers/hr/welfareSeed";
 import { backfillDocTypes } from "../controllers/crm/crmDocTypes";
 import { backfillProjects } from "../controllers/crm/crmProjects";
 import { backfillCrmFiles } from "../controllers/crm/crmFiles";
+import { backfillContacts } from "../controllers/bansi/partnerContacts";
 import { backfillStageLogs } from "../controllers/crm/crmStages";
 import moment from "moment";
 import sequelize from "../config/database";
@@ -458,6 +459,9 @@ export const seedCompanyDefaults = async () => {
   await ensureTreasuryAccountCodes();
   await seedHrOptions();
   await seedSkills();
+  // ຄູ່ຄ້າທີ່ມີຜູ້ຕິດຕໍ່ຊື່ດຽວ (contact_person) → ຄົນທຳອິດຂອງລາຍຊື່ຜູ້ຕິດຕໍ່
+  const contacts = await backfillContacts();
+  if (contacts) console.log(`🌱 tbl_partner_contact: ${contacts} contacts`);
   // CRM: ໃບທີ່ສ້າງກ່ອນມີເສັ້ນທາງ (tbl_crm_stage_log) → ສ້າງຈາກປະຫວັດການຕິດຕາມ (ເທື່ອດຽວຕໍ່ໃບ)
   const backfilled = await backfillStageLogs();
   if (backfilled) console.log(`🌱 tbl_crm_stage_log: ${backfilled} quotes`);

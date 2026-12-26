@@ -72,7 +72,7 @@ export const getProjects = async (req: Request, res: Response) => {
     const stages = ids.length
       ? await CrmStage.findAll({ where: { project_id: { [Op.in]: ids }, removed: 0 }, order: [["sort_order", "ASC"], ["_uuid", "ASC"]], raw: true }) as any[]
       : [];
-    // ຈຳນວນໃບ = ຂອງທັງບໍລິສັດ — ສະເພາະຜູ້ທີ່ເຫັນທຸກໃບ
+    // ຈຳນວນໃບ = ສະເພາະໃບທີ່ຜູ້ໃຊ້ເຫັນໄດ້
     const counts = viewer.shared ? await quotesPerStage(ids, undefined, await visibleWhere(viewer, "all")) : new Map<number, number>();
     res.status(200).json({
       data: rows.map((r) => {

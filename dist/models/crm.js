@@ -9,12 +9,15 @@ const database_1 = __importDefault(require("../config/database"));
 const autoSync_1 = require("../utils/autoSync");
 const tenant_1 = require("../utils/tenant");
 const partner_1 = __importDefault(require("./partner"));
+const partnerContact_1 = __importDefault(require("./partnerContact"));
 const employee_1 = __importDefault(require("./employee"));
 const userModel_1 = __importDefault(require("./userModel"));
 const currencyModel_1 = __importDefault(require("./currencyModel"));
 /**
  * CRM — ໃບສະເໜີລາຄາ ແລະ ການຕິດຕາມ (controllers/crm/crmController.ts):
  * - CrmQuote: ບ່ອນຕິດຕາມເອກະສານທີ່ສົ່ງໃຫ້ລູກຄ້າ (tbl_partner — ລາຍຊື່ດຽວກັບບັນຊີລູກໜີ້).
+ *   contact_id = ຄົນທີ່ຕິດຕໍ່ໃນໃບນີ້ (PartnerContact); contact_* = ສຳເນົາຕອນເລືອກ — ສະແດງຂອງ contact_id ກ່ອນ (ແກ້ເບີໂທໃນລາຍຊື່ = ປ່ຽນທຸກໃບ),
+ *   ບໍ່ມີ contact_id = ເບີຂອງບໍລິສັດ ຫຼື ຊື່ທີ່ພິມເອງໃນໃບລຸ້ນເກົ່າ.
  *   ຕົວເອກະສານເຮັດຢູ່ນອກລະບົບ — ອັບໂຫຼດໄຟລ໌ທີ່ສົ່ງໃຫ້ລູກຄ້າມາໄວ້ (CrmQuoteFile). file_name / file_size / file_at / file_by =
  *   ໄຟລ໌ Excel ຂອງລຸ້ນເກົ່າທີ່ຂຽນໃນລະບົບ: ບໍ່ຂຽນໃໝ່ແລ້ວ, ຍົກໄປເປັນ CrmQuoteFile ຕອນເປີດ server (crmFiles.backfillCrmFiles).
  *   doc_type_id = ປະເພດເອກະສານທີ່ບໍລິສັດຕັ້ງເອງ (CrmDocType); doc_type = ເລກເກົ່າໃຫ້ app: 1 ໃບສະເໜີລາຄາ, 2 ໃບປະມູນ, 3 ໃບເກັບເງິນ, 4 ໃບສັ່ງຊື້, 9 ອື່ນໆ.
@@ -50,7 +53,9 @@ CrmQuote.init({
     _uuid: id(),
     quote_no: { type: sequelize_1.DataTypes.STRING(40), allowNull: false },
     partner_id: { type: sequelize_1.DataTypes.INTEGER, allowNull: false },
+    contact_id: sequelize_1.DataTypes.INTEGER,
     contact_name: sequelize_1.DataTypes.STRING(150),
+    contact_position: sequelize_1.DataTypes.STRING(100),
     contact_phone: sequelize_1.DataTypes.STRING(50),
     contact_email: sequelize_1.DataTypes.STRING(150),
     title: { type: sequelize_1.DataTypes.STRING(255), allowNull: false },
@@ -199,6 +204,7 @@ CrmTeamMember.init({
     ...stamps(),
 }, { sequelize: database_1.default, modelName: "CrmTeamMember", tableName: "tbl_crm_team_member", timestamps: true });
 CrmQuote.belongsTo(partner_1.default, { foreignKey: "partner_id", as: "partner", constraints: false });
+CrmQuote.belongsTo(partnerContact_1.default, { foreignKey: "contact_id", as: "contact", constraints: false });
 CrmQuote.belongsTo(CrmTeam, { foreignKey: "team_id", as: "team", constraints: false });
 CrmQuote.hasMany(CrmStageLog, { foreignKey: "quote_id", as: "stages", constraints: false });
 CrmQuote.belongsTo(CrmDocType, { foreignKey: "doc_type_id", as: "doc", constraints: false });
