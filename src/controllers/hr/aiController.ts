@@ -6,7 +6,8 @@ import AiUsage from "../../models/aiUsage";
 import { sendError } from "../bansi/bansiHelpers";
 import { aiTools, ProposedPlan } from "./aiTools";
 import { selfEmployee } from "./attendanceController";
-import { synthesize, voiceOf, VoiceError } from "./voiceController";
+import { AppLang, KIP, appLangOf, canListen, canSpeak, speak, speechText, transcribe } from "./aiSpeech";
+import { voiceOf, VoiceError } from "./voiceController";
 import { todayLao } from "./workCalendar";
 import { loadSchedule, planOf } from "./workSchedule";
 
@@ -105,10 +106,6 @@ const plansOf = (raw: unknown, today: string, isWorkday: (date: string) => boole
 
 const ERROR_MESSAGE = "ຜູ້ຊ່ວຍ AI ຕອບບໍ່ໄດ້ຕອນນີ້ — ລອງໃໝ່ອີກຄັ້ງ";
 
-/** ພາສາທີ່ພະນັກງານເລືອກໃນແອັບ (ໂປຣໄຟລ໌ → ພາສາ) — ແອັບສົ່ງມາເປັນ lang; ບໍ່ສົ່ງ (ແອັບລຸ້ນເກົ່າ) = ລາວ */
-type AppLang = "lo" | "en" | "zh";
-const appLangOf = (raw: unknown): AppLang => (raw === "en" || raw === "zh" ? raw : "lo");
-
 /** ຕອບເປັນພາສາທີ່ເລືອກ ແລະ ເອີ້ນຊື່ເມນູຕາມທີ່ແອັບສະແດງ (ຄືກັບ assets/i18n/strings.json ຂອງແອັບ) — ຢູ່ຫຼັງ cache */
 const LANG_NOTE: Record<AppLang, string> = {
   lo: "",
@@ -141,46 +138,13 @@ const REPLY_TEXT: Record<AppLang, { refused: string; tooMany: string; failed: st
   },
 };
 
-/** ເງິນກີບ ເວລາອ່ານອອກສຽງ */
-const KIP: Record<AppLang, string> = { lo: "ກີບ", en: "kip", zh: "基普" };
-
 /** ຄຳຖາມທີ່ເວົ້າ — ແອັບອ່ານຄຳຕອບເປັນສຽງ (ສ້າງສຽງ ~1 ວິ ຕໍ່ 15 ຕົວອັກສອນ) ຈຶ່ງຕ້ອງສັ້ນ */
 const spokenNote = (lang: AppLang) =>
   "The employee asked this by voice and the app will read your reply aloud. Answer in at most three short sentences (under 300 characters), " +
   `natural to listen to: no bullet lists, symbols or emoji; say amounts as numbers followed by ${KIP[lang]}. Still use the tools to get the facts. ` +
   "If the full answer is long, give the key point and say the details are on screen.";
 
-/**
- * ອ່ານຄຳຕອບເປັນສຽງພາສາລາວ — Azure AI Speech (ສຽງ lo-LA Neural): AZURE_SPEECH_KEY + AZURE_SPEECH_REGION ໃນ .env
- * (ບໍ່ມີ = ປິດ, ແອັບບໍ່ສະແດງປຸ່ມ 🔊). ໂທລະສັບບໍ່ມີສຽງອ່ານພາສາລາວໃນເຄື່ອງ ຈຶ່ງຕ້ອງອ່ານຢູ່ເຊີບເວີ
- */
-const speech = () => {
-  const key = process.env.AZURE_SPEECH_KEY;
-  return key
-    ? { key, region: process.env.AZURE_SPEECH_REGION || "southeastasia", voice: process.env.AZURE_SPEECH_VOICE || "lo-LA-KeomanyNeural" }
-    : null;
-};
-/** ຕົວອັກສອນທີ່ອ່ານໄດ້ຕໍ່ເທື່ອ (Azure / Gemini — Gemini ຊ້າ: ~450 ຕົວ ≈ 30 ວິ) / ຕໍ່ຄົນຕໍ່ມື້ */
-const MAX_SPEAK = 1500;
-const MAX_GEMINI_SPEAK = 450;
-/** ອ່ານເປັນສຽງໄດ້: Azure ຫຼື Gemini (ກະແຈດຽວກັບສຽງເຂົ້າ-ອອກວຽກ) */
-const canSpeak = () => !!speech() || !!process.env.GEMINI_API_KEY?.trim();
-
-/** ຂໍ້ຄວາມສຳລັບອ່ານ: ຕັດເຄື່ອງໝາຍລາຍການ / emoji, "₭ 1,500" → "1,500 ກີບ" (kip / 基普); ຍາວ = ຕັດທີ່ທ້າຍປະໂຫຍກ */
-const speakable = (raw: string, max: number, lang: AppLang) => {
-  const text = raw
-    .replace(/₭\s*([\d,.]+)/g, `$1 ${KIP[lang]}`)
-    .replace(/\p{Extended_Pictographic}/gu, "")
-    .replace(/[•*#_>|]/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
-  if (text.length <= max) return text;
-  const cut = text.slice(0, max);
-  const end = Math.max(cut.lastIndexOf("."), cut.lastIndexOf("!"), cut.lastIndexOf("?"), cut.lastIndexOf(":"));
-  return end > max * 0.5 ? cut.slice(0, end + 1) : cut;
-};
 const DAILY_SPEECH = Number(process.env.AI_DAILY_SPEECH_CHARS) || 20000;
-const xmlEscape = (text: string) => text.replace(/[<>&'"]/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", "'": "&apos;", '"': "&quot;" })[c]!);
 
 /**
  * POST /app/ai/chat { messages: [{ role: "user" | "assistant", content }], lang?: "lo" | "en" | "zh" } — ຄຳຕອບ { reply, plans, left }
@@ -289,9 +253,7 @@ export const aiChat = async (req: Request, res: Response) => {
  */
 export const aiSpeak = async (req: Request, res: Response) => {
   try {
-    const tts = speech();
-    const geminiKey = process.env.GEMINI_API_KEY?.trim();
-    if (!tts && !geminiKey) {
+    if (!canSpeak()) {
       res.status(503).json({ message: "ການອ່ານເປັນສຽງຍັງບໍ່ໄດ້ເປີດໃຊ້" });
       return;
     }
@@ -300,10 +262,8 @@ export const aiSpeak = async (req: Request, res: Response) => {
       res.status(self.code).json({ message: self.message });
       return;
     }
-    // Azure = ສຽງ lo-LA ອ່ານພາສາລາວເທົ່ານັ້ນ — ຄຳຕອບພາສາອື່ນໃຊ້ Gemini (ອ່ານໄດ້ທຸກພາສາ) ຖ້າມີກະແຈ
     const lang = appLangOf(req.body?.lang);
-    const azure = tts && (lang === "lo" || !geminiKey) ? tts : null;
-    const text = speakable(String(req.body?.text ?? ""), azure ? MAX_SPEAK : MAX_GEMINI_SPEAK, lang);
+    const text = speechText(String(req.body?.text ?? ""), lang);
     if (!text) {
       res.status(400).json({ message: "ບໍ່ມີຂໍ້ຄວາມໃຫ້ອ່ານ" });
       return;
@@ -313,38 +273,15 @@ export const aiSpeak = async (req: Request, res: Response) => {
       res.status(429).json({ message: "ມື້ນີ້ຟັງສຽງຄົບແລ້ວ — ອ່ານເປັນຕົວໜັງສືໄດ້ຢູ່" });
       return;
     }
-    let wav: Buffer;
-    if (!azure) {
-      // Gemini — ສຽງຍິງ / ຊາຍ ຕາມເພດ ຄືສຽງເຂົ້າ-ອອກວຽກ
-      try {
-        wav = await synthesize(text, voiceOf(self.employee.gender), geminiKey!);
-      } catch (error) {
-        if (!(error instanceof VoiceError)) throw error;
-        res.status(error.code).json({ message: error.message });
-        return;
-      }
-    } else {
-      const answer = await fetch(`https://${azure.region}.tts.speech.microsoft.com/cognitiveservices/v1`, {
-        method: "POST",
-        headers: {
-          "Ocp-Apim-Subscription-Key": azure.key,
-          "Content-Type": "application/ssml+xml",
-          "X-Microsoft-OutputFormat": "riff-24khz-16bit-mono-pcm",
-          "User-Agent": "oac-hr",
-        },
-        body: `<speak version="1.0" xml:lang="lo-LA"><voice name="${azure.voice}">${xmlEscape(text)}</voice></speak>`,
-        signal: AbortSignal.timeout(30 * 1000),
-      });
-      if (!answer.ok) {
-        console.error("❌ ai speak:", answer.status, (await answer.text()).slice(0, 200));
-        res.status(502).json({ message: "ອ່ານເປັນສຽງບໍ່ໄດ້ຕອນນີ້ — ລອງໃໝ່" });
-        return;
-      }
-      wav = Buffer.from(await answer.arrayBuffer());
-    }
+    // Gemini — ສຽງຍິງ / ຊາຍ ຕາມເພດ ຄືສຽງເຂົ້າ-ອອກວຽກ
+    const wav = await speak(text, lang, voiceOf(self.employee.gender));
     await usage.increment({ speech_chars: text.length });
     res.status(200).type("audio/wav").send(wav);
   } catch (error) {
+    if (error instanceof VoiceError) {
+      res.status(error.code).json({ message: error.message });
+      return;
+    }
     sendError(res, error, "Error in AI speak");
   }
 };
@@ -354,57 +291,13 @@ export const aiSpeak = async (req: Request, res: Response) => {
 /** ສຽງຄຳຖາມ — ຢູ່ໃນໜ່ວຍຄວາມຈຳເທົ່ານັ້ນ (ບໍ່ບັນທຶກລົງດິສ); WAV 16 kHz ຂອງແອັບ ~60 ວິ ≈ 2MB */
 export const voiceQuestionUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 4 * 1024 * 1024 } }).single("audio");
 
-/** Gemini ທີ່ຟັງພາສາລາວໄດ້ — ລອງຕາມລຳດັບ (ຄົນໃຊ້ຫຼາຍ 503 / ໂຄຕ້າ 429 = ລອງອັນຕໍ່ໄປ); ປ່ຽນໄດ້ດ້ວຍ GEMINI_STT_MODELS */
-const STT_MODELS = (process.env.GEMINI_STT_MODELS || "gemini-3.5-flash-lite,gemini-flash-lite-latest,gemini-3.8-flash")
-  .split(",")
-  .map((m) => m.trim())
-  .filter(Boolean);
-
-/** ບໍ່ບອກໃຫ້ຊັດ = Gemini ຂຽນສຽງລາວເປັນອັກສອນໄທ */
-const STT_PROMPT =
-  "ຖອດຄວາມສຽງນີ້ເປັນຕົວໜັງສື. The speaker speaks Lao (ພາສາລາວ). Write exactly what is said using the LAO alphabet " +
-  "(Unicode block U+0E80–U+0EFF, e.g. ກ ຂ ຄ ງ ຈ ສ ຊ ຍ ດ ຕ ຖ ທ ນ ບ ປ ຜ ຝ ພ ຟ ມ ຢ ຣ ລ ວ ຫ ອ ຮ), like normal Lao writing without spaces between words. " +
-  "English words or numbers may stay as spoken. Never use Thai letters (U+0E00–U+0E7F). " +
-  "Output only the spoken words, no quotes or notes. If there is no speech, output nothing.";
-
-/** ແອັບພາສາອື່ນ = ສ່ວນຫຼາຍເວົ້າພາສານັ້ນ (ແຕ່ອາດເວົ້າລາວ) */
-const sttPrompt = (lang: AppLang) =>
-  lang === "lo"
-    ? STT_PROMPT
-    : `Transcribe this audio. The speaker uses the app in ${lang === "en" ? "English" : "Simplified Chinese"} and most likely speaks ` +
-      `${lang === "en" ? "English" : "Mandarin Chinese"}, but may speak Lao. Write exactly what is said: English in Latin letters, ` +
-      "Chinese in simplified characters, Lao in the LAO alphabet (Unicode block U+0E80–U+0EFF, never Thai letters U+0E00–U+0E7F). " +
-      "Output only the spoken words, no quotes or notes. If there is no speech, output nothing.";
-
-/** ອັກສອນໄທທີ່ຫຼຸດມາ → ລາວ (ສ່ວນຫຼາຍຕຳແໜ່ງຂະໜານກັນ +0x80; ຕົວທີ່ລາວບໍ່ມີ = ຕົວທີ່ອອກສຽງຄືກັນ) */
-const THAI_ONLY: Record<string, string> = {
-  "ฃ": "ຂ", "ฅ": "ຄ", "ฆ": "ຄ", "ซ": "ຊ", "ฌ": "ຊ", "ฉ": "ສ", "ญ": "ຍ", "ฎ": "ດ", "ฏ": "ຕ", "ฐ": "ຖ", "ฑ": "ທ",
-  "ฒ": "ທ", "ณ": "ນ", "ธ": "ທ", "ภ": "ພ", "ศ": "ສ", "ษ": "ສ", "ฬ": "ລ", "ฤ": "ລຶ", "ฦ": "ລື", "ฯ": "ຯ",
-};
-const LAO_ASSIGNED = /[\u0E81\u0E82\u0E84\u0E86-\u0E8A\u0E8C-\u0EA3\u0EA5\u0EA7-\u0EBD\u0EC0-\u0EC4\u0EC6\u0EC8-\u0ECE\u0ED0-\u0ED9]/;
-const thaiToLao = (text: string) =>
-  text.replace(/[\u0E00-\u0E7F]/g, (c) => {
-    if (THAI_ONLY[c]) return THAI_ONLY[c];
-    const lao = String.fromCharCode(c.charCodeAt(0) + 0x80);
-    return LAO_ASSIGNED.test(lao) ? lao : c;
-  });
-
-/** ຂໍ້ຄວາມທີ່ຟັງໄດ້ → ອັກສອນລາວ, ບໍ່ມີຍະຫວ່າງລະຫວ່າງຄຳລາວ (Gemini ມັກແຍກທຸກຄຳ ຫຼື ໃສ່ zero-width space) */
-const tidyTranscript = (text: string) =>
-  thaiToLao(text)
-    .replace(/["“”\u200B\u200C\uFEFF]/g, "")
-    .replace(/([\u0E80-\u0EFF])[ \t]+(?=[\u0E80-\u0EFF])/g, "$1")
-    .replace(/\s+/g, " ")
-    .trim();
-
 /**
  * POST /app/ai/transcribe (multipart: audio, lang?) — ສຽງຄຳຖາມ (ລາວ / ອັງກິດ / ຈີນ ຕາມພາສາຂອງແອັບ) → { text } ແລ້ວແອັບສົ່ງຕໍ່ໃຫ້ /app/ai/chat ເລີຍ.
  * ໃຊ້ GEMINI_API_KEY ດຽວກັບສຽງເວົ້າ (voiceController); ບໍ່ມີ = ປິດ (503)
  */
 export const aiTranscribe = async (req: Request, res: Response) => {
   try {
-    const key = process.env.GEMINI_API_KEY?.trim();
-    if (!key) {
+    if (!canListen()) {
       res.status(503).json({ message: "ການຖາມດ້ວຍສຽງຍັງບໍ່ໄດ້ເປີດໃຊ້ — ພິມແທນໄດ້" });
       return;
     }
@@ -419,43 +312,13 @@ export const aiTranscribe = async (req: Request, res: Response) => {
       return;
     }
     // ພາສາຂອງແອັບ (ຟີວ lang ໃນຟອມ multipart)
-    const lang = appLangOf(req.body?.lang);
-    const mime = file.mimetype?.startsWith("audio/") ? file.mimetype : "audio/wav";
-    const audio = file.buffer.toString("base64");
-    let failed = 502;
-    for (const model of STT_MODELS) {
-      const answer = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
-        method: "POST",
-        headers: { "x-goog-api-key": key, "Content-Type": "application/json" },
-        body: JSON.stringify({
-          contents: [{ role: "user", parts: [{ inline_data: { mime_type: mime, data: audio } }, { text: sttPrompt(lang) }] }],
-          generationConfig: { temperature: 0 },
-        }),
-        signal: AbortSignal.timeout(30 * 1000),
-      }).catch(() => null);
-      if (!answer) {
-        failed = 504;
-        continue;
-      }
-      // ຄົນໃຊ້ຫຼາຍ / ໂຄຕ້າ / ລຸ້ນຖືກເອົາອອກ = ລອງລຸ້ນຕໍ່ໄປ
-      if ([404, 429, 500, 503].includes(answer.status)) {
-        failed = answer.status === 429 ? 429 : 502;
-        continue;
-      }
-      if (!answer.ok) {
-        console.error("❌ ai transcribe:", model, answer.status, (await answer.text()).slice(0, 300));
-        break;
-      }
-      const data: any = await answer.json();
-      const text = (data?.candidates?.[0]?.content?.parts ?? [])
-        .filter((p: any) => !p?.thought)
-        .map((p: any) => String(p?.text ?? ""))
-        .join("");
-      res.status(200).json({ text: tidyTranscript(text).slice(0, MAX_USER_TEXT) });
+    const text = await transcribe(file.buffer, file.mimetype, appLangOf(req.body?.lang));
+    res.status(200).json({ text: text.slice(0, MAX_USER_TEXT) });
+  } catch (error) {
+    if (error instanceof VoiceError) {
+      res.status(error.code).json({ message: error.message });
       return;
     }
-    res.status(failed === 429 ? 429 : 502).json({ message: "ຟັງສຽງບໍ່ໄດ້ຕອນນີ້ — ລອງໃໝ່ ຫຼື ພິມແທນ" });
-  } catch (error) {
     sendError(res, error, "Error in AI transcribe");
   }
 };

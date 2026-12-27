@@ -73,6 +73,8 @@ export const AI_SOURCES: AiSource[] = [
   // ---------------- ບັນຊີຄູ່ (GL)
   { key: "chart_of_accounts", label: "ຜັງບັນຊີ", module: "accounting", menus: GL, method: "GET", path: "/chart-account/fetch",
     about: "Chart of accounts ordered by code with all-time debit / credit totals and linked roles." },
+  { key: "posting_accounts", label: "ບັນຊີທີ່ລົງລາຍການໄດ້", module: "accounting", menus: ["/account/journal", ...GL], method: "GET", path: "/chart-account/fetch",
+    about: "The accounts a journal voucher can be posted to (active, not header accounts), one per line: code | name | group. Read this before draft_journal. params: code? (codes starting with this, e.g. 62), search? (a word in the name)." },
   { key: "gl_balances", label: "ຍອດບັນຊີ (ງົບທົດລອງ)", module: "accounting", menus: GL, method: "POST", path: "/gl/balances",
     about: `Double-entry balances in LAK per account (code, name, group asset / liability / equity / revenue / expense): opening (before start_date), debit and credit in the range, closing; plus revenue, expense and profit totals of the range. The basis of the trial balance, income statement and balance sheet. ${DATES}; leave out start_date for balances as at end_date.` },
   { key: "gl_ledger", label: "ປຶ້ມບັນຊີໃຫຍ່", module: "accounting", menus: ["/account/ledger"], method: "POST", path: "/gl/ledger",
@@ -115,6 +117,8 @@ export const AI_SOURCES: AiSource[] = [
   // ---------------- HR
   { key: "employees", label: "ພະນັກງານ", module: "hr", menus: ["/hr/employees"], method: "GET", path: "/employee/fetch",
     about: "All employees with code, name, department, position, branch, work status (1 working), hire date, contact. Salaries are left out unless the user may see payroll." },
+  { key: "people", label: "ລາຍຊື່ພະນັກງານ", module: "hr", menus: [...HR_BASE, "/hr/meetings", "/crm/quotations"], method: "GET", path: "/employee/fetch",
+    about: "Short list of working employees, one per line: _uuid | code | name | department | position | branch. Use it to find a person's _uuid. params: search? (part of a name or code)." },
   { key: "employee_summary", label: "ສະຫຼຸບພະນັກງານ", module: "hr", menus: ["/hr/employees"], method: "GET", path: "/employee/summary/:id", base64Id: true,
     about: "One employee across modules: outstanding advance, leave days left this year, pending requests, latest paid salary. params: id (employees _uuid)." },
   { key: "expiring_documents", label: "ເອກະສານໃກ້ໝົດອາຍຸ", module: "hr", menus: ["/hr/employees"], method: "GET", path: "/employee/expiring",
@@ -137,6 +141,10 @@ export const AI_SOURCES: AiSource[] = [
     about: "Leave types with paid flag and yearly / per-request limits." },
   { key: "missed_scans", label: "ແຈ້ງລືມສະແກນ", module: "hr", menus: ["/hr/attendance"], method: "POST", path: "/correction/fetch",
     about: "Forgotten-scan requests of the year with status. params: year?, status?." },
+  { key: "ot_requests", label: "ຄຳຂໍ OT", module: "hr", menus: ["/hr/attendance"], method: "POST", path: "/overtime/request/fetch",
+    about: "Overtime requests sent from the staff app with status and approval stage. params: status? (1 pending, 2 approved, 3 rejected), year?." },
+  { key: "shifts", label: "ກະ", module: "hr", menus: ["/hr/attendance", "/hr/employees"], method: "GET", path: "/shift/fetch",
+    about: "Work shifts with their times." },
   { key: "overtime", label: "ລ່ວງເວລາ (OT)", module: "hr", menus: ["/hr/attendance"], method: "POST", path: "/overtime/fetch",
     about: "Overtime of a month with hours by type and estimated pay, plus a per-person summary. params: period (YYYY-MM, required), employee_id?." },
   { key: "holidays", label: "ວັນພັກ", module: "hr", menus: null, method: "GET", path: "/holiday/fetch",
@@ -161,6 +169,8 @@ export const AI_SOURCES: AiSource[] = [
     about: "Assigned tasks with status (1 pending, 2 doing, 3 done), priority, assignees, due date, checklist progress, plus a summary (total, pending, doing, done, overdue). params: archived? (1 = archived only)." },
   { key: "meetings", label: "ການປະຊຸມ", module: "hr", menus: ["/hr/meetings"], method: "GET", path: "/meeting/fetch",
     about: "Every meeting of the company in a date range (default: last 30 to next 60 days, at most 1 year): title, date, time, room / place, chair, state (upcoming, due = planned time reached but nobody pressed open yet, live = opened and not closed, ended, cancelled), actual_start / actual_end (real times it was opened / closed; may be before or after the planned start_time / end_time), how many accepted / declined / have not answered, attended / late / absent / on leave, and minutes_status (1 draft, 2 waiting for the chair, 3 approved). Private meetings the user is not part of show only the time and attendance. The minutes text is not included: open the meetings window for it. params: from?, to? (YYYY-MM-DD)." },
+  { key: "meeting_rooms", label: "ຫ້ອງປະຊຸມ", module: "hr", menus: ["/hr/meetings"], method: "GET", path: "/meeting/room",
+    about: "Meeting rooms with branch and how many meetings are booked." },
   { key: "movements", label: "ການເຄື່ອນໄຫວພະນັກງານ", module: "hr", menus: ["/hr/movements"], method: "GET", path: "/movement/fetch",
     about: "Employee movements (promotion, transfer, salary change …) with status and effective date. params: status?, employee_id?." },
   { key: "system_users", label: "ຜູ້ໃຊ້ລະບົບ", module: "hr", menus: ["/hr"], method: "POST", path: "/user/fetch",
@@ -193,7 +203,7 @@ export const AI_SOURCES: AiSource[] = [
     about: "Quotation totals per status and currency, follow-ups due, 12-month win rate, per salesperson. params: scope? (mine | all)." },
   { key: "crm_quotes", label: "ໃບສະເໜີລາຄາ", module: "hr", menus: ["/crm/quotations"], method: "GET", path: "/crm/quote/fetch",
     about: "Quotations the user can see with status (1 draft, 2 following, 3 won, 4 lost, 5 on hold), customer, amount, next follow-up. params: scope? (mine | all), status?, partner_id?." },
-  { key: "crm_quote_detail", label: "ລາຍລະອຽດໃບສະເໜີລາຄາ", module: "hr", menus: ["/crm/quotations"], method: "GET", path: "/crm/quote/:id",
+  { key: "crm_quote_detail", label: "ລາຍລະອຽດໃບສະເໜີລາຄາ", module: "hr", menus: ["/crm/quotations"], method: "GET", path: "/crm/quote/:id", base64Id: true,
     about: "One quotation with lines, followers and the follow-up activity log. params: id (crm_quotes _uuid)." },
 
   // ---------------- ຂອງຂ້ອຍ (ບັນຊີທີ່ຜູກກັບພະນັກງານ)

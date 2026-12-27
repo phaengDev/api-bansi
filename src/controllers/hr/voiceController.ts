@@ -69,7 +69,8 @@ export class VoiceError extends Error {
   }
 }
 
-export const synthesize = async (text: string, voice: string, key: string): Promise<Buffer> => {
+/** ຂໍສຽງຈາກ Gemini; stream = ສົ່ງມາເປັນທ່ອນ (SSE) — ສຽງເລີ່ມອອກກ່ອນສ້າງຈົບ */
+const requestSpeech = async (text: string, voice: string, key: string, stream: boolean, signal: AbortSignal): Promise<globalThis.Response> => {
   let answer: globalThis.Response;
   try {
     answer = await fetch(API, {
@@ -80,8 +81,9 @@ export const synthesize = async (text: string, voice: string, key: string): Prom
         input: [{ type: "user_input", content: [{ type: "text", text }] }],
         response_format: { type: "audio" },
         generation_config: { speech_config: [{ voice }] },
+        ...(stream ? { stream: true } : {}),
       }),
-      signal: AbortSignal.timeout(30 * 1000),
+      signal,
     });
   } catch {
     throw new VoiceError(504, "ສ້າງສຽງບໍ່ທັນ — ລອງໃໝ່");
@@ -92,6 +94,11 @@ export const synthesize = async (text: string, voice: string, key: string): Prom
     throw new VoiceError(503, "ກະແຈສຽງເວົ້າໃຊ້ບໍ່ໄດ້ — ຕິດຕໍ່ HR");
   }
   if (!answer.ok) throw new VoiceError(502, "ສ້າງສຽງບໍ່ສຳເລັດ — ລອງໃໝ່");
+  return answer;
+};
+
+export const synthesize = async (text: string, voice: string, key: string): Promise<Buffer> => {
+  const answer = await requestSpeech(text, voice, key, false, AbortSignal.timeout(30 * 1000));
   const data: any = await answer.json();
   const audio = (data?.steps ?? [])
     .filter((s: any) => s?.type === "model_output")
@@ -102,6 +109,26 @@ export const synthesize = async (text: string, voice: string, key: string): Prom
   const bytes = Buffer.from(audio.data, "base64");
   return bytes.subarray(0, 4).toString() === "RIFF" ? bytes : wavOf(bytes);
 };
+
+/** ຄືກັບ synthesize ແຕ່ສົ່ງສຽງອອກເປັນທ່ອນ ທັນທີທີ່ໄດ້ (PCM 16-bit, 24 kHz, ຊ່ອງດຽວ — ບໍ່ມີຫົວ WAV) */
+export async function* synthesizeStream(text: string, voice: string, key: string, signal: AbortSignal): AsyncGenerator<Buffer> {
+  const answer = await requestSpeech(text, voice, key, true, signal);
+  const reader = answer.body!.pipeThrough(new TextDecoderStream()).getReader();
+  let buffer = "";
+  for (;;) {
+    const { value, done } = await reader.read();
+    buffer += value ?? "";
+    const events = buffer.split(/\r?\n\r?\n/);
+    buffer = done ? "" : events.pop() ?? "";
+    for (const event of events) {
+      const data = event.split(/\r?\n/).filter((line) => line.startsWith("data:")).map((line) => line.slice(5)).join("").trim();
+      if (!data || data === "[DONE]") continue;
+      const delta = JSON.parse(data)?.delta;
+      if (delta?.type === "audio" && delta.data) yield Buffer.from(delta.data, "base64");
+    }
+    if (done) return;
+  }
+}
 
 /** ຄຳຂໍທີ່ກຳລັງສ້າງປະໂຫຍກດຽວກັນ — ລໍຖ້າອັນດຽວກັນ ບໍ່ເອີ້ນ Gemini ຊ້ຳ */
 const pending = new Map<string, Promise<Buffer>>();

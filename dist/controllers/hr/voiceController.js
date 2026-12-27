@@ -4,6 +4,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
 };
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.getAttendanceVoice = exports.synthesize = exports.VoiceError = exports.voiceOf = exports.durationText = void 0;
+exports.synthesizeStream = synthesizeStream;
 const crypto_1 = __importDefault(require("crypto"));
 const fs_1 = __importDefault(require("fs"));
 const path_1 = __importDefault(require("path"));
@@ -67,7 +68,8 @@ class VoiceError extends Error {
     }
 }
 exports.VoiceError = VoiceError;
-const synthesize = async (text, voice, key) => {
+/** ຂໍສຽງຈາກ Gemini; stream = ສົ່ງມາເປັນທ່ອນ (SSE) — ສຽງເລີ່ມອອກກ່ອນສ້າງຈົບ */
+const requestSpeech = async (text, voice, key, stream, signal) => {
     let answer;
     try {
         answer = await fetch(API, {
@@ -78,8 +80,9 @@ const synthesize = async (text, voice, key) => {
                 input: [{ type: "user_input", content: [{ type: "text", text }] }],
                 response_format: { type: "audio" },
                 generation_config: { speech_config: [{ voice }] },
+                ...(stream ? { stream: true } : {}),
             }),
-            signal: AbortSignal.timeout(30 * 1000),
+            signal,
         });
     }
     catch {
@@ -93,6 +96,10 @@ const synthesize = async (text, voice, key) => {
     }
     if (!answer.ok)
         throw new VoiceError(502, "ສ້າງສຽງບໍ່ສຳເລັດ — ລອງໃໝ່");
+    return answer;
+};
+const synthesize = async (text, voice, key) => {
+    const answer = await requestSpeech(text, voice, key, false, AbortSignal.timeout(30 * 1000));
     const data = await answer.json();
     const audio = (data?.steps ?? [])
         .filter((s) => s?.type === "model_output")
@@ -105,6 +112,28 @@ const synthesize = async (text, voice, key) => {
     return bytes.subarray(0, 4).toString() === "RIFF" ? bytes : wavOf(bytes);
 };
 exports.synthesize = synthesize;
+/** ຄືກັບ synthesize ແຕ່ສົ່ງສຽງອອກເປັນທ່ອນ ທັນທີທີ່ໄດ້ (PCM 16-bit, 24 kHz, ຊ່ອງດຽວ — ບໍ່ມີຫົວ WAV) */
+async function* synthesizeStream(text, voice, key, signal) {
+    const answer = await requestSpeech(text, voice, key, true, signal);
+    const reader = answer.body.pipeThrough(new TextDecoderStream()).getReader();
+    let buffer = "";
+    for (;;) {
+        const { value, done } = await reader.read();
+        buffer += value ?? "";
+        const events = buffer.split(/\r?\n\r?\n/);
+        buffer = done ? "" : events.pop() ?? "";
+        for (const event of events) {
+            const data = event.split(/\r?\n/).filter((line) => line.startsWith("data:")).map((line) => line.slice(5)).join("").trim();
+            if (!data || data === "[DONE]")
+                continue;
+            const delta = JSON.parse(data)?.delta;
+            if (delta?.type === "audio" && delta.data)
+                yield Buffer.from(delta.data, "base64");
+        }
+        if (done)
+            return;
+    }
+}
 /** ຄຳຂໍທີ່ກຳລັງສ້າງປະໂຫຍກດຽວກັນ — ລໍຖ້າອັນດຽວກັນ ບໍ່ເອີ້ນ Gemini ຊ້ຳ */
 const pending = new Map();
 /** ສຽງຂອງປະໂຫຍກ — ມີໃນ cache = ອ່ານໄຟລ໌, ບໍ່ມີ = ສ້າງແລ້ວບັນທຶກ */

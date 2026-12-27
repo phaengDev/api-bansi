@@ -115,6 +115,8 @@ import { getCompany, saveCompany, getScanQr, saveScanQr, resolveMapLink, saveUni
 import { appLogin, changeAppPassword, requestAppOtp, verifyAppOtp } from "../controllers/hr/appAuthController";
 import { aiChat, aiSpeak, aiTranscribe, voiceQuestionUpload } from "../controllers/hr/aiController";
 import { getWebAiStatus, webAiChat } from "../controllers/ai/webAiController";
+import { webAiUpload } from "../controllers/ai/webAiFiles";
+import { webAiSpeak, webAiTranscribe } from "../controllers/ai/webAiSpeech";
 import { getAttendanceVoice } from "../controllers/hr/voiceController";
 import { apkUpload, createAppRelease, deleteAppRelease, getAppReleases, getLatestAppRelease, ownCompanyOnly, requireReleaseKey, saveIphoneLink } from "../controllers/hr/appReleaseController";
 import { addMyWorkPlanProgress, createMyWorkPlan, deleteMyWorkPlan, getMyWorkPlan, getMyWorkPlans, updateMyWorkPlan } from "../controllers/hr/myWorkPlanController";
@@ -305,7 +307,9 @@ router.get("/menu/all", getAllMainMenus);
 // ================= ຜູ້ຊ່ວຍ AI ຂອງໜ້າເວັບ (Claude) — ວິທີໃຊ້ລະບົບ + ຖາມ / ສະຫຼຸບຂໍ້ມູນຂອງບໍລິສັດຕົນເອງ (ອ່ານຢ່າງດຽວ,
 // ຜ່ານ API ດ້ວຍ token ຂອງຄົນຖາມ ແລະ ສະເພາະເມນູທີ່ມີສິດ); token app ພະນັກງານເຂົ້າບໍ່ໄດ້ (ບໍ່ແມ່ນ /me)
 router.get("/ai/status", getWebAiStatus);
-router.post("/ai/chat", webAiChat);
+router.post("/ai/chat", webAiUpload, webAiChat);
+router.post("/ai/speak", webAiSpeak);
+router.post("/ai/transcribe", voiceQuestionUpload, webAiTranscribe);
 
 // ================= ປະຫວັດການແກ້ໄຂ / ຍົກເລີກ / ລຶບ (ເລື່ອງສຳຄັນ) — ສະເພາະຜູ້ມີສິດເມນູ ຕັ້ງຄ່າຂໍ້ມູນພື້ນຖານ
 router.get("/audit/fetch", requireMenu(USER_ADMIN_MENU_PATH, "ທ່ານບໍ່ມີສິດເບິ່ງປະຫວັດການແກ້ໄຂ"), getAuditLogs);

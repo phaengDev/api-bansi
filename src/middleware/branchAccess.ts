@@ -34,7 +34,7 @@ const SHARED: Rule[] = [
   ["GET", /^\/org\/chart$/],
   ["GET", /^\/employee\/option$/],
   ["GET", /^\/ai\/status$/],
-  ["POST", /^\/ai\/chat$/],
+  ["POST", /^\/ai\/(?:chat|speak|transcribe)$/],
   // ບັນຊີຂອງຕົນເອງ (ລະຫັດຜ່ານ) — ຂອງຄົນອື່ນຕ້ອງມີເມນູ /hr (userController ກວດເອງ)
   ["PUT", /^\/user\/password\/[^/]+$/],
 ];
