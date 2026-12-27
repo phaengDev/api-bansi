@@ -3,7 +3,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.chatFilesOf = exports.FileError = exports.webAiUpload = exports.MAX_FILE_TOKENS = void 0;
+exports.chatTurnsOf = exports.chatFilesOf = exports.FileError = exports.webAiUpload = exports.MAX_FILE_TOKENS = void 0;
 const multer_1 = __importDefault(require("multer"));
 const MB = 1024 * 1024;
 const MAX_FILE = 10 * MB;
@@ -103,3 +103,40 @@ const chatFilesOf = (req) => {
     return out;
 };
 exports.chatFilesOf = chatFilesOf;
+/**
+ * ບົດສົນທະນາທີ່ໜ້າເວັບ / ແອັບສົ່ງມາ → ຂໍ້ຄວາມຂອງ Claude (ໄຟລ໌ຢູ່ກ່ອນຂໍ້ຄວາມຂອງຜູ້ໃຊ້): ເລີ່ມ ແລະ ຈົບດ້ວຍ user.
+ * null = ບໍ່ມີຄຳຖາມ. limits = ຈຳນວນຂໍ້ຄວາມຫຼ້າສຸດ ແລະ ຕົວອັກສອນຕໍ່ຂໍ້ຄວາມ
+ */
+const chatTurnsOf = (raw, files, limits) => {
+    if (!Array.isArray(raw) || !raw.length)
+        return null;
+    const turns = raw.slice(-limits.turns).map((m) => ({
+        role: m?.role === "assistant" ? "assistant" : "user",
+        content: String(m?.content ?? "").trim().slice(0, m?.role === "assistant" ? limits.assistant : limits.user),
+        files: m?.role === "assistant" || !Array.isArray(m?.files) ? [] : m.files.flatMap((file) => files.get(String(file?.id)) ?? []),
+    }));
+    while (turns.length && turns[0].role !== "user")
+        turns.shift();
+    if (!turns.length || turns[turns.length - 1].role !== "user" || turns.some((t) => !t.content && !t.files.length))
+        return null;
+    // ສອງຂໍ້ຄວາມຕິດກັນ ບົດບາດດຽວກັນ (ຄຳຕອບເກົ່າຜິດພາດ) — ລວມເປັນອັນດຽວ
+    const merged = turns.reduce((out, turn) => {
+        const blocks = [
+            ...turn.files.flatMap((file) => file.blocks),
+            { type: "text", text: turn.content || "(the user attached this without writing anything)" },
+        ];
+        const last = out[out.length - 1];
+        if (last && last.role === turn.role)
+            last.content.push(...blocks);
+        else
+            out.push({ role: turn.role, content: blocks });
+        return out;
+    }, []);
+    // ໄຟລ໌ໃຫຍ່ — cache ໄວ້ທີ່ຄຳຖາມສຸດທ້າຍທີ່ມີໄຟລ໌: ຖາມຕໍ່ກ່ຽວກັບໄຟລ໌ເດີມ ບໍ່ຈ່າຍຄ່າອ່ານເຕັມອີກ
+    const holder = merged.filter((turn) => turn.content.some((block) => block.type !== "text")).pop();
+    const lastBlock = holder?.content[holder.content.length - 1];
+    if (lastBlock?.type === "text")
+        lastBlock.cache_control = { type: "ephemeral" };
+    return merged;
+};
+exports.chatTurnsOf = chatTurnsOf;

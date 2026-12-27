@@ -12,6 +12,7 @@ const company_1 = __importDefault(require("../../models/company"));
 const permission_1 = require("../../middleware/permission");
 const session_1 = require("../../queries/session");
 const bansiHelpers_1 = require("../bansi/bansiHelpers");
+const aiSpeech_1 = require("../hr/aiSpeech");
 const aiTools_1 = require("../hr/aiTools");
 const workCalendar_1 = require("../hr/workCalendar");
 const menuController_1 = require("../menuController");
@@ -115,38 +116,7 @@ const RIGHT_NAMES = { creates: "create", updates: "edit", deletes: "delete" };
 const WEEKDAYS = ["ອາທິດ", "ຈັນ", "ອັງຄານ", "ພຸດ", "ພະຫັດ", "ສຸກ", "ເສົາ"];
 const LANGS = { la: "Lao", en: "English", cn: "Chinese" };
 /** ບົດສົນທະນາຈາກໜ້າເວັບ — ສະລັບ user / assistant, ເລີ່ມ ແລະ ຈົບດ້ວຍ user. ໄຟລ໌ຢູ່ກ່ອນຂໍ້ຄວາມຂອງຄົນທີ່ແນບ */
-const historyOf = (raw, files) => {
-    if (!Array.isArray(raw) || !raw.length)
-        return null;
-    const turns = raw.slice(-MAX_TURNS).map((m) => ({
-        role: m?.role === "assistant" ? "assistant" : "user",
-        content: String(m?.content ?? "").trim().slice(0, m?.role === "assistant" ? MAX_ASSISTANT_TEXT : MAX_USER_TEXT),
-        files: m?.role === "assistant" || !Array.isArray(m?.files) ? [] : m.files.flatMap((file) => files.get(String(file?.id)) ?? []),
-    }));
-    while (turns.length && turns[0].role !== "user")
-        turns.shift();
-    if (!turns.length || turns[turns.length - 1].role !== "user" || turns.some((t) => !t.content && !t.files.length))
-        return null;
-    // ສອງຂໍ້ຄວາມຕິດກັນ ບົດບາດດຽວກັນ (ຄຳຕອບເກົ່າຜິດພາດ) — ລວມເປັນອັນດຽວ
-    const merged = turns.reduce((out, turn) => {
-        const blocks = [
-            ...turn.files.flatMap((file) => file.blocks),
-            { type: "text", text: turn.content || "(the user attached this without writing anything)" },
-        ];
-        const last = out[out.length - 1];
-        if (last && last.role === turn.role)
-            last.content.push(...blocks);
-        else
-            out.push({ role: turn.role, content: blocks });
-        return out;
-    }, []);
-    // ໄຟລ໌ໃຫຍ່ — cache ໄວ້ທີ່ຄຳຖາມສຸດທ້າຍທີ່ມີໄຟລ໌: ຖາມຕໍ່ກ່ຽວກັບໄຟລ໌ເດີມ ບໍ່ຈ່າຍຄ່າອ່ານເຕັມອີກ
-    const holder = merged.filter((turn) => turn.content.some((block) => block.type !== "text")).pop();
-    const lastBlock = holder?.content[holder.content.length - 1];
-    if (lastBlock?.type === "text")
-        lastBlock.cache_control = { type: "ephemeral" };
-    return merged;
-};
+const historyOf = (raw, files) => (0, webAiFiles_1.chatTurnsOf)(raw, files, { turns: MAX_TURNS, user: MAX_USER_TEXT, assistant: MAX_ASSISTANT_TEXT });
 const accessOf = async (userId, companyId) => {
     const [{ menus, all }, plan] = await Promise.all([(0, menuController_1.allowedMenusOf)(userId), companyId ? (0, plans_1.planOf)(companyId) : null]);
     const open = menus.filter((menu) => !menu.locked);
@@ -451,10 +421,12 @@ const getWebAiStatus = async (req, res) => {
 };
 exports.getWebAiStatus = getWebAiStatus;
 /**
- * POST /ai/chat { messages: [{ role, content, files? }], lang?, voice? } (ມີໄຟລ໌ = multipart — webAiUpload) — ຕອບເປັນ NDJSON (ແຕ່ລະແຖວ = event):
+ * POST /ai/chat { messages: [{ role, content, files? }], lang?, voice?, written? } (ມີໄຟລ໌ = multipart — webAiUpload) — ຕອບເປັນ NDJSON (ແຕ່ລະແຖວ = event):
  * { type: "step", label } ກຳລັງອ່ານຂໍ້ມູນ, { type: "open", window, rail, tab, label } ເປີດໜ້າຕ່າງ,
  * { type: "action", action } ບັດລາຍການລໍຖ້າຢືນຢັນ, { type: "text", delta } ຄຳຕອບທີ່ກຳລັງຂຽນ, { type: "reset" } ລຶບຂໍ້ຄວາມຂອງຮອບນີ້
- * (AI ໄປອ່ານຂໍ້ມູນຕໍ່), ສຸດທ້າຍ { type: "reply", reply, left } ຫຼື { type: "error", message }.
+ * (AI ໄປອ່ານຂໍ້ມູນຕໍ່), ສຸດທ້າຍ { type: "reply", reply, left, written } ຫຼື { type: "error", message }.
+ * voice = ຖາມດ້ວຍສຽງ ຕອບດ້ວຍສຽງ; written (ກັບ voice) = ໜ້າເວັບສະແດງເປັນຂໍ້ຄວາມໄດ້ ຖ້າຜູ້ໃຊ້ຂໍໃນສຽງ → reply ມີ written: true
+ * (ຄຳຕອບທີ່ຈະອ່ານເປັນສຽງ ບໍ່ມີ event text).
  * ຜິດພາດກ່ອນເລີ່ມ (ບໍ່ມີກະແຈ / ຄຳຖາມວ່າງ / ຄົບຈຳນວນ) = JSON ທຳມະດາ + status
  */
 const webAiChat = async (req, res) => {
@@ -485,6 +457,7 @@ const webAiChat = async (req, res) => {
             return;
         }
         const spoken = req.body?.voice === true;
+        const canWrite = spoken && req.body?.written === true;
         const lang = ["la", "en", "cn"].includes(req.body?.lang) ? String(req.body.lang) : "la";
         const today = (0, workCalendar_1.todayLao)();
         const usage = await usageOf(account.user_uuid, today);
@@ -497,7 +470,7 @@ const webAiChat = async (req, res) => {
             return;
         }
         const access = await accessOf(account.user_uuid, req.companyId);
-        const context = [await contextOf(req, account, access, today, lang), spoken ? SPOKEN_NOTE : ""].filter(Boolean).join("\n\n");
+        const context = [await contextOf(req, account, access, today, lang), spoken ? SPOKEN_NOTE : "", canWrite ? aiSpeech_1.WRITTEN_NOTE : ""].filter(Boolean).join("\n\n");
         // ເລີ່ມສົ່ງເປັນສາຍ — Nginx / proxy ບໍ່ໃຫ້ກັກໄວ້
         res.status(200);
         res.setHeader("Content-Type", "application/x-ndjson; charset=utf-8");
@@ -567,9 +540,21 @@ const webAiChat = async (req, res) => {
             }, { signal: controller.signal });
             for await (const stream of runner) {
                 let wrote = false;
+                // ຂໍ້ຄວາມສຽງ: ຮູ້ວ່າຕອບເປັນຕົວໜັງສື ກໍ່ຕໍ່ເມື່ອເຫັນ [TEXT] — ກ່ອນນັ້ນບໍ່ສົ່ງ
+                let shown = !canWrite;
+                let head = "";
                 stream.on("text", (delta) => {
                     wrote = true;
-                    emit({ type: "text", delta });
+                    if (shown)
+                        return emit({ type: "text", delta });
+                    head += delta;
+                    if (!aiSpeech_1.WRITTEN.test(head))
+                        return;
+                    const start = head.replace(aiSpeech_1.WRITTEN, "");
+                    if (!start)
+                        return;
+                    shown = true;
+                    emit({ type: "text", delta: start });
                 });
                 const message = await stream.finalMessage();
                 final = message;
@@ -596,14 +581,17 @@ const webAiChat = async (req, res) => {
         await row.increment({ requests: 1, input_tokens: spent.input, output_tokens: spent.output });
         const left = Math.max(0, usage.left - 1);
         let reply;
+        let written = false;
         if (!final || final.stop_reason === "refusal")
             reply = REFUSED;
         else {
-            const text = final.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("").trim();
+            const said = final.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("").trim();
+            written = canWrite && aiSpeech_1.WRITTEN.test(said);
+            const text = written ? said.replace(aiSpeech_1.WRITTEN, "") : said;
             // ຮອບໝົດ ແຕ່ AI ຍັງຢາກອ່ານຂໍ້ມູນ = ຍັງບໍ່ໄດ້ຕອບ
             reply = text || (final.stop_reason === "tool_use" ? TOO_MANY_ROUNDS : ERROR_MESSAGE);
         }
-        emit({ type: "reply", reply, left });
+        emit({ type: "reply", reply, left, ...(spoken ? { written } : {}) });
         res.end();
     }
     catch (error) {

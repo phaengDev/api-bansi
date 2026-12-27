@@ -1,3 +1,4 @@
+import { Response } from "express";
 import { synthesize, synthesizeStream, VoiceError } from "./voiceController";
 
 /**
@@ -26,6 +27,18 @@ const azureFor = (lang: AppLang) => (lang === "lo" || !geminiKey() ? azure() : n
 
 export const canSpeak = () => !!azure() || !!geminiKey();
 export const canListen = () => !!geminiKey();
+
+// ================= ຂໍ້ຄວາມສຽງ (ປຸ່ມ 🎤): ຕອບເປັນສຽງ ຫຼື ເປັນຕົວໜັງສືຖ້າຂໍ
+
+/** AI ໝາຍຄຳຕອບທີ່ຜູ້ໃຊ້ຂໍເປັນຕົວໜັງສື (ຕັດອອກກ່ອນສົ່ງໃຫ້ແອັບ / ເວັບ) */
+export const WRITTEN = /^\s*\[TEXT\]\s*/i;
+
+/** ປົກກະຕິຕອບເປັນສຽງ; ເວົ້າວ່າໃຫ້ຕອບເປັນຕົວໜັງສື = ຕອບເປັນຕົວໜັງສື (ຕໍ່ທ້າຍຄຳສັ່ງຂອງການຕອບດ້ວຍສຽງ) */
+export const WRITTEN_NOTE =
+  "Exception: when the person asks to get the answer in writing instead of by voice (for example \"ຕອບເປັນຕົວໜັງສື\", \"ຕອບເປັນຂໍ້ຄວາມ\", \"ພິມຕອບ\", \"answer in text\"), begin your reply with [TEXT]. " +
+  "It is then shown as text and not read aloud, so answer it like a typed question and ignore the rules above about spoken replies. " +
+  "This counts for the message in which they ask; it goes on for later messages only if they asked for that, until they want voice again. " +
+  "A plain question is always answered by voice, without [TEXT]. If they only ask to have the previous answer in writing, write that answer out. Never mention [TEXT] itself.";
 
 // ================= ອ່ານເປັນສຽງ
 
@@ -92,6 +105,36 @@ export async function* speakStream(text: string, lang: AppLang, geminiVoice: str
     yield Buffer.from(value);
   }
 }
+
+/** ລໍສຽງທ່ອນທຳອິດ + ສົ່ງຈົນຈົບ */
+const SPEAK_MS = 45 * 1000;
+
+/**
+ * ສົ່ງສຽງຂອງຂໍ້ຄວາມ (ຜ່ານ speechText ແລ້ວ) ໃຫ້ຜູ້ຟັງເປັນສາຍ: PCM 16-bit 24 kHz mono — ຫຼິ້ນໄປພ້ອມຮັບ. onStart = ສຽງທ່ອນທຳອິດອອກແລ້ວ.
+ * ຜິດພາດກ່ອນເລີ່ມ = ໂຍນ VoiceError; ຂາດກາງທາງ = ຈົບຢູ່ທ່ອນທີ່ໄດ້; ຜູ້ຟັງຂັດ / ວາງສາຍ = ຢຸດສ້າງສຽງ
+ */
+export const sendSpeech = async (res: Response, text: string, lang: AppLang, geminiVoice: string, onStart: () => void) => {
+  const hangUp = new AbortController();
+  res.on("close", () => {
+    if (!res.writableFinished) hangUp.abort();
+  });
+  try {
+    for await (const sound of speakStream(text, lang, geminiVoice, AbortSignal.any([hangUp.signal, AbortSignal.timeout(SPEAK_MS)]))) {
+      if (!res.headersSent && !res.destroyed) {
+        onStart();
+        res.status(200).setHeader("Content-Type", "audio/L16; rate=24000; channels=1");
+        res.setHeader("Cache-Control", "no-store, no-transform");
+        res.setHeader("X-Accel-Buffering", "no");
+      }
+      if (!res.destroyed) res.write(sound);
+    }
+    if (!res.headersSent && !res.destroyed) throw new VoiceError(502, "ສ້າງສຽງບໍ່ສຳເລັດ — ລອງໃໝ່");
+    res.end();
+  } catch (error) {
+    if (!res.headersSent && !res.destroyed) throw error;
+    res.end();
+  }
+};
 
 // ================= ຟັງສຽງເປັນຕົວໜັງສື
 

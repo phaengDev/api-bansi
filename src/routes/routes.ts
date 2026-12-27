@@ -300,7 +300,7 @@ router.get("/app/company", getCompany);
 // ລຸ້ນລ່າສຸດຂອງແອັບ Android ທີ່ HR ອັບໂຫຼດ — ແອັບທຽບເລກ build ແລ້ວຂຶ້ນແຖບອັບເດດ
 router.get("/app/release", getLatestAppRelease);
 // ຜູ້ຊ່ວຍ AI ໃນເມນູແຜນວຽກ (Claude) — ວາງແຜນ, ສະຫຼຸບ, ຖາມ-ຕອບ ກ່ຽວກັບແຜນວຽກຂອງຕົນເອງ
-router.post("/app/ai/chat", aiChat);
+router.post("/app/ai/chat", webAiUpload, aiChat);
 router.post("/app/ai/speak", aiSpeak);
 router.post("/app/ai/transcribe", voiceQuestionUpload, aiTranscribe);
 // ສຽງເວົ້າ "ເຂົ້າວຽກຊ້າ / ອອກກ່ອນເວລາ … ນາທີ" (Gemini TTS, ສຽງຕາມເພດ, ເກັບ cache)

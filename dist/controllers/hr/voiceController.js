@@ -68,15 +68,31 @@ class VoiceError extends Error {
     }
 }
 exports.VoiceError = VoiceError;
+/**
+ * ລຸ້ນສ້າງສຽງ — ລອງຕາມລຳດັບ: ໂຄຕ້າຕໍ່ນາທີນັບແຍກແຕ່ລະລຸ້ນ (ກະແຈຟຣີ = 3 ເທື່ອ / ນາທີ) ຈຶ່ງເຕັມ / ຄົນໃຊ້ຫຼາຍ = ໃຊ້ລຸ້ນຕໍ່ໄປ (ສຽງຊື່ດຽວກັນ)
+ */
+const TTS_MODELS = [
+    process.env.GEMINI_TTS_MODEL || "gemini-3.8-flash-tts",
+    ...(process.env.GEMINI_TTS_FALLBACKS ?? "gemini-3.8-flash-lite-tts,gemini-3.1-flash-tts-preview").split(","),
+].map((model) => model.trim()).filter((model, at, all) => model && all.indexOf(model) === at);
+const TRY_NEXT = [404, 429, 500, 503];
 /** ຂໍສຽງຈາກ Gemini; stream = ສົ່ງມາເປັນທ່ອນ (SSE) — ສຽງເລີ່ມອອກກ່ອນສ້າງຈົບ */
 const requestSpeech = async (text, voice, key, stream, signal) => {
-    let answer;
+    for (const model of TTS_MODELS.slice(0, -1)) {
+        const answer = await askSpeech(model, text, voice, key, stream, signal);
+        if (!TRY_NEXT.includes(answer.status))
+            return checked(answer);
+        await answer.body?.cancel();
+    }
+    return checked(await askSpeech(TTS_MODELS[TTS_MODELS.length - 1], text, voice, key, stream, signal));
+};
+const askSpeech = async (model, text, voice, key, stream, signal) => {
     try {
-        answer = await fetch(API, {
+        return await fetch(API, {
             method: "POST",
             headers: { "x-goog-api-key": key, "Content-Type": "application/json" },
             body: JSON.stringify({
-                model: process.env.GEMINI_TTS_MODEL || "gemini-3.8-flash-tts",
+                model,
                 input: [{ type: "user_input", content: [{ type: "text", text }] }],
                 response_format: { type: "audio" },
                 generation_config: { speech_config: [{ voice }] },
@@ -88,6 +104,8 @@ const requestSpeech = async (text, voice, key, stream, signal) => {
     catch {
         throw new VoiceError(504, "ສ້າງສຽງບໍ່ທັນ — ລອງໃໝ່");
     }
+};
+const checked = async (answer) => {
     if (answer.status === 429)
         throw new VoiceError(429, "ໃຊ້ສຽງເວົ້າເຕັມໂຄຕ້າແລ້ວ — ລອງໃໝ່ພາຍຫຼັງ");
     if (answer.status === 400 || answer.status === 401 || answer.status === 403) {
@@ -138,7 +156,7 @@ async function* synthesizeStream(text, voice, key, signal) {
 const pending = new Map();
 /** ສຽງຂອງປະໂຫຍກ — ມີໃນ cache = ອ່ານໄຟລ໌, ບໍ່ມີ = ສ້າງແລ້ວບັນທຶກ */
 const speechOf = (text, voice, key) => {
-    const model = process.env.GEMINI_TTS_MODEL || "gemini-3.8-flash-tts";
+    const model = TTS_MODELS[0];
     const name = `${voice}-${crypto_1.default.createHash("sha1").update(`${model}|${text}`).digest("hex").slice(0, 20)}.wav`;
     const file = path_1.default.join(CACHE_DIR, name);
     const running = pending.get(name);

@@ -36,8 +36,6 @@ const failed = (res, error, where) => {
     }
     (0, bansiHelpers_1.sendError)(res, error, where);
 };
-/** ລໍສຽງທ່ອນທຳອິດ + ສົ່ງຈົນຈົບ */
-const SPEAK_MS = 45 * 1000;
 /** POST /ai/speak { text, lang? } → ສຽງເປັນສາຍ (PCM 16-bit 24 kHz mono) — ໜ້າເວັບຫຼິ້ນໄປພ້ອມຮັບ */
 const webAiSpeak = async (req, res) => {
     try {
@@ -50,32 +48,11 @@ const webAiSpeak = async (req, res) => {
         const usage = usageOf(String(req.user?.sub));
         if (usage.chars + text.length > DAILY_CHARS)
             throw new voiceController_1.VoiceError(429, "ມື້ນີ້ຟັງສຽງຄົບແລ້ວ — ອ່ານເປັນຕົວໜັງສືໄດ້ຢູ່");
-        // ຜູ້ໃຊ້ຂັດ / ວາງສາຍ = ຢຸດສ້າງສຽງ
-        const hangUp = new AbortController();
-        res.on("close", () => {
-            if (!res.writableFinished)
-                hangUp.abort();
+        await (0, aiSpeech_1.sendSpeech)(res, text, lang, (0, voiceController_1.voiceOf)(2), () => {
+            usage.chars += text.length;
         });
-        for await (const sound of (0, aiSpeech_1.speakStream)(text, lang, (0, voiceController_1.voiceOf)(2), AbortSignal.any([hangUp.signal, AbortSignal.timeout(SPEAK_MS)]))) {
-            if (!res.headersSent) {
-                usage.chars += text.length;
-                res.status(200).setHeader("Content-Type", "audio/L16; rate=24000; channels=1");
-                res.setHeader("Cache-Control", "no-store, no-transform");
-                res.setHeader("X-Accel-Buffering", "no");
-            }
-            if (!res.destroyed)
-                res.write(sound);
-        }
-        if (!res.headersSent)
-            throw new voiceController_1.VoiceError(502, "ສ້າງສຽງບໍ່ສຳເລັດ — ລອງໃໝ່");
-        res.end();
     }
     catch (error) {
-        // ເລີ່ມສົ່ງແລ້ວຂາດ = ຈົບຢູ່ທ່ອນທີ່ໄດ້; ຜູ້ໃຊ້ວາງສາຍ = ບໍ່ມີໃຜລໍຄຳຕອບ
-        if (res.headersSent || res.destroyed) {
-            res.end();
-            return;
-        }
         failed(res, error, "Error in web AI speak");
     }
 };
