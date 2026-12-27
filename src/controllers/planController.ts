@@ -4,6 +4,7 @@ import Package from "../models/package";
 import Users from "../models/userModel";
 import Employee from "../models/employee";
 import { runAsSystem } from "../utils/tenant";
+import { CURRENCIES, CURRENCY_ERROR, currencyOf, parseCurrency } from "../utils/currency";
 import {
   ALL_MODULES, MODULES, blockedMenus, daysLeft, forgetPlanCache, isExpired, planOf, readModules, withRequired,
 } from "../utils/plans";
@@ -51,6 +52,7 @@ const presentPackage = (row: Package) => ({
   modules: readModules(row.modules),
   max_users: row.max_users,
   max_employees: row.max_employees,
+  currency: currencyOf(row.currency),
   price_month: row.price_month === null ? null : Number(row.price_month),
   price_year: row.price_year === null ? null : Number(row.price_year),
   price_once: row.price_once === null ? null : Number(row.price_once),
@@ -58,12 +60,13 @@ const presentPackage = (row: Package) => ({
   status: row.status,
 });
 
-/** GET /platform/package — ທຸກແພັກເກດ + ລາຍການໂມດູນ (ຊື່, ໄອຄອນ, ສີ, ຄຳອະທິບາຍ, ໂມດູນທີ່ຕ້ອງມີນຳ) */
+/** GET /platform/package — ທຸກແພັກເກດ + ລາຍການໂມດູນ (ຊື່, ໄອຄອນ, ສີ, ຄຳອະທິບາຍ, ໂມດູນທີ່ຕ້ອງມີນຳ) + ສະກຸນທີ່ບັນທຶກໄດ້ (office ກວດກ່ອນສົ່ງ) */
 export const listPackages = async (_req: Request, res: Response) => {
   try {
     const rows = await Package.findAll({ order: [["sort", "ASC"], ["_uuid", "ASC"]] });
     res.status(200).json({
       data: rows.map(presentPackage),
+      currencies: CURRENCIES,
       modules: MODULES.map((m) => ({
         code: m.code, name_la: m.name_la, name_en: m.name_en, icon: m.icon, tone: m.tone, description: m.description, requires: m.requires, menus: m.menus,
       })),
@@ -112,6 +115,11 @@ const parsePackage = (body: any, partial: boolean) => {
     const value = limitOf(body[key]);
     if (value === undefined) return { error: "ຈຳນວນສູງສຸດຕ້ອງເປັນຕົວເລກ 0 ຂຶ້ນໄປ (ວ່າງ = ບໍ່ຈຳກັດ)" };
     out[key] = value;
+  }
+  if (has("currency")) {
+    const currency = parseCurrency(body.currency);
+    if (!currency) return { error: CURRENCY_ERROR };
+    out.currency = currency;
   }
   for (const key of ["price_month", "price_year", "price_once"]) {
     if (!has(key)) continue;
@@ -166,7 +174,8 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 /**
  * PUT /platform/company/:id/plan { package_id (null = ທຸກໂມດູນ), expires_at (null = ບໍ່ໝົດອາຍຸ), trial, addons[],
- * max_users, max_employees (null = ຕາມແພັກເກດ), billing_cycle (month | year | once | null), billing_price (null = ຕາມແພັກເກດ) }
+ * max_users, max_employees (null = ຕາມແພັກເກດ), billing_cycle (month | year | once | null), billing_price (null = ຕາມແພັກເກດ),
+ * billing_currency (ສະກຸນຂອງ billing_price — ບໍ່ສົ່ງ = ກີບ; ໃຊ້ພ້ອມ billing_price ເທົ່ານັ້ນ) }
  * — ສົ່ງສະເພາະຖັນທີ່ປ່ຽນກໍ່ໄດ້ (ລະບົບຂາຍພາຍນອກໃຊ້ໄດ້ຄືກັນ). ຮັບເງິນ / ຕໍ່ອາຍຸ ໃຊ້ POST /platform/company/:id/payment
  */
 export const setCompanyPlan = async (req: Request, res: Response) => {
@@ -208,7 +217,10 @@ export const setCompanyPlan = async (req: Request, res: Response) => {
     if (body.billing_price !== undefined) {
       const value = priceOf(body.billing_price);
       if (value === undefined) return void res.status(400).json({ message: "ລາຄາຕ້ອງເປັນຕົວເລກ 0 ຂຶ້ນໄປ (ວ່າງ = ຕາມແພັກເກດ)" });
+      const currency = parseCurrency(body.billing_currency);
+      if (!currency) return void res.status(400).json({ message: CURRENCY_ERROR });
       input.billing_price = value;
+      input.billing_currency = value === null ? null : currency;
     }
     await row.update({ ...input, updatedAt: new Date() } as any);
     forgetPlanCache();

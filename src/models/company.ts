@@ -1,6 +1,7 @@
 import { DataTypes, Model } from "sequelize";
 import sequelize from "../config/database";
 import { autoSync } from "../utils/autoSync";
+import type { Currency } from "../utils/currency";
 import District from "./district";
 
 export const BILLING_CYCLES = ["month", "year", "once"] as const;
@@ -50,6 +51,7 @@ class Company extends Model {
   public plan_max_employees!: number | null;
   public billing_cycle!: BillingCycle | null;
   public billing_price!: string | null;
+  public billing_currency!: Currency | null;
   public createdAt!: Date;
   public updatedAt!: Date;
 }
@@ -140,8 +142,10 @@ Company.init(
     // ---- ການຂາຍ (ເຈົ້າຂອງລະບົບຕິດຕາມການຈ່າຍເງິນ — tbl_platform_payment) ----
     /** month = ຈ່າຍລາຍເດືອນ, year = ລາຍປີ (ຄົບກຳນົດຈ່າຍ = plan_expires_at), once = ຊື້ຂາດ (ບໍ່ມີວັນໝົດອາຍຸ); null = ຍັງບໍ່ໄດ້ຕັ້ງ / ທົດລອງ */
     billing_cycle: { type: DataTypes.STRING(10), comment: "month | year | once" },
-    /** ລາຄາທີ່ຕົກລົງຕໍ່ງວດ (ກີບ) — null = ຕາມລາຄາຂອງແພັກເກດ */
+    /** ລາຄາທີ່ຕົກລົງຕໍ່ງວດ (ຕາມ billing_currency) — null = ຕາມລາຄາ ແລະ ສະກຸນຂອງແພັກເກດ */
     billing_price: DataTypes.DECIMAL(15, 2),
+    /** ສະກຸນຂອງ billing_price (LAK | THB | USD | CNY) — null ແຕ່ມີລາຄາ = ກີບ (ແຖວເກົ່າ) */
+    billing_currency: DataTypes.STRING(3),
   },
   {
     sequelize,

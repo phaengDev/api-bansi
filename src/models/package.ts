@@ -1,10 +1,11 @@
 import { DataTypes, Model } from "sequelize";
 import sequelize from "../config/database";
 import { autoSync } from "../utils/autoSync";
+import { DEFAULT_CURRENCY, type Currency } from "../utils/currency";
 
 /**
  * ແພັກເກດທີ່ຂາຍ (ຕາຕະລາງກາງ — ບໍ່ມີ company_id): ໂມດູນທີ່ໄດ້ (modules = JSON array ຂອງລະຫັດໃນ utils/plans MODULES),
- * ຈຳນວນບັນຊີຜູ້ໃຊ້ / ພະນັກງານທີ່ເຮັດວຽກຢູ່ ສູງສຸດ (null = ບໍ່ຈຳກັດ) ແລະ ລາຄາ ລາຍເດືອນ / ລາຍປີ / ຊື້ຂາດ (null = ຍັງບໍ່ໄດ້ຕັ້ງ).
+ * ຈຳນວນບັນຊີຜູ້ໃຊ້ / ພະນັກງານທີ່ເຮັດວຽກຢູ່ ສູງສຸດ (null = ບໍ່ຈຳກັດ) ແລະ ລາຄາ ລາຍເດືອນ / ລາຍປີ / ຊື້ຂາດ ເປັນ currency (null = ຍັງບໍ່ໄດ້ຕັ້ງ).
  * ບໍລິສັດຖືແພັກເກດຢູ່ tbl_company.package_id; status 0 = ເຊົາຂາຍ (ບໍລິສັດທີ່ຖືຢູ່ແລ້ວ ຍັງໃຊ້ໄດ້ຕາມເດີມ)
  */
 class Package extends Model {
@@ -16,6 +17,7 @@ class Package extends Model {
   public modules!: string | null;
   public max_users!: number | null;
   public max_employees!: number | null;
+  public currency!: Currency;
   public price_month!: string | null;
   public price_year!: string | null;
   public price_once!: string | null;
@@ -35,9 +37,10 @@ Package.init(
     modules: { type: DataTypes.TEXT, comment: "JSON array ຂອງລະຫັດໂມດູນ" },
     max_users: { type: DataTypes.INTEGER, comment: "null = ບໍ່ຈຳກັດ" },
     max_employees: { type: DataTypes.INTEGER, comment: "null = ບໍ່ຈຳກັດ" },
-    price_month: { type: DataTypes.DECIMAL(15, 2), comment: "ກີບ / ເດືອນ — null = ຍັງບໍ່ໄດ້ຕັ້ງ" },
-    price_year: { type: DataTypes.DECIMAL(15, 2), comment: "ກີບ / ປີ — null = ຍັງບໍ່ໄດ້ຕັ້ງ" },
-    price_once: { type: DataTypes.DECIMAL(15, 2), comment: "ກີບ ຊື້ຂາດ (ບໍ່ມີວັນໝົດອາຍຸ) — null = ບໍ່ຂາຍແບບຊື້ຂາດ / ຍັງບໍ່ໄດ້ຕັ້ງ" },
+    currency: { type: DataTypes.STRING(3), allowNull: false, defaultValue: DEFAULT_CURRENCY, comment: "ສະກຸນຂອງ price_* (LAK | THB | USD | CNY)" },
+    price_month: { type: DataTypes.DECIMAL(15, 2), comment: "ຕໍ່ເດືອນ — null = ຍັງບໍ່ໄດ້ຕັ້ງ" },
+    price_year: { type: DataTypes.DECIMAL(15, 2), comment: "ຕໍ່ປີ — null = ຍັງບໍ່ໄດ້ຕັ້ງ" },
+    price_once: { type: DataTypes.DECIMAL(15, 2), comment: "ຊື້ຂາດ (ບໍ່ມີວັນໝົດອາຍຸ) — null = ບໍ່ຂາຍແບບຊື້ຂາດ / ຍັງບໍ່ໄດ້ຕັ້ງ" },
     sort: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 0 },
     status: { type: DataTypes.TINYINT, allowNull: false, defaultValue: 1 },
     createdAt: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },

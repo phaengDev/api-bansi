@@ -6,12 +6,13 @@ import Company from "../models/company";
 import Users from "../models/userModel";
 import { maxid } from "../utils";
 import { runAsCompany, runAsSystem } from "../utils/tenant";
+import { CURRENCY_ERROR, currencyOf, parseCurrency } from "../utils/currency";
 import { seedCompanyDefaults } from "../utils/seedDefaults";
 import { seedGlCompany } from "./bansi/glSeed";
 import { forgetCompanyCache } from "../middleware/auth";
 import Package from "../models/package";
 import { daysLeft, forgetPlanCache, isExpired, readModules, trialPlanValues } from "../utils/plans";
-import { applyPayment, isCycle, parsePayment, paymentTotals, type PaymentInput } from "./platformBilling";
+import { NO_PAYMENTS, applyPayment, isCycle, parsePayment, paymentTotals, type PaymentInput } from "./platformBilling";
 import District from "../models/district";
 import { loadAccountSetting } from "./bansi/accountSettingController";
 import { COMPANY_FOLDER, companyLogoUrl } from "./hr/hrHelpers";
@@ -104,7 +105,7 @@ export const listCompanies = async (_req: Request, res: Response) => {
         attributes: [
           "_uuid", "name_la", "name_en", "phone1", "phone2", "district_id", "village", "latitude", "longitude", "logo", "status", "createdAt",
           "package_id", "plan_expires_at", "plan_trial", "plan_addons", "plan_max_users", "plan_max_employees",
-          "billing_cycle", "billing_price",
+          "billing_cycle", "billing_price", "billing_currency",
         ],
         order: [["_uuid", "ASC"]],
         raw: true,
@@ -140,13 +141,15 @@ export const listCompanies = async (_req: Request, res: Response) => {
           admin: adminOf.get(c._uuid) ?? null,
           plan_addons: readModules(c.plan_addons),
           billing_price: c.billing_price === null ? null : Number(c.billing_price),
+          billing_currency: c.billing_price === null ? null : currencyOf(c.billing_currency),
           package: pkg ? {
             _uuid: pkg._uuid, code: pkg.code, name_la: pkg.name_la, max_users: pkg.max_users, max_employees: pkg.max_employees,
+            currency: currencyOf(pkg.currency),
             price_month: pkg.price_month === null ? null : Number(pkg.price_month),
             price_year: pkg.price_year === null ? null : Number(pkg.price_year),
             price_once: pkg.price_once === null ? null : Number(pkg.price_once),
           } : null,
-          payments: paid.get(c._uuid) ?? { count: 0, total: 0, last_paid_at: null },
+          payments: paid.get(c._uuid) ?? NO_PAYMENTS,
           days_left: daysLeft(plan),
           expired: isExpired(plan),
           users: Number(byId.get(c._uuid)?.users ?? 0),
@@ -163,8 +166,8 @@ export const listCompanies = async (_req: Request, res: Response) => {
 
 /**
  * POST /platform/company { name_la, name_en?, phone1?, phone2?, district_id?, village?, tax_id?, latitude?, longitude?,
- *   package_id?, expires_at?, trial?, billing_cycle?, billing_price?,
- *   payment?: { periods, amount, paid_at?, method?, note? }, admin: { user_name, phones, password } }
+ *   package_id?, expires_at?, trial?, billing_cycle?, billing_price?, billing_currency?,
+ *   payment?: { periods, amount, currency?, paid_at?, method?, note? }, admin: { user_name, phones, password } }
  * ສ້າງບໍລິສັດ → ຂໍ້ມູນເລີ່ມຕົ້ນຂອງບໍລິສັດ (ເມນູ, ຕັ້ງຄ່າບັນຊີ, ຜັງບັນຊີ …) → ຜູ້ດູແລຄົນທຳອິດ (ລະດັບສູງສຸດ, ສິດເຕັມ)
  * → ການຈ່າຍງວດທຳອິດ (ຖ້າສົ່ງ payment: ວັນໝົດອາຍຸນັບຈາກມື້ນີ້ຕາມແບບການຂາຍ, ຊື້ຂາດ = ບໍ່ໝົດອາຍຸ)
  */
@@ -204,7 +207,10 @@ export const createCompany = async (req: Request, res: Response) => {
       const price = body.billing_price === undefined || body.billing_price === null || body.billing_price === "" ? null : Number(body.billing_price);
       if (price !== null && !(Number.isFinite(price) && price >= 0)) return void res.status(400).json({ message: "ລາຄາຕ້ອງເປັນຕົວເລກ 0 ຂຶ້ນໄປ" });
       plan.billing_cycle = body.billing_cycle ?? null;
+      const currency = parseCurrency(body.billing_currency);
+      if (!currency) return void res.status(400).json({ message: CURRENCY_ERROR });
       plan.billing_price = price;
+      plan.billing_currency = price === null ? null : currency;
       if (body.payment) {
         const input = parsePayment(body.payment, body.billing_cycle ?? null);
         if ("error" in input) return void res.status(400).json({ message: input.error });

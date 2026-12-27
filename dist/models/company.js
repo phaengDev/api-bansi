@@ -106,8 +106,10 @@ Company.init({
     // ---- ການຂາຍ (ເຈົ້າຂອງລະບົບຕິດຕາມການຈ່າຍເງິນ — tbl_platform_payment) ----
     /** month = ຈ່າຍລາຍເດືອນ, year = ລາຍປີ (ຄົບກຳນົດຈ່າຍ = plan_expires_at), once = ຊື້ຂາດ (ບໍ່ມີວັນໝົດອາຍຸ); null = ຍັງບໍ່ໄດ້ຕັ້ງ / ທົດລອງ */
     billing_cycle: { type: sequelize_1.DataTypes.STRING(10), comment: "month | year | once" },
-    /** ລາຄາທີ່ຕົກລົງຕໍ່ງວດ (ກີບ) — null = ຕາມລາຄາຂອງແພັກເກດ */
+    /** ລາຄາທີ່ຕົກລົງຕໍ່ງວດ (ຕາມ billing_currency) — null = ຕາມລາຄາ ແລະ ສະກຸນຂອງແພັກເກດ */
     billing_price: sequelize_1.DataTypes.DECIMAL(15, 2),
+    /** ສະກຸນຂອງ billing_price (LAK | THB | USD | CNY) — null ແຕ່ມີລາຄາ = ກີບ (ແຖວເກົ່າ) */
+    billing_currency: sequelize_1.DataTypes.STRING(3),
 }, {
     sequelize: database_1.default,
     modelName: "Company",

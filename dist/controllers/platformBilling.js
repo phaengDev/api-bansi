@@ -36,13 +36,14 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.cancelPayment = exports.recordPayment = exports.listPayments = exports.paymentTotals = exports.applyPayment = exports.parsePayment = exports.nextPeriod = exports.isCycle = void 0;
+exports.cancelPayment = exports.recordPayment = exports.listPayments = exports.paymentTotals = exports.NO_PAYMENTS = exports.applyPayment = exports.parsePayment = exports.nextPeriod = exports.isCycle = void 0;
 const moment_1 = __importDefault(require("moment"));
 const sequelize_1 = require("sequelize");
 const database_1 = __importDefault(require("../config/database"));
 const company_1 = __importStar(require("../models/company"));
 const platformPayment_1 = __importDefault(require("../models/platformPayment"));
 const tenant_1 = require("../utils/tenant");
+const currency_1 = require("../utils/currency");
 const plans_1 = require("../utils/plans");
 const workCalendar_1 = require("./hr/workCalendar");
 /**
@@ -50,6 +51,7 @@ const workCalendar_1 = require("./hr/workCalendar");
  * - ແບບການຂາຍ (tbl_company.billing_cycle): ລາຍເດືອນ / ລາຍປີ → ຄົບກຳນົດຈ່າຍ = plan_expires_at; ຊື້ຂາດ → ບໍ່ມີວັນໝົດອາຍຸ
  * - ບັນທຶກການຈ່າຍ = ຕໍ່ອາຍຸໃຫ້ເອງ (ນັບຕໍ່ຈາກວັນໝົດອາຍຸເດີມ ຖ້າຍັງບໍ່ກາຍ, ບໍ່ດັ່ງນັ້ນນັບແຕ່ມື້ນີ້) ແລະ ຢຸດທົດລອງໃຊ້;
  *   ປ່ຽນແບບການຂາຍ (ເຊັ່ນ ລາຍເດືອນ → ຊື້ຂາດ) = ລາຄາທີ່ຕົກລົງໄວ້ຂອງແບບເກົ່າຖືກລ້າງ (ກັບໄປໃຊ້ລາຄາແພັກເກດ)
+ * - ທຸກຈຳນວນເງິນມີສະກຸນຂອງມັນ (ບໍ່ສົ່ງ = ກີບ); ບໍ່ມີອັດຕາແລກປ່ຽນ → ຍອດລວມແຍກຕາມສະກຸນ
  * - ຍົກເລີກໄດ້ສະເພາະການຈ່າຍຄັ້ງຫຼ້າສຸດຂອງບໍລິສັດ (ບັນທຶກຜິດ) — ຄືນວັນໝົດອາຍຸ / ທົດລອງ / ແບບການຂາຍ ກ່ອນບັນທຶກ
  */
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -69,7 +71,7 @@ const nextPeriod = (expiresAt, cycle, periods) => {
     };
 };
 exports.nextPeriod = nextPeriod;
-/** body { billing_cycle?, periods, amount, paid_at?, method?, note? } → ຄ່າການຈ່າຍ ຫຼື error (billing_cycle ບໍ່ສົ່ງ = ຂອງບໍລິສັດ) */
+/** body { billing_cycle?, periods, amount, currency?, paid_at?, method?, note? } → ຄ່າການຈ່າຍ ຫຼື error (billing_cycle ບໍ່ສົ່ງ = ຂອງບໍລິສັດ) */
 const parsePayment = (body, fallbackCycle) => {
     const cycle = body?.billing_cycle ?? fallbackCycle;
     if (!(0, exports.isCycle)(cycle))
@@ -81,6 +83,9 @@ const parsePayment = (body, fallbackCycle) => {
     const amount = Number(String(body?.amount ?? 0).replace(/,/g, ""));
     if (!Number.isFinite(amount) || amount < 0)
         return { error: "ຈຳນວນເງິນຕ້ອງເປັນຕົວເລກ 0 ຂຶ້ນໄປ" };
+    const currency = (0, currency_1.parseCurrency)(body?.currency);
+    if (!currency)
+        return { error: currency_1.CURRENCY_ERROR };
     const paidAt = body?.paid_at ? String(body.paid_at).slice(0, 10) : (0, workCalendar_1.todayLao)();
     if (!DATE.test(paidAt))
         return { error: "ວັນທີຈ່າຍບໍ່ຖືກຕ້ອງ (YYYY-MM-DD)" };
@@ -88,6 +93,7 @@ const parsePayment = (body, fallbackCycle) => {
         cycle,
         periods,
         amount: Math.round(amount * 100) / 100,
+        currency,
         paid_at: paidAt,
         method: METHODS.includes(body?.method) ? body.method : "transfer",
         note: String(body?.note ?? "").trim().slice(0, 255) || null,
@@ -105,6 +111,7 @@ const applyPayment = async (company, input, adminId) => {
             billing_cycle: input.cycle,
             periods: input.periods,
             amount: input.amount,
+            currency: input.currency,
             paid_at: input.paid_at,
             method: input.method,
             note: input.note,
@@ -114,6 +121,7 @@ const applyPayment = async (company, input, adminId) => {
             prev_trial: Number(company.plan_trial) === 1 ? 1 : 0,
             prev_cycle: company.billing_cycle,
             prev_price: company.billing_price,
+            prev_currency: company.billing_currency,
             created_by: adminId,
             createdAt: new Date(),
         }, { transaction });
@@ -121,7 +129,7 @@ const applyPayment = async (company, input, adminId) => {
             plan_expires_at: period.to,
             plan_trial: 0,
             billing_cycle: input.cycle,
-            ...(cycleChanged ? { billing_price: null } : {}),
+            ...(cycleChanged ? { billing_price: null, billing_currency: null } : {}),
             updatedAt: new Date(),
         }, { transaction });
         return payment;
@@ -138,6 +146,7 @@ const presentPayment = (row, company) => ({
     billing_cycle: row.billing_cycle,
     periods: row.periods,
     amount: Number(row.amount),
+    currency: (0, currency_1.currencyOf)(row.currency),
     paid_at: row.paid_at,
     method: row.method,
     note: row.note,
@@ -145,11 +154,23 @@ const presentPayment = (row, company) => ({
     period_to: row.period_to,
     createdAt: row.createdAt,
 });
-/** ຍອດຈ່າຍຂອງແຕ່ລະບໍລິສັດ (ໜ້າລາຍຊື່ບໍລິສັດ) */
+exports.NO_PAYMENTS = { count: 0, totals: {}, last_paid_at: null };
+/** company_id → ຍອດຈ່າຍ (ໜ້າລາຍຊື່ບໍລິສັດ) */
 const paymentTotals = async () => {
-    const rows = await database_1.default.query(`SELECT company_id, COUNT(*) AS count, SUM(amount) AS total, MAX(paid_at) AS last_paid_at
-       FROM tbl_platform_payment GROUP BY company_id`, { type: sequelize_1.QueryTypes.SELECT });
-    return new Map(rows.map((r) => [Number(r.company_id), { count: Number(r.count), total: Number(r.total), last_paid_at: r.last_paid_at }]));
+    const rows = await database_1.default.query(`SELECT company_id, currency, COUNT(*) AS count, SUM(amount) AS total, MAX(paid_at) AS last_paid_at
+       FROM tbl_platform_payment GROUP BY company_id, currency`, { type: sequelize_1.QueryTypes.SELECT });
+    const out = new Map();
+    for (const row of rows) {
+        const id = Number(row.company_id);
+        const sum = out.get(id) ?? { count: 0, totals: {}, last_paid_at: null };
+        const currency = (0, currency_1.currencyOf)(row.currency);
+        sum.count += Number(row.count);
+        sum.totals[currency] = (sum.totals[currency] ?? 0) + Number(row.total);
+        if (row.last_paid_at && (!sum.last_paid_at || row.last_paid_at > sum.last_paid_at))
+            sum.last_paid_at = row.last_paid_at;
+        out.set(id, sum);
+    }
+    return out;
 };
 exports.paymentTotals = paymentTotals;
 /** GET /platform/payments?company_id=&from=&to= — ລ່າສຸດກ່ອນ (ສູງສຸດ 1000 ແຖວ); last = ຍົກເລີກໄດ້ (ຄັ້ງຫຼ້າສຸດຂອງບໍລິສັດ) */
@@ -180,7 +201,7 @@ const listPayments = async (req, res) => {
     }
 };
 exports.listPayments = listPayments;
-/** POST /platform/company/:id/payment { billing_cycle?, periods, amount, paid_at?, method?, note? } — ຮັບເງິນ + ຕໍ່ອາຍຸ */
+/** POST /platform/company/:id/payment { billing_cycle?, periods, amount, currency?, paid_at?, method?, note? } — ຮັບເງິນ + ຕໍ່ອາຍຸ */
 const recordPayment = async (req, res) => {
     try {
         const company = await (0, tenant_1.runAsSystem)(() => company_1.default.findByPk(Number(req.params.id)));
@@ -218,6 +239,7 @@ const cancelPayment = async (req, res) => {
                     plan_trial: Number(row.prev_trial) === 1 ? 1 : 0,
                     billing_cycle: (0, exports.isCycle)(row.prev_cycle) ? row.prev_cycle : null,
                     billing_price: row.prev_price,
+                    billing_currency: row.prev_currency,
                     updatedAt: new Date(),
                 }, { transaction });
             }
