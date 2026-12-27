@@ -38,6 +38,8 @@ export type PushMessage = {
   data: { id: string; type: string; ref: string };
   /** ສຽງເວົ້າແທນສຽງແຈ້ງເຕືອນທຳມະດາ */
   voice?: Voice;
+  /** ກຸ່ມຂອງແຈ້ງເຕືອນ (ເຊັ່ນ "chat:12") — Android: ອັນໃໝ່ແທນອັນເກົ່າຂອງກຸ່ມດຽວກັນ, iPhone: ລວມເປັນກອງດຽວ */
+  tag?: string;
 };
 
 let messaging: Messaging | null | undefined;
@@ -85,8 +87,8 @@ export const sendPush = async (messages: PushMessage[]) => {
           tokens: batch,
           notification: { title: m.title, ...(m.body ? { body: m.body } : {}) },
           data: m.data,
-          android: { priority: "high", notification: { channelId: voice?.channel ?? ANDROID_CHANNEL, sound: voice?.sound ?? "default" } },
-          apns: { payload: { aps: { sound: voice ? `${voice.sound}.caf` : "default" } } },
+          android: { priority: "high", notification: { channelId: voice?.channel ?? ANDROID_CHANNEL, sound: voice?.sound ?? "default", ...(m.tag ? { tag: m.tag } : {}) } },
+          apns: { payload: { aps: { sound: voice ? `${voice.sound}.caf` : "default", ...(m.tag ? { threadId: m.tag } : {}) } } },
         });
         result.responses.forEach((r, index) => {
           if (!r.success && r.error && DEAD_TOKEN.has(r.error.code)) dead.push(batch[index]);

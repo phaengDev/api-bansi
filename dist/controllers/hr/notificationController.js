@@ -11,6 +11,7 @@ const notification_1 = __importDefault(require("../../models/notification"));
 const employee_1 = __importDefault(require("../../models/employee"));
 const deviceToken_1 = __importDefault(require("../../models/deviceToken"));
 const push_1 = require("../../utils/push");
+const chatLine_1 = require("../../utils/chatLine");
 const bansiHelpers_1 = require("../bansi/bansiHelpers");
 const attendanceController_1 = require("./attendanceController");
 const branchView_1 = require("./branchView");
@@ -195,7 +196,8 @@ const getMyNotifications = async (req, res) => {
 exports.getMyNotifications = getMyNotifications;
 /**
  * GET /notification/me/stream — Server-Sent Events. ແຕ່ລະແຈ້ງເຕືອນໃໝ່ = `event: notification` + data ເປັນ JSON
- * (ໂຄງດຽວກັບແຖວຂອງ GET /notification/me + push = ສົ່ງເດັ້ງຂຶ້ນຈໍນຳ). app ເຊື່ອມຕໍ່ໃໝ່ເອງເມື່ອຫຼຸດ
+ * (ໂຄງດຽວກັບແຖວຂອງ GET /notification/me + push = ສົ່ງເດັ້ງຂຶ້ນຈໍນຳ). app ເຊື່ອມຕໍ່ໃໝ່ເອງເມື່ອຫຼຸດ.
+ * app ພະນັກງານໄດ້ `event: chat` ຂອງແຊັດນຳ (utils/chatLine) — ເວັບ ແລະ app ລຸ້ນເກົ່າ ຂ້າມ event ທີ່ບໍ່ຮູ້ຈັກ
  */
 const streamMyNotifications = async (req, res) => {
     try {
@@ -220,9 +222,11 @@ const streamMyNotifications = async (req, res) => {
         };
         const ping = setInterval(() => res.write(": ping\n\n"), PING_MS);
         hub.on(key, send);
+        const closeChat = app ? (0, chatLine_1.openChatLine)(self.employee._uuid, (data) => res.write(`event: chat\ndata: ${JSON.stringify(data)}\n\n`)) : null;
         req.on("close", () => {
             clearInterval(ping);
             hub.off(key, send);
+            closeChat?.();
         });
     }
     catch (error) {

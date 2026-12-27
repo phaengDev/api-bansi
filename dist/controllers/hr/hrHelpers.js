@@ -3,7 +3,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.originalNameOf = exports.removeQuietly = exports.companyDocUpload = exports.COMPANY_DOC_DIR = exports.leaveFileUpload = exports.LEAVE_FILE_DIR = exports.meetingFileUpload = exports.MEETING_FILE_DIR = exports.taskFileUpload = exports.TASK_FILE_DIR = exports.creditDocUpload = exports.CREDIT_DOC_DIR = exports.documentUpload = exports.receiptUpload = exports.RECEIPT_DIR = exports.uniformPhotoUpload = exports.partnerLogoUpload = exports.companyLogoUpload = exports.profileUpload = exports.asJson = exports.storageIn = exports.MAX_FILE = exports.companyLogoUrl = exports.profileUrl = exports.districtInclude = exports.phoneDigits = exports.APP_PHONE = exports.DEFAULT_APP_PASSWORD = exports.DOCUMENT_DIR = exports.COMPANY_FOLDER = exports.PROFILE_FOLDER = void 0;
+exports.originalNameOf = exports.removeQuietly = exports.companyDocUpload = exports.COMPANY_DOC_DIR = exports.chatFileUpload = exports.CHAT_VOICE = exports.CHAT_IMAGE = exports.CHAT_FILE_DIR = exports.leaveFileUpload = exports.LEAVE_FILE_DIR = exports.meetingFileUpload = exports.MEETING_FILE_DIR = exports.taskFileUpload = exports.TASK_FILE_DIR = exports.creditDocUpload = exports.CREDIT_DOC_DIR = exports.documentUpload = exports.receiptUpload = exports.RECEIPT_DIR = exports.uniformPhotoUpload = exports.partnerLogoUpload = exports.companyLogoUpload = exports.profileUpload = exports.asJson = exports.storageIn = exports.MAX_FILE = exports.companyLogoUrl = exports.profileUrl = exports.districtInclude = exports.phoneDigits = exports.APP_PHONE = exports.DEFAULT_APP_PASSWORD = exports.DOCUMENT_DIR = exports.COMPANY_FOLDER = exports.PROFILE_FOLDER = void 0;
 const path_1 = __importDefault(require("path"));
 const fs_1 = __importDefault(require("fs"));
 const multer_1 = __importDefault(require("multer"));
@@ -97,6 +97,17 @@ exports.meetingFileUpload = documentsIn(exports.MEETING_FILE_DIR, /\.(jpe?g|png|
  *  multer ຂ້າມ request ທີ່ບໍ່ແມ່ນ multipart (app ລຸ້ນເກົ່າສົ່ງ JSON ໄດ້ຄືເກົ່າ) */
 exports.LEAVE_FILE_DIR = path_1.default.join(__dirname, "..", "..", "private", "leave-files");
 exports.leaveFileUpload = documentsIn(exports.LEAVE_FILE_DIR, /\.(jpe?g|png|webp|pdf)$/i, "ໃບລາຕ້ອງເປັນຮູບ (JPG, PNG, WEBP) ຫຼື PDF");
+/** ໄຟລ໌ໃນແຊັດ (ຮູບ, ຂໍ້ຄວາມສຽງ, ເອກະສານ) — 1 ໄຟລ໌ field "file", ນອກ uploads: ເປີດໄດ້ສະເພາະຄົນໃນຫ້ອງລົມ.
+ *  ບໍ່ຮັບໄຟລ໌ທີ່ browser / ມືຖືແລ່ນໄດ້ (html, svg, apk, exe…) */
+exports.CHAT_FILE_DIR = path_1.default.join(__dirname, "..", "..", "private", "chat-files");
+exports.CHAT_IMAGE = /\.(jpe?g|png|webp|gif)$/i;
+exports.CHAT_VOICE = /\.(m4a|aac|mp3|wav|ogg)$/i;
+const CHAT_FILE = /\.(jpe?g|png|webp|gif|heic|pdf|docx?|xlsx?|pptx?|csv|txt|zip|m4a|aac|mp3|wav|ogg|mp4|mov)$/i;
+exports.chatFileUpload = (0, exports.asJson)((0, multer_1.default)({
+    storage: (0, exports.storageIn)(exports.CHAT_FILE_DIR),
+    limits: { fileSize: 20 * 1024 * 1024, files: 1 },
+    fileFilter: (_req, file, cb) => CHAT_FILE.test(file.originalname) ? cb(null, true) : cb(new Error("ສົ່ງໄດ້ສະເພາະຮູບ, ວິດີໂອ, ສຽງ, PDF, Word, Excel, PowerPoint, TXT ແລະ ZIP")),
+}).single("file"), "ໄຟລ໌ໃຫຍ່ເກີນ 20MB");
 /** ເອກະສານບໍລິສັດ (ໃບທະບຽນ, ໃບອະນຸຍາດ…) — 1 ໄຟລ໌ field "file" (ຮູບ / PDF), ນອກ uploads ດາວໂຫຼດຜ່ານ API */
 exports.COMPANY_DOC_DIR = path_1.default.join(__dirname, "..", "..", "private", "company-documents");
 exports.companyDocUpload = (0, exports.asJson)((0, multer_1.default)({

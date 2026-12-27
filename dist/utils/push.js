@@ -77,8 +77,8 @@ const sendPush = async (messages) => {
                     tokens: batch,
                     notification: { title: m.title, ...(m.body ? { body: m.body } : {}) },
                     data: m.data,
-                    android: { priority: "high", notification: { channelId: voice?.channel ?? ANDROID_CHANNEL, sound: voice?.sound ?? "default" } },
-                    apns: { payload: { aps: { sound: voice ? `${voice.sound}.caf` : "default" } } },
+                    android: { priority: "high", notification: { channelId: voice?.channel ?? ANDROID_CHANNEL, sound: voice?.sound ?? "default", ...(m.tag ? { tag: m.tag } : {}) } },
+                    apns: { payload: { aps: { sound: voice ? `${voice.sound}.caf` : "default", ...(m.tag ? { threadId: m.tag } : {}) } } },
                 });
                 result.responses.forEach((r, index) => {
                     if (!r.success && r.error && DEAD_TOKEN.has(r.error.code))

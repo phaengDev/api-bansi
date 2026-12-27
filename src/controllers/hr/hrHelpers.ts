@@ -116,6 +116,22 @@ export const meetingFileUpload = documentsIn(MEETING_FILE_DIR, /\.(jpe?g|png|web
 export const LEAVE_FILE_DIR = path.join(__dirname, "..", "..", "private", "leave-files");
 export const leaveFileUpload = documentsIn(LEAVE_FILE_DIR, /\.(jpe?g|png|webp|pdf)$/i, "ໃບລາຕ້ອງເປັນຮູບ (JPG, PNG, WEBP) ຫຼື PDF");
 
+/** ໄຟລ໌ໃນແຊັດ (ຮູບ, ຂໍ້ຄວາມສຽງ, ເອກະສານ) — 1 ໄຟລ໌ field "file", ນອກ uploads: ເປີດໄດ້ສະເພາະຄົນໃນຫ້ອງລົມ.
+ *  ບໍ່ຮັບໄຟລ໌ທີ່ browser / ມືຖືແລ່ນໄດ້ (html, svg, apk, exe…) */
+export const CHAT_FILE_DIR = path.join(__dirname, "..", "..", "private", "chat-files");
+export const CHAT_IMAGE = /\.(jpe?g|png|webp|gif)$/i;
+export const CHAT_VOICE = /\.(m4a|aac|mp3|wav|ogg)$/i;
+const CHAT_FILE = /\.(jpe?g|png|webp|gif|heic|pdf|docx?|xlsx?|pptx?|csv|txt|zip|m4a|aac|mp3|wav|ogg|mp4|mov)$/i;
+export const chatFileUpload = asJson(
+  multer({
+    storage: storageIn(CHAT_FILE_DIR),
+    limits: { fileSize: 20 * 1024 * 1024, files: 1 },
+    fileFilter: (_req, file, cb) =>
+      CHAT_FILE.test(file.originalname) ? cb(null, true) : cb(new Error("ສົ່ງໄດ້ສະເພາະຮູບ, ວິດີໂອ, ສຽງ, PDF, Word, Excel, PowerPoint, TXT ແລະ ZIP")),
+  }).single("file"),
+  "ໄຟລ໌ໃຫຍ່ເກີນ 20MB"
+);
+
 /** ເອກະສານບໍລິສັດ (ໃບທະບຽນ, ໃບອະນຸຍາດ…) — 1 ໄຟລ໌ field "file" (ຮູບ / PDF), ນອກ uploads ດາວໂຫຼດຜ່ານ API */
 export const COMPANY_DOC_DIR = path.join(__dirname, "..", "..", "private", "company-documents");
 export const companyDocUpload = asJson(

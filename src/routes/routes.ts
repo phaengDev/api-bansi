@@ -234,6 +234,11 @@ import {
   undoAssetReturn, updateAssetIssue, updateAssetItem,
 } from "../controllers/hr/assetController";
 import { saveAssetCategories } from "../controllers/hr/assetCategories";
+import {
+  addChatMembers, clearMyChat, createGroupChat, deleteChatMessage, getChatFile, getChatFileLink, getChatMessages, getMyChat, getMyChats, leaveGroupChat,
+  openChatFile, openDirectChat, readMyChat, removeChatMember, renameGroupChat, sendChatMessage, setChatAdmin, setChatSettings, typingInChat,
+} from "../controllers/hr/chatController";
+import { chatFileUpload } from "../controllers/hr/hrHelpers";
 
 const router = Router();
 
@@ -274,6 +279,8 @@ router.get("/task/file/open/:token", openTaskFile);
 router.get("/leave/file/open/:token", openLeaveFile);
 // ໄຟລ໌ຂອງໃບສະເໜີລາຄາ (CRM) ທີ່ app ພະນັກງານເປີດ — ລິ້ງເຊັນຊົ່ວຄາວ (ອອກໂດຍ GET /crm/me/quote/:id/file)
 router.get("/crm/file/open/:token", openCrmFile);
+// ໄຟລ໌ໃນແຊັດ — ລິ້ງເຊັນຊົ່ວຄາວ (ອອກໂດຍ GET /chat/me/file/:id/link)
+router.get("/chat/file/open/:token", openChatFile);
 router.get("/user/type", getTypeUser);
 router.get("/currency", getcurrency);
 
@@ -981,6 +988,26 @@ router.put("/notification/me/read", readAllMyNotifications);
 router.put("/notification/me/read/:id", readMyNotification);
 // ເຄື່ອງຮັບແຈ້ງເຕືອນເດັ້ງຂຶ້ນຈໍ (Firebase) ຂອງ app ພະນັກງານ
 router.post("/app/device-token", registerDeviceToken);
+
+// ========= ແຊັດ — ພະນັກງານລົມກັນ (2 ຄົນ / ກຸ່ມ); ຂໍ້ຄວາມສົດຜ່ານ /notification/me/stream
+router.get("/chat/me", getMyChats);
+router.post("/chat/me/direct", openDirectChat);
+router.post("/chat/me/group", createGroupChat);
+router.get("/chat/me/file/:id", getChatFile);
+router.get("/chat/me/file/:id/link", getChatFileLink);
+router.delete("/chat/me/message/:id", deleteChatMessage);
+router.get("/chat/me/:id", getMyChat);
+router.put("/chat/me/:id", renameGroupChat);
+router.delete("/chat/me/:id", clearMyChat);
+router.get("/chat/me/:id/messages", getChatMessages);
+router.post("/chat/me/:id/messages", chatFileUpload, sendChatMessage);
+router.put("/chat/me/:id/read", readMyChat);
+router.post("/chat/me/:id/typing", typingInChat);
+router.put("/chat/me/:id/settings", setChatSettings);
+router.post("/chat/me/:id/members", addChatMembers);
+router.put("/chat/me/:id/members/:employee", setChatAdmin);
+router.delete("/chat/me/:id/members/:employee", removeChatMember);
+router.post("/chat/me/:id/leave", leaveGroupChat);
 router.post("/notification/announce", requirePermission("creates"), announce);
 // ========= ຄຳຂໍລາພັກ — /me ສຳລັບ app ມືຖືຂອງພະນັກງານ; HR (ຕ້ອງມີສິດແກ້ໄຂ ທັງເບິ່ງລາຍການ) ອະນຸມັດ = ບັນທຶກລາພັກລົງການເຂົ້າວຽກ
 router.get("/leave/me", getMyLeaves);

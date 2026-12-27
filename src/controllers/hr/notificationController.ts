@@ -6,6 +6,7 @@ import Notification from "../../models/notification";
 import Employee from "../../models/employee";
 import DeviceToken from "../../models/deviceToken";
 import { sendPush, type Voice } from "../../utils/push";
+import { openChatLine } from "../../utils/chatLine";
 import { actorOf, decodeId, sendError } from "../bansi/bansiHelpers";
 import { selfEmployee } from "./attendanceController";
 import { loadWhoSees } from "./branchView";
@@ -207,7 +208,8 @@ export const getMyNotifications = async (req: Request, res: Response) => {
 
 /**
  * GET /notification/me/stream — Server-Sent Events. ແຕ່ລະແຈ້ງເຕືອນໃໝ່ = `event: notification` + data ເປັນ JSON
- * (ໂຄງດຽວກັບແຖວຂອງ GET /notification/me + push = ສົ່ງເດັ້ງຂຶ້ນຈໍນຳ). app ເຊື່ອມຕໍ່ໃໝ່ເອງເມື່ອຫຼຸດ
+ * (ໂຄງດຽວກັບແຖວຂອງ GET /notification/me + push = ສົ່ງເດັ້ງຂຶ້ນຈໍນຳ). app ເຊື່ອມຕໍ່ໃໝ່ເອງເມື່ອຫຼຸດ.
+ * app ພະນັກງານໄດ້ `event: chat` ຂອງແຊັດນຳ (utils/chatLine) — ເວັບ ແລະ app ລຸ້ນເກົ່າ ຂ້າມ event ທີ່ບໍ່ຮູ້ຈັກ
  */
 export const streamMyNotifications = async (req: Request, res: Response) => {
   try {
@@ -231,9 +233,11 @@ export const streamMyNotifications = async (req: Request, res: Response) => {
     };
     const ping = setInterval(() => res.write(": ping\n\n"), PING_MS);
     hub.on(key, send);
+    const closeChat = app ? openChatLine(self.employee._uuid, (data) => res.write(`event: chat\ndata: ${JSON.stringify(data)}\n\n`)) : null;
     req.on("close", () => {
       clearInterval(ping);
       hub.off(key, send);
+      closeChat?.();
     });
   } catch (error) {
     if (!res.headersSent) sendError(res, error, "Error streaming notifications");

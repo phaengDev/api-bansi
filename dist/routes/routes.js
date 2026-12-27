@@ -125,6 +125,8 @@ const crmProjectController_1 = require("../controllers/crm/crmProjectController"
 const crmTeamController_1 = require("../controllers/crm/crmTeamController");
 const assetController_1 = require("../controllers/hr/assetController");
 const assetCategories_1 = require("../controllers/hr/assetCategories");
+const chatController_1 = require("../controllers/hr/chatController");
+const hrHelpers_2 = require("../controllers/hr/hrHelpers");
 const router = (0, express_1.Router)();
 // ================= public — ທຸກ route ທີ່ຢູ່ເທິງ router.use(verifyToken) ບໍ່ຕ້ອງ login
 router.post("/user/login", auth_1.login);
@@ -162,6 +164,8 @@ router.get("/task/file/open/:token", taskController_1.openTaskFile);
 router.get("/leave/file/open/:token", leaveController_1.openLeaveFile);
 // ໄຟລ໌ຂອງໃບສະເໜີລາຄາ (CRM) ທີ່ app ພະນັກງານເປີດ — ລິ້ງເຊັນຊົ່ວຄາວ (ອອກໂດຍ GET /crm/me/quote/:id/file)
 router.get("/crm/file/open/:token", crmAppController_1.openCrmFile);
+// ໄຟລ໌ໃນແຊັດ — ລິ້ງເຊັນຊົ່ວຄາວ (ອອກໂດຍ GET /chat/me/file/:id/link)
+router.get("/chat/file/open/:token", chatController_1.openChatFile);
 router.get("/user/type", userController_1.getTypeUser);
 router.get("/currency", currencyController_1.getcurrency);
 router.use(auth_1.verifyToken);
@@ -855,6 +859,25 @@ router.put("/notification/me/read", notificationController_1.readAllMyNotificati
 router.put("/notification/me/read/:id", notificationController_1.readMyNotification);
 // ເຄື່ອງຮັບແຈ້ງເຕືອນເດັ້ງຂຶ້ນຈໍ (Firebase) ຂອງ app ພະນັກງານ
 router.post("/app/device-token", notificationController_1.registerDeviceToken);
+// ========= ແຊັດ — ພະນັກງານລົມກັນ (2 ຄົນ / ກຸ່ມ); ຂໍ້ຄວາມສົດຜ່ານ /notification/me/stream
+router.get("/chat/me", chatController_1.getMyChats);
+router.post("/chat/me/direct", chatController_1.openDirectChat);
+router.post("/chat/me/group", chatController_1.createGroupChat);
+router.get("/chat/me/file/:id", chatController_1.getChatFile);
+router.get("/chat/me/file/:id/link", chatController_1.getChatFileLink);
+router.delete("/chat/me/message/:id", chatController_1.deleteChatMessage);
+router.get("/chat/me/:id", chatController_1.getMyChat);
+router.put("/chat/me/:id", chatController_1.renameGroupChat);
+router.delete("/chat/me/:id", chatController_1.clearMyChat);
+router.get("/chat/me/:id/messages", chatController_1.getChatMessages);
+router.post("/chat/me/:id/messages", hrHelpers_2.chatFileUpload, chatController_1.sendChatMessage);
+router.put("/chat/me/:id/read", chatController_1.readMyChat);
+router.post("/chat/me/:id/typing", chatController_1.typingInChat);
+router.put("/chat/me/:id/settings", chatController_1.setChatSettings);
+router.post("/chat/me/:id/members", chatController_1.addChatMembers);
+router.put("/chat/me/:id/members/:employee", chatController_1.setChatAdmin);
+router.delete("/chat/me/:id/members/:employee", chatController_1.removeChatMember);
+router.post("/chat/me/:id/leave", chatController_1.leaveGroupChat);
 router.post("/notification/announce", (0, permission_1.requirePermission)("creates"), notificationController_1.announce);
 // ========= ຄຳຂໍລາພັກ — /me ສຳລັບ app ມືຖືຂອງພະນັກງານ; HR (ຕ້ອງມີສິດແກ້ໄຂ ທັງເບິ່ງລາຍການ) ອະນຸມັດ = ບັນທຶກລາພັກລົງການເຂົ້າວຽກ
 router.get("/leave/me", leaveController_1.getMyLeaves);
