@@ -2,7 +2,8 @@ import { Op, WhereOptions } from "sequelize";
 import { CrmTeam, CrmTeamMember } from "../../models/crm";
 import Users from "../../models/userModel";
 import { ownPeople } from "../../utils/branchPeople";
-import { lineOf } from "../hr/branchView";
+import { readBranchScope } from "../../utils/branchScope";
+import { everyoneIds, lineOf } from "../hr/branchView";
 import { TEAM_ACTIVE } from "./crmTeams";
 
 /**
@@ -14,8 +15,16 @@ import { TEAM_ACTIVE } from "./crmTeams";
  * - ຫົວໜ້າ 1 ຂັ້ນ (heads) = ຫົວໜ້າສາຍງານໂດຍກົງ + ຫົວໜ້າທີມຂາຍຂອງຕົນ — ຄົນທີ່ລູກທີມເພີ່ມເປັນຜູ້ຕິດຕາມຂອງໃບໄດ້
  * ຫົວໜ້າເຫັນໃບຂອງລູກທີມ; ລູກທີມບໍ່ເຫັນໃບຂອງຫົວໜ້າ ຫຼື ຂອງເພື່ອນຮ່ວມທີມ
  * ໃຜເລືອກໃຜໄດ້ (pickOwners / pickFollowers / members = below) ໃຊ້ກັບທຸກບັນຊີ ລວມຜູ້ດູແລລະບົບ
+ *
+ * ຜູ້ອຳນວຍການຝ່າຍຂາຍ (tbl_users.crm_director) = ຂໍ້ຍົກເວັ້ນດຽວ: ທຸກຄົນໃນບໍລິສັດເປັນ below ລວມຜູ້ທີ່ຕຳແໜ່ງສູງກວ່າ ແລະ ທຸກສາຂາ —
+ * ເຫັນທຸກໃບ, ທຸກທີມຂາຍ ແລະ ເລືອກໄດ້ທຸກຄົນ. ສິ່ງທີ່ເຮັດກັບໃບຂອງຄົນອື່ນໄດ້ = ຄືຫົວໜ້າກັບໃບຂອງລູກທີມ
  */
-export type CrmPeople = { self: number | null; below: number[]; above: number[]; heads: number[]; /** ທີມຂາຍ (ທີ່ໃຊ້ຢູ່) ທີ່ຕົນເປັນຫົວໜ້າ */ led: number[]; /** ທີມຂາຍທີ່ຕົນເປັນສະມາຊິກ (ລວມທີ່ປິດ) */ joined: number[] };
+export type CrmPeople = {
+  self: number | null; below: number[]; above: number[]; heads: number[];
+  /** ລູກທີມແທ້ຂອງຕົນ (ຄື below — ຍົກເວັ້ນຜູ້ອຳນວຍການຝ່າຍຂາຍ ທີ່ below = ທຸກຄົນ) */ team: number[];
+  /** ຜູ້ອຳນວຍການຝ່າຍຂາຍ — ທັງບໍລິສັດ */ everyone: boolean;
+  /** ທີມຂາຍ (ທີ່ໃຊ້ຢູ່) ທີ່ຕົນເປັນຫົວໜ້າ */ led: number[]; /** ທີມຂາຍທີ່ຕົນເປັນສະມາຊິກ (ລວມທີ່ປິດ) */ joined: number[];
+};
 
 const unique = (ids: number[]) => [...new Set(ids.filter((id) => id > 0))];
 
@@ -33,20 +42,29 @@ const teamsOf = async (employeeId: number) => {
   return { joined, led, mates, leaders: active.map((team) => Number(team.leader_id)).filter((id) => id !== employeeId) };
 };
 
-/** branchHead = ຫົວໜ້າສາຂາ (USER_TYPE.head) — ຄົນຂອງສາຂາ ນັບເປັນລູກທີມ */
-export const crmPeopleOf = async (employeeId: number | null, branchHead = false): Promise<CrmPeople> => {
+/** ບັນຊີນີ້ເປັນຜູ້ອຳນວຍການຝ່າຍຂາຍບໍ — ບັນຊີທີ່ຈຳກັດສາຂາ ເປັນບໍ່ໄດ້ */
+export const isCrmDirector = (account: { crm_director?: unknown; branch_scope?: unknown } | null) =>
+  Number(account?.crm_director) === 1 && !readBranchScope(account?.branch_scope);
+
+/** branchHead = ຫົວໜ້າສາຂາ (USER_TYPE.head) — ຄົນຂອງສາຂາ ນັບເປັນລູກທີມ; director = ຜູ້ອຳນວຍການຝ່າຍຂາຍ (isCrmDirector) */
+export const crmPeopleOf = async (employeeId: number | null, { branchHead = false, director = false } = {}): Promise<CrmPeople> => {
   const nobody: number[] = [];
-  const [line, teams, branch] = await Promise.all([
+  const everyone = director && !!employeeId;
+  const [line, teams, branch, all] = await Promise.all([
     employeeId ? lineOf(employeeId) : { above: nobody, below: nobody },
     employeeId ? teamsOf(employeeId) : { joined: nobody, led: nobody, mates: nobody, leaders: nobody },
     branchHead ? ownPeople() : null,
+    everyone ? everyoneIds() : nobody,
   ]);
   const leaders = teams.leaders.filter((id) => !line.below.includes(id));
   const above = unique([...line.above, ...leaders]);
+  const team = unique([...line.below, ...teams.mates, ...(branch ?? [])]).filter((id) => id !== employeeId && !above.includes(id));
   return {
     self: employeeId,
-    below: unique([...line.below, ...teams.mates, ...(branch ?? [])]).filter((id) => id !== employeeId && !above.includes(id)),
-    above,
+    below: everyone ? unique(all).filter((id) => id !== employeeId) : team,
+    above: everyone ? [] : above,
+    team,
+    everyone,
     heads: unique([...line.above.slice(0, 1), ...leaders]),
     led: teams.led,
     joined: teams.joined,
@@ -54,7 +72,7 @@ export const crmPeopleOf = async (employeeId: number | null, branchHead = false)
 };
 
 /** ມີລູກທີມ (ເຫັນໃບຂອງຄົນອື່ນ) ບໍ */
-export const leadsPeople = (people: CrmPeople) => people.below.length > 0 || people.led.length > 0;
+export const leadsPeople = (people: CrmPeople) => people.everyone || people.below.length > 0 || people.led.length > 0;
 
 /** ຜູ້ຮັບຜິດຊອບຂອງໃບ ແລະ ຫົວໜ້າທີມຂາຍ: ຕົນເອງ + ລູກທີມ */
 export const pickOwners = (people: CrmPeople) => new Set(unique([people.self ?? 0, ...people.below]));
@@ -63,7 +81,7 @@ export const pickFollowers = (people: CrmPeople) => new Set([...pickOwners(peopl
 
 /**
  * ໃບຂອງລູກທີມ: ລູກທີມຮັບຜິດຊອບ, ລູກທີມສ້າງ ຫຼື ໃສ່ໄວ້ໃນທີມຂາຍທີ່ຕົນເປັນຫົວໜ້າ — ຍົກເວັ້ນໃບທີ່ຜູ້ສູງກວ່າຮັບຜິດຊອບ.
- * ບໍ່ມີລູກທີມ = [] (ບໍ່ມີເງື່ອນໄຂເພີ່ມ)
+ * ບໍ່ມີລູກທີມ = [] (ບໍ່ມີເງື່ອນໄຂເພີ່ມ). people.everyone = ເຫັນທຸກໃບ — ຜູ້ເອີ້ນບໍ່ຕ້ອງກັ່ນ (ບໍ່ຕ້ອງເອີ້ນບ່ອນນີ້)
  */
 export const teamQuotesWhere = async (people: CrmPeople): Promise<WhereOptions[]> => {
   if (!leadsPeople(people)) return [];

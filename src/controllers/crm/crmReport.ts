@@ -9,7 +9,7 @@ import { BUSINESS_OFFSET } from "../bansi/journalHelpers";
 import { todayLao } from "../hr/workCalendar";
 import {
   OPEN_STATUSES, QUOTE_DRAFT, QUOTE_FOLLOWING, QUOTE_LOST, QUOTE_ON_HOLD, QUOTE_WON, USER_KINDS,
-  branchWhere, employeeAttrs, fail, followerInclude, ownerInclude, partnerInclude, personOf, presentQuote, teamWhere, viewerOf, visibleWhere,
+  branchWhere, employeeAttrs, fail, followerInclude, ownerInclude, partnerInclude, personOf, presentQuote, seesAll, teamWhere, viewerOf, visibleWhere,
 } from "./crmController";
 import { projectInclude, stageInclude, stagesOf } from "./crmProjects";
 import { averageStageSeconds } from "./crmStages";
@@ -337,7 +337,7 @@ export const getCrmSummary = async (req: Request, res: Response) => {
         won_totals_12m: year.won.totals,
         lost_12m: year.lost.count,
         avg_won_seconds: year.avg_won_seconds,
-        top: viewer.top,
+        top: seesAll(viewer),
         shared: viewer.shared,
         leads: viewer.leads,
       },

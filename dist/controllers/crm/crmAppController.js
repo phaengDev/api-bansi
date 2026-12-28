@@ -82,11 +82,10 @@ const appViewerOf = async (req) => {
     if ("code" in self)
         throw new crmController_1.CrmError(self.message, self.code);
     const employeeId = Number(self.employee._uuid);
-    const [users, account, teamIds, people] = await Promise.all([
+    const [users, [account, people], teamIds] = await Promise.all([
         userModel_1.default.findAll({ where: { employee_id: employeeId }, attributes: ["user_uuid"], raw: true }),
-        (0, session_1.accountOfEmployee)(employeeId),
+        (0, session_1.accountOfEmployee)(employeeId).then(async (row) => [row, await (0, crmPeople_1.crmPeopleOf)(employeeId, { director: (0, crmPeople_1.isCrmDirector)(row) })]),
         (0, crmTeams_1.teamIdsOfEmployee)(employeeId),
-        (0, crmPeople_1.crmPeopleOf)(employeeId),
     ]);
     return {
         userId: Number(account?.user_uuid) || 0,
@@ -104,8 +103,10 @@ const appViewerOf = async (req) => {
 };
 const authorOf = (viewer) => ({ userId: viewer.userId || null, employeeId: viewer.employeeId });
 /** ໃບທີ່ພະນັກງານເຫັນໄດ້: ຮັບຜິດຊອບ, ເປັນຜູ້ຕິດຕາມ, ສ້າງຈາກບັນຊີເວັບຂອງຕົນ ຫຼື ຂອງລູກທີມ (ຫົວໜ້າ) — ຄືກັບເວັບ
- *  (ລະດັບສູງສຸດໃນເວັບ ບໍ່ເຫັນທັງໝົດໃນ app) */
+ *  (ຜູ້ດູແລລະບົບໃນເວັບ ບໍ່ເຫັນທັງໝົດໃນ app; ຜູ້ອຳນວຍການຝ່າຍຂາຍ ເຫັນທຸກໃບ) */
 const visibleWhere = async (viewer) => {
+    if (viewer.people.everyone)
+        return {};
     const followed = (await crm_1.CrmFollower.findAll({ where: { employee_id: viewer.employeeId }, attributes: ["quote_id"], raw: true }))
         .map((f) => Number(f.quote_id));
     const ors = [{ owner_id: viewer.employeeId }];
@@ -133,8 +134,8 @@ const present = (row, viewer, files, last) => ({
     can_close: canClose(row, viewer),
     has_file: !!files.get(row._uuid),
     file_count: files.get(row._uuid) ?? 0,
-    /** ໃບຂອງລູກທີມ (ຂ້ອຍເປັນຫົວໜ້າ) */
-    my_team: viewer.people.below.includes(Number(row.owner_id)) || viewer.people.led.includes(Number(row.team_id)),
+    /** ໃບຂອງລູກທີມ (ຂ້ອຍເປັນຫົວໜ້າ ຫຼື ຜູ້ອຳນວຍການຝ່າຍຂາຍ) */
+    my_team: viewer.people.everyone || viewer.people.below.includes(Number(row.owner_id)) || viewer.people.led.includes(Number(row.team_id)),
 });
 /** ທີມຂາຍຂອງຂ້ອຍ (ທີມທີ່ໃຊ້ຢູ່): ຫົວໜ້າ + ສະມາຊິກ; lead = ຂ້ອຍເປັນຫົວໜ້າ */
 const myTeams = async (viewer) => {

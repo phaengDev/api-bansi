@@ -376,7 +376,7 @@ const getCrmSummary = async (req, res) => {
                 won_totals_12m: year.won.totals,
                 lost_12m: year.lost.count,
                 avg_won_seconds: year.avg_won_seconds,
-                top: viewer.top,
+                top: (0, crmController_1.seesAll)(viewer),
                 shared: viewer.shared,
                 leads: viewer.leads,
             },

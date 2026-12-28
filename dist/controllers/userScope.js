@@ -36,6 +36,8 @@ const withinActor = (actor, rights) => {
         && (menus ? menus.every((id) => actor.menuIds.includes(id)) : (0, menuController_1.readMenuAccess)(actor.account.menu_access) === null)
         && exports.USER_FLAGS.every((flag) => Number(rights[flag]) !== 1 || (0, permission_1.hasPermission)(actor.account, flag))
         && exports.USER_APPROVALS.every((flag) => Number(rights[flag]) !== 1 || Number(actor.account[flag]) === 1)
+        // ຜູ້ອຳນວຍການຝ່າຍຂາຍ ເຫັນໃບທັງບໍລິສັດ = ໃຫຍ່ກວ່າສາຂາ
+        && Number(rights.crm_director) !== 1
         // ຫົວໜ້າສາຂາຄົນອື່ນ ແລະ ຜູ້ດູແລລະບົບ = ໃຫຍ່ກວ່າ
         && Number(rights.type_user) === typeUserModel_1.USER_TYPE.general;
 };

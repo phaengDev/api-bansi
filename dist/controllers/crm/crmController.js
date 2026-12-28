@@ -36,7 +36,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.scheduleCrmReminders = exports.remindDueFollowUps = exports.updateFollowers = exports.deleteActivity = exports.updateActivity = exports.addActivity = exports.recordActivity = exports.changeQuoteStatus = exports.applyStatus = exports.ACTIONS = exports.deleteQuote = exports.updateQuote = exports.createQuote = exports.quoteName = exports.getQuote = exports.getQuotes = exports.activitiesInclude = exports.lastActivities = exports.presentQuote = exports.followerInclude = exports.quoteIncludes = exports.ownerInclude = exports.partnerInclude = exports.personOf = exports.employeeAttrs = exports.loadVisible = exports.loadVisibleById = exports.visibleWhere = exports.branchWhere = exports.teamWhere = exports.managerOf = exports.picksAnyone = exports.viewerOf = exports.rollback = exports.quietly = exports.fail = exports.CrmError = exports.idList = exports.text = exports.WORKING = exports.USER_KINDS = exports.CRM_MENUS = exports.STATUS_TEXT = exports.OPEN_STATUSES = exports.QUOTE_ON_HOLD = exports.QUOTE_LOST = exports.QUOTE_WON = exports.QUOTE_FOLLOWING = exports.QUOTE_DRAFT = void 0;
+exports.scheduleCrmReminders = exports.remindDueFollowUps = exports.updateFollowers = exports.deleteActivity = exports.updateActivity = exports.addActivity = exports.recordActivity = exports.changeQuoteStatus = exports.applyStatus = exports.ACTIONS = exports.deleteQuote = exports.updateQuote = exports.createQuote = exports.quoteName = exports.getQuote = exports.getQuotes = exports.activitiesInclude = exports.lastActivities = exports.presentQuote = exports.followerInclude = exports.quoteIncludes = exports.ownerInclude = exports.partnerInclude = exports.personOf = exports.employeeAttrs = exports.loadVisible = exports.loadVisibleById = exports.visibleWhere = exports.branchWhere = exports.teamWhere = exports.managerOf = exports.picksAnyone = exports.seesAll = exports.viewerOf = exports.rollback = exports.quietly = exports.fail = exports.CrmError = exports.idList = exports.text = exports.WORKING = exports.USER_KINDS = exports.CRM_MENUS = exports.STATUS_TEXT = exports.OPEN_STATUSES = exports.QUOTE_ON_HOLD = exports.QUOTE_LOST = exports.QUOTE_WON = exports.QUOTE_FOLLOWING = exports.QUOTE_DRAFT = void 0;
 const sequelize_1 = require("sequelize");
 const moment_1 = __importDefault(require("moment"));
 const database_1 = __importDefault(require("../../config/database"));
@@ -177,7 +177,7 @@ const viewerOf = async (req) => {
         shared = await (0, menuAccess_1.hasMenu)(req, menu);
     }
     const employeeId = Number(user.employee_id) > 0 ? Number(user.employee_id) : null;
-    const people = await (0, crmPeople_1.crmPeopleOf)(employeeId, !!branches && Number(user.type_user) === typeUserModel_1.USER_TYPE.head);
+    const people = await (0, crmPeople_1.crmPeopleOf)(employeeId, { branchHead: !!branches && Number(user.type_user) === typeUserModel_1.USER_TYPE.head, director: (0, crmPeople_1.isCrmDirector)(user) });
     return {
         userId: Number(user.user_uuid),
         employeeId,
@@ -191,7 +191,10 @@ const viewerOf = async (req) => {
     };
 };
 exports.viewerOf = viewerOf;
-/** ເລືອກໄດ້ທຸກຄົນ: ສະເພາະຜູ້ດູແລລະບົບທີ່ບັນຊີບໍ່ໄດ້ຜູກກັບພະນັກງານ (ບໍ່ຮູ້ວ່າໃຜເປັນລູກທີມ) */
+/** ເຫັນທຸກໃບ ແລະ ທຸກທີມຂາຍ: ຜູ້ດູແລລະບົບ ຫຼື ຜູ້ອຳນວຍການຝ່າຍຂາຍ (ທີ່ມີເມນູ CRM) */
+const seesAll = (viewer) => viewer.top || (viewer.shared && viewer.people.everyone);
+exports.seesAll = seesAll;
+/** ເລືອກໄດ້ທຸກຄົນ ແລະ ປະຫວ່າງໄດ້: ສະເພາະຜູ້ດູແລລະບົບທີ່ບັນຊີບໍ່ໄດ້ຜູກກັບພະນັກງານ (ບໍ່ຮູ້ວ່າໃຜເປັນລູກທີມ) */
 const picksAnyone = (viewer) => viewer.top && !viewer.employeeId;
 exports.picksAnyone = picksAnyone;
 /** ຈັດການໂປຣເຈັກ / ປະເພດເອກະສານ ໄດ້ສະເພາະຜູ້ທີ່ມີເມນູ CRM (ບໍ່ແມ່ນບັນຊີຂອງສາຂາ) */
@@ -221,7 +224,7 @@ exports.branchWhere = branchWhere;
 /** ເງື່ອນໄຂໃບທີ່ເຫັນໄດ້ — scope "mine" = ສະເພາະທີ່ກ່ຽວກັບຕົນເອງ ເຖິງຈະເຫັນຂອງລູກທີມ / ທັງໝົດໄດ້ */
 const visibleWhere = async (viewer, scope) => {
     const all = viewer.leads && scope !== "mine";
-    if (all && viewer.top)
+    if (all && (0, exports.seesAll)(viewer))
         return {};
     const ors = [{ createdbyid: viewer.userId }];
     if (all)
@@ -332,7 +335,7 @@ const getQuotes = async (req, res) => {
         });
         const ids = rows.map((r) => r._uuid);
         const [last, files] = await Promise.all([(0, exports.lastActivities)(ids), (0, crmFiles_1.crmFileCounts)(ids)]);
-        res.status(200).json({ data: rows.map((r) => ({ ...(0, exports.presentQuote)(r, viewer, last.get(r._uuid)), file_count: files.get(r._uuid) ?? 0 })), top: viewer.top, shared: viewer.shared, leads: viewer.leads });
+        res.status(200).json({ data: rows.map((r) => ({ ...(0, exports.presentQuote)(r, viewer, last.get(r._uuid)), file_count: files.get(r._uuid) ?? 0 })), top: (0, exports.seesAll)(viewer), shared: viewer.shared, leads: viewer.leads });
     }
     catch (error) {
         (0, exports.fail)(res, error, "Error getting quotations");

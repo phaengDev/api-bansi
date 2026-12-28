@@ -15,7 +15,7 @@ import { docTypeInclude, docTypes, legacyCodeOf } from "./crmDocTypes";
 import { defaultProject, firstStageOf, PROJECT_ACTIVE, projectInclude, stageInclude, stageInProject } from "./crmProjects";
 import { moveStage, presentStages, stagesInclude, undoAutoMove } from "./crmStages";
 import { addCrmFiles, crmFileCounts, filesInclude, removeCrmFiles } from "./crmFiles";
-import { CrmPeople, crmPeopleOf, leadsPeople, pickFollowers, pickOwners, teamQuotesWhere } from "./crmPeople";
+import { CrmPeople, crmPeopleOf, isCrmDirector, leadsPeople, pickFollowers, pickOwners, teamQuotesWhere } from "./crmPeople";
 import { defaultTeamOf, TEAM_ACTIVE, teamInclude } from "./crmTeams";
 import { decodeId, sendError, toDateOnly } from "../bansi/bansiHelpers";
 import { CONTACT_ACTIVE, contactAttrs } from "../bansi/partnerContacts";
@@ -128,7 +128,8 @@ const bodyOf = (req: Request) => {
 
 /**
  * top = ຜູ້ດູແລລະບົບ (ເຫັນທຸກໃບ); shared = ມີເມນູ CRM; manage = ຈັດການໂປຣເຈັກ / ປະເພດເອກະສານ (ຂອງທັງບໍລິສັດ) ໄດ້;
- * people = ລູກທີມ / ຫົວໜ້າຂອງຕົນ (crmPeople.ts); leads = ເຫັນໃບຂອງຄົນອື່ນ (ຜູ້ດູແລລະບົບ ຫຼື ມີລູກທີມ)
+ * people = ລູກທີມ / ຫົວໜ້າຂອງຕົນ (crmPeople.ts); leads = ເຫັນໃບຂອງຄົນອື່ນ (ຜູ້ດູແລລະບົບ ຫຼື ມີລູກທີມ).
+ * ຜູ້ອຳນວຍການຝ່າຍຂາຍ (people.everyone) ເຫັນທຸກໃບຄືກັນ (seesAll) ແຕ່ບໍ່ແມ່ນ top: ໂປຣເຈັກ, ຜູ້ຮັບຜິດຊອບ ແລະ ອື່ນໆ ຕາມກົດຂອງຫົວໜ້າ
  */
 export type Viewer = {
   userId: number; employeeId: number | null; top: boolean; shared: boolean; manage: boolean; branches: number[] | null; canDelete: boolean; people: CrmPeople; leads: boolean;
@@ -146,7 +147,7 @@ export const viewerOf = async (req: Request): Promise<Viewer> => {
     shared = await hasMenu(req, menu);
   }
   const employeeId = Number(user.employee_id) > 0 ? Number(user.employee_id) : null;
-  const people = await crmPeopleOf(employeeId, !!branches && Number(user.type_user) === USER_TYPE.head);
+  const people = await crmPeopleOf(employeeId, { branchHead: !!branches && Number(user.type_user) === USER_TYPE.head, director: isCrmDirector(user) });
   return {
     userId: Number(user.user_uuid),
     employeeId,
@@ -160,7 +161,10 @@ export const viewerOf = async (req: Request): Promise<Viewer> => {
   };
 };
 
-/** ເລືອກໄດ້ທຸກຄົນ: ສະເພາະຜູ້ດູແລລະບົບທີ່ບັນຊີບໍ່ໄດ້ຜູກກັບພະນັກງານ (ບໍ່ຮູ້ວ່າໃຜເປັນລູກທີມ) */
+/** ເຫັນທຸກໃບ ແລະ ທຸກທີມຂາຍ: ຜູ້ດູແລລະບົບ ຫຼື ຜູ້ອຳນວຍການຝ່າຍຂາຍ (ທີ່ມີເມນູ CRM) */
+export const seesAll = (viewer: Pick<Viewer, "top" | "shared" | "people">) => viewer.top || (viewer.shared && viewer.people.everyone);
+
+/** ເລືອກໄດ້ທຸກຄົນ ແລະ ປະຫວ່າງໄດ້: ສະເພາະຜູ້ດູແລລະບົບທີ່ບັນຊີບໍ່ໄດ້ຜູກກັບພະນັກງານ (ບໍ່ຮູ້ວ່າໃຜເປັນລູກທີມ) */
 export const picksAnyone = (viewer: Viewer) => viewer.top && !viewer.employeeId;
 
 /** ຈັດການໂປຣເຈັກ / ປະເພດເອກະສານ ໄດ້ສະເພາະຜູ້ທີ່ມີເມນູ CRM (ບໍ່ແມ່ນບັນຊີຂອງສາຂາ) */
@@ -190,7 +194,7 @@ export const branchWhere = (value: unknown): WhereOptions | null => {
 /** ເງື່ອນໄຂໃບທີ່ເຫັນໄດ້ — scope "mine" = ສະເພາະທີ່ກ່ຽວກັບຕົນເອງ ເຖິງຈະເຫັນຂອງລູກທີມ / ທັງໝົດໄດ້ */
 export const visibleWhere = async (viewer: Viewer, scope: unknown): Promise<WhereOptions> => {
   const all = viewer.leads && scope !== "mine";
-  if (all && viewer.top) return {};
+  if (all && seesAll(viewer)) return {};
   const ors: WhereOptions[] = [{ createdbyid: viewer.userId }];
   if (all) ors.push(...(await teamQuotesWhere(viewer.people)));
   if (viewer.employeeId) {
@@ -298,7 +302,7 @@ export const getQuotes = async (req: Request, res: Response) => {
     });
     const ids = rows.map((r) => r._uuid);
     const [last, files] = await Promise.all([lastActivities(ids), crmFileCounts(ids)]);
-    res.status(200).json({ data: rows.map((r) => ({ ...presentQuote(r, viewer, last.get(r._uuid)), file_count: files.get(r._uuid) ?? 0 })), top: viewer.top, shared: viewer.shared, leads: viewer.leads });
+    res.status(200).json({ data: rows.map((r) => ({ ...presentQuote(r, viewer, last.get(r._uuid)), file_count: files.get(r._uuid) ?? 0 })), top: seesAll(viewer), shared: viewer.shared, leads: viewer.leads });
   } catch (error) {
     fail(res, error, "Error getting quotations");
   }

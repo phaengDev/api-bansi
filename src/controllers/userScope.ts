@@ -18,6 +18,7 @@ type Rights = Partial<Record<PermissionFlag, unknown> & Record<(typeof USER_APPR
   type_user?: unknown;
   branch_scope?: unknown;
   menu_access?: unknown;
+  crm_director?: unknown;
 };
 
 /** ຜູ້ເອີ້ນທີ່ເປັນບັນຊີຂອງສາຂາ — ສາຂາ ແລະ ເມນູທີ່ໃຫ້ຕໍ່ໄດ້ */
@@ -40,6 +41,8 @@ const withinActor = (actor: BranchActor, rights: Rights) => {
     && (menus ? menus.every((id) => actor.menuIds.includes(id)) : readMenuAccess(actor.account.menu_access) === null)
     && USER_FLAGS.every((flag) => Number(rights[flag]) !== 1 || hasPermission(actor.account, flag))
     && USER_APPROVALS.every((flag) => Number(rights[flag]) !== 1 || Number(actor.account[flag]) === 1)
+    // ຜູ້ອຳນວຍການຝ່າຍຂາຍ ເຫັນໃບທັງບໍລິສັດ = ໃຫຍ່ກວ່າສາຂາ
+    && Number(rights.crm_director) !== 1
     // ຫົວໜ້າສາຂາຄົນອື່ນ ແລະ ຜູ້ດູແລລະບົບ = ໃຫຍ່ກວ່າ
     && Number(rights.type_user) === USER_TYPE.general;
 };

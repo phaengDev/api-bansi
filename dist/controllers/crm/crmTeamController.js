@@ -53,12 +53,14 @@ const crmPeople_1 = require("./crmPeople");
 const crmTeams_1 = require("./crmTeams");
 /**
  * ທີມຂາຍ CRM (models/crm.ts: CrmTeam, CrmTeamMember) — ຜູ້ມີເມນູ CRM ສ້າງເອງໄດ້; ແກ້ / ປິດ / ລຶບ = ຫົວໜ້າຂອງທີມນັ້ນ (ຫຼື ຫົວໜ້າຂອງລາວ) ແລະ ຜູ້ດູແລລະບົບ:
- * - GET    /crm/people                                ຕົນເອງ, ລູກທີມ ແລະ ຫົວໜ້າ 1 ຂັ້ນ: { all, self, data: [{ …, role: self | team | head }] } (all = ທຸກຄົນ, data ວ່າງ)
+ * - GET    /crm/people                                ຕົນເອງ, ລູກທີມ ແລະ ຫົວໜ້າ 1 ຂັ້ນ: { all, everyone, self, data: [{ …, role: self | team | head | other }] } (all = ທຸກຄົນ, data ວ່າງ;
+ *                                                     everyone = ຜູ້ອຳນວຍການຝ່າຍຂາຍ — data = ທຸກຄົນໃນບໍລິສັດ, other = ຄົນນອກທີມຂອງຕົນ)
  * - GET    /crm/team/fetch?all=1                      ທີມຂອງຕົນ ແລະ ຂອງລູກທີມ (all=1 ລວມທີມທີ່ປິດ; ຜູ້ດູແລລະບົບ = ທຸກທີມ) + can_edit + ຕົວເລກຂອງໃບທີ່ເຫັນໄດ້
  * - POST   /crm/team/create { name, note?, color?, leader_id?, member_ids? }
  * - PUT    /crm/team/:id    { name, note?, color?, leader_id?, member_ids?, status? (1 ໃຊ້ຢູ່ | 2 ປິດ) }
  * - DELETE /crm/team/:id                              ລຶບໄດ້ສະເພາະທີມທີ່ຍັງບໍ່ມີໃບ — ມີແລ້ວ = ປິດທີມແທນ (ໃບເກົ່າຢູ່ໃນທີມຄືເດີມ)
  * ໃຜເລືອກໃຜໄດ້ (crmPeople.ts — ທຸກບັນຊີ ລວມຜູ້ດູແລລະບົບ; ຍົກເວັ້ນຜູ້ດູແລທີ່ບໍ່ໄດ້ຜູກກັບພະນັກງານ): ຫົວໜ້າທີມ = ຕົນເອງ + ລູກທີມ, ສະມາຊິກ = ລູກທີມ.
+ * ຜູ້ອຳນວຍການຝ່າຍຂາຍ ເລືອກໄດ້ທຸກຄົນ, ເຫັນ ແລະ ແກ້ໄດ້ທຸກທີມ (crmPeople.ts).
  * ຫົວໜ້າທີມເຫັນໃບຂອງສະມາຊິກ — ກົດນີ້ຈຶ່ງກັນບໍ່ໃຫ້ຕັ້ງທີມເພື່ອເບິ່ງໃບຂອງຫົວໜ້າ ຫຼື ຂອງເພື່ອນຮ່ວມທີມ
  * ຫົວໜ້າ / ສະມາຊິກໃໝ່ຕ້ອງຍັງເຮັດວຽກ; ຄົນເດີມຢູ່ຕໍ່ໄດ້ (ປະຫວັດ). ຫົວໜ້າບໍ່ຢູ່ໃນລາຍຊື່ສະມາຊິກຊ້ຳ
  * ຄົນທີ່ຖືກເພີ່ມເຂົ້າທີມ / ເປັນຫົວໜ້າໃໝ່ ໄດ້ແຈ້ງເຕືອນ + push (ref crm-team:<id>)
@@ -99,8 +101,8 @@ const teamStats = async (viewer) => {
     }
     return stats;
 };
-/** ແກ້ / ປິດ / ລຶບທີມໄດ້: ຜູ້ດູແລລະບົບ, ຫົວໜ້າຂອງທີມ ຫຼື ຫົວໜ້າຂອງລາວ (ທີມທີ່ບໍ່ມີຫົວໜ້າ = ຜູ້ດູແລລະບົບ) */
-const canEditTeam = (team, viewer) => viewer.top || (viewer.shared && !!team.leader_id && [viewer.employeeId, ...viewer.people.below].includes(Number(team.leader_id)));
+/** ແກ້ / ປິດ / ລຶບທີມໄດ້: ຜູ້ດູແລລະບົບ, ຜູ້ອຳນວຍການຝ່າຍຂາຍ, ຫົວໜ້າຂອງທີມ ຫຼື ຫົວໜ້າຂອງລາວ (ທີມທີ່ບໍ່ມີຫົວໜ້າ = ສອງຢ່າງທຳອິດ) */
+const canEditTeam = (team, viewer) => (0, crmController_1.seesAll)(viewer) || (viewer.shared && !!team.leader_id && [viewer.employeeId, ...viewer.people.below].includes(Number(team.leader_id)));
 /** ສ້າງທີມໄດ້: ມີເມນູ CRM ແລະ ຮູ້ວ່າຕົນແມ່ນພະນັກງານຄົນໃດ (ຈຶ່ງຮູ້ວ່າໃຜເປັນລູກທີມ) */
 const canMakeTeam = (viewer) => viewer.top || (viewer.shared && !!viewer.employeeId);
 const presentTeam = (row, viewer, stats) => {
@@ -145,9 +147,9 @@ const notifyJoined = async (team, before, after, viewer) => {
         push: true,
     })));
 };
-/** ທີມທີ່ເຫັນໄດ້: ທີມທີ່ຕົນ ຫຼື ລູກທີມເປັນຫົວໜ້າ + ທີມທີ່ຕົນເປັນສະມາຊິກ (ຜູ້ດູແລລະບົບ = ທຸກທີມ) */
+/** ທີມທີ່ເຫັນໄດ້: ທີມທີ່ຕົນ ຫຼື ລູກທີມເປັນຫົວໜ້າ + ທີມທີ່ຕົນເປັນສະມາຊິກ (ຜູ້ດູແລລະບົບ, ຜູ້ອຳນວຍການຝ່າຍຂາຍ = ທຸກທີມ) */
 const visibleTeams = (viewer) => {
-    if (viewer.top)
+    if ((0, crmController_1.seesAll)(viewer))
         return {};
     const { self, below, joined } = viewer.people;
     return { [sequelize_1.Op.or]: [{ leader_id: { [sequelize_1.Op.in]: [...(self ? [self] : []), ...below] } }, { _uuid: { [sequelize_1.Op.in]: joined } }] };
@@ -167,9 +169,11 @@ const getCrmPeople = async (req, res) => {
             })) : [],
             (0, branchView_1.branchNamer)(),
         ]);
-        const roleOf = (id) => (id === viewer.employeeId ? "self" : viewer.people.heads.includes(id) ? "head" : "team");
+        const { heads, team } = viewer.people;
+        const roleOf = (id) => (id === viewer.employeeId ? "self" : heads.includes(id) ? "head" : team.includes(id) ? "team" : "other");
         res.status(200).json({
             all: !pick,
+            everyone: viewer.people.everyone,
             self: viewer.employeeId,
             data: rows.map((row) => ({ ...(0, crmController_1.personOf)(row), department: row.department ?? null, branch: branchOf(row.branch_id), role: roleOf(Number(row._uuid)) })),
         });

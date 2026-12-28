@@ -31,6 +31,9 @@ const bossesOf = (staff: Staff, id: number) => {
   return chain;
 };
 
+/** ທຸກຄົນຂອງບໍລິສັດ (ທຸກສາຂາ, ລວມຄົນທີ່ລາອອກ) */
+export const everyoneIds = async () => [...(await loadPeople()).keys()];
+
 /** ສາຍງານຂອງຄົນນີ້ໃນໂຄງຮ່າງ: above = ຫົວໜ້າທຸກຂັ້ນ (ໃກ້ສຸດກ່ອນ), below = ຄົນໃຕ້ຕົນທຸກຂັ້ນ */
 export const lineOf = async (employeeId: number) => {
   const staff = await loadPeople();

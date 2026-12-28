@@ -18,7 +18,7 @@ import {
   personOf, presentQuote, quoteIncludes, recordActivity, rollback, Viewer,
 } from "./crmController";
 import { crmFileCounts, crmFilePath, filesInclude, latestCrmFile } from "./crmFiles";
-import { crmPeopleOf, leadsPeople, teamQuotesWhere } from "./crmPeople";
+import { crmPeopleOf, isCrmDirector, leadsPeople, teamQuotesWhere } from "./crmPeople";
 import { inStageOrder, stagesOf } from "./crmProjects";
 import { stagesInclude } from "./crmStages";
 import { leaderInclude, membersInclude } from "./crmTeamController";
@@ -51,11 +51,10 @@ const appViewerOf = async (req: Request): Promise<AppViewer> => {
   const self = await selfEmployee(req, []);
   if ("code" in self) throw new CrmError(self.message, self.code);
   const employeeId = Number(self.employee._uuid);
-  const [users, account, teamIds, people] = await Promise.all([
+  const [users, [account, people], teamIds] = await Promise.all([
     Users.findAll({ where: { employee_id: employeeId }, attributes: ["user_uuid"], raw: true }),
-    accountOfEmployee(employeeId),
+    accountOfEmployee(employeeId).then(async (row) => [row, await crmPeopleOf(employeeId, { director: isCrmDirector(row) })] as const),
     teamIdsOfEmployee(employeeId),
-    crmPeopleOf(employeeId),
   ]);
   return {
     userId: Number(account?.user_uuid) || 0,
@@ -75,8 +74,9 @@ const appViewerOf = async (req: Request): Promise<AppViewer> => {
 const authorOf = (viewer: AppViewer): Author => ({ userId: viewer.userId || null, employeeId: viewer.employeeId });
 
 /** ໃບທີ່ພະນັກງານເຫັນໄດ້: ຮັບຜິດຊອບ, ເປັນຜູ້ຕິດຕາມ, ສ້າງຈາກບັນຊີເວັບຂອງຕົນ ຫຼື ຂອງລູກທີມ (ຫົວໜ້າ) — ຄືກັບເວັບ
- *  (ລະດັບສູງສຸດໃນເວັບ ບໍ່ເຫັນທັງໝົດໃນ app) */
+ *  (ຜູ້ດູແລລະບົບໃນເວັບ ບໍ່ເຫັນທັງໝົດໃນ app; ຜູ້ອຳນວຍການຝ່າຍຂາຍ ເຫັນທຸກໃບ) */
 const visibleWhere = async (viewer: AppViewer): Promise<WhereOptions> => {
+  if (viewer.people.everyone) return {};
   const followed = ((await CrmFollower.findAll({ where: { employee_id: viewer.employeeId }, attributes: ["quote_id"], raw: true })) as any[])
     .map((f) => Number(f.quote_id));
   const ors: WhereOptions[] = [{ owner_id: viewer.employeeId }];
@@ -105,8 +105,8 @@ const present = (row: CrmQuote, viewer: AppViewer, files: Map<number, number>, l
   can_close: canClose(row, viewer),
   has_file: !!files.get(row._uuid),
   file_count: files.get(row._uuid) ?? 0,
-  /** ໃບຂອງລູກທີມ (ຂ້ອຍເປັນຫົວໜ້າ) */
-  my_team: viewer.people.below.includes(Number(row.owner_id)) || viewer.people.led.includes(Number(row.team_id)),
+  /** ໃບຂອງລູກທີມ (ຂ້ອຍເປັນຫົວໜ້າ ຫຼື ຜູ້ອຳນວຍການຝ່າຍຂາຍ) */
+  my_team: viewer.people.everyone || viewer.people.below.includes(Number(row.owner_id)) || viewer.people.led.includes(Number(row.team_id)),
 });
 
 /** ທີມຂາຍຂອງຂ້ອຍ (ທີມທີ່ໃຊ້ຢູ່): ຫົວໜ້າ + ສະມາຊິກ; lead = ຂ້ອຍເປັນຫົວໜ້າ */

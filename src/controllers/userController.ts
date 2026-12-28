@@ -25,6 +25,7 @@ import { NOT_MANAGEABLE, USER_APPROVALS, USER_FLAGS, branchActor, branchUserErro
  * ຕົນເອງປິດບັນຊີ, ຖອນສິດແກ້ໄຂ ຫຼື ລຶບບັນຊີຂອງຕົນເອງບໍ່ໄດ້ (ກັນລັອກຕົວເອງອອກຈາກລະບົບ).
  * ສິດອະນຸມັດຜ່ານ app (approve_leave / approve_correction / approve_advance / approve_movement / approve_asset / approve_overtime: 1 ໄດ້, 0 ບໍ່ໄດ້) ໃຊ້ໄດ້ສະເພາະບັນຊີທີ່ຜູກພະນັກງານ —
  * ບໍ່ຜູກ / ຖອນການຜູກ = ລ້າງເປັນ 0.
+ * crm_director (1 = ຜູ້ອຳນວຍການຝ່າຍຂາຍ — ກົດຢູ່ crm/crmPeople.ts) ຕ້ອງຜູກພະນັກງານ ແລະ ເຫັນທຸກສາຂາ; ບໍ່ດັ່ງນັ້ນ = ລ້າງເປັນ 0.
  * ຂອບເຂດສາຂາ (branch_scope): null = ທຸກສາຂາ, array ຂອງ tbl_branch._uuid (0 = ສຳນັກງານໃຫຍ່) = ສະເພາະສາຂານັ້ນ.
  * ປະເພດ (USER_TYPE): ຜູ້ດູແລລະບົບ = ທຸກສາຂາສະເໝີ, ຫົວໜ້າສາຂາ = ຕ້ອງມີສາຂາ, ຜູ້ໃຊ້ທົ່ວໄປ = ໄດ້ທັງສອງ;
  * ປ່ຽນປະເພດຂອງບັນຊີຕົນເອງບໍ່ໄດ້ (ຈຶ່ງມີຜູ້ດູແລລະບົບຢ່າງໜ້ອຍ 1 ບັນຊີສະເໝີ).
@@ -91,16 +92,21 @@ type UserInput = Partial<{
   approve_movement: number;
   approve_asset: number;
   approve_overtime: number;
+  crm_director: number;
   credit_approve_limit: number | null;
   menu_access: string | null;
   branch_scope: string | null;
 }>;
 
-/** ບໍ່ມີພະນັກງານທີ່ຜູກ = ອະນຸມັດຜ່ານ app ບໍ່ໄດ້ (app ລັອກອິນດ້ວຍພະນັກງານ) */
-const dropApprovalsIfUnlinked = (input: UserInput, employeeId: number | null | undefined) => {
-  if (employeeId) return input;
-  return { ...input, ...Object.fromEntries(APPROVALS.map((flag) => [flag, 0])) };
-};
+/**
+ * ສິດທີ່ບັນຊີນີ້ມີບໍ່ໄດ້ = 0 (next = ຄ່າຫຼັງບັນທຶກ): ບໍ່ມີພະນັກງານທີ່ຜູກ = ອະນຸມັດຜ່ານ app ບໍ່ໄດ້ (app ລັອກອິນດ້ວຍພະນັກງານ);
+ * ຜູ້ອຳນວຍການຝ່າຍຂາຍ ຕ້ອງເປັນພະນັກງານ ແລະ ເຫັນທຸກສາຂາ
+ */
+const dropUnusable = (input: UserInput, next: Pick<UserInput, "employee_id" | "branch_scope">): UserInput => ({
+  ...input,
+  ...(next.employee_id ? {} : Object.fromEntries(APPROVALS.map((flag) => [flag, 0]))),
+  ...(next.employee_id && !next.branch_scope ? {} : { crm_director: 0 }),
+});
 
 /** null = ທຸກສາຂາ; array = ສາຂາຂອງບໍລິສັດນີ້ (0 = ສຳນັກງານໃຫຍ່) ຢ່າງໜ້ອຍ 1 ແຫ່ງ — ສະເພາະບໍລິສັດທີ່ເປີດໃຊ້ສາຂາ */
 const parseBranchScope = async (input: unknown): Promise<{ value: string | null } | { error: string }> => {
@@ -164,6 +170,7 @@ const parseInput = async (body: any, exceptId?: number, actor: BranchActor | nul
   for (const flag of APPROVALS) {
     if (body[flag] !== undefined) input[flag] = Number(body[flag]) === 1 || body[flag] === true ? 1 : 0;
   }
+  if (body.crm_director !== undefined) input.crm_director = Number(body.crm_director) === 1 ? 1 : 0;
   // ວົງເງິນອະນຸມັດສິນເຊື່ອ (ກີບ): ຫວ່າງ = ບໍ່ຈຳກັດ
   if (body.credit_approve_limit !== undefined && !actor) {
     const raw = body.credit_approve_limit;
@@ -232,7 +239,7 @@ export const createUser = async (req: Request, res: Response) => {
       return;
     }
     const row = await Users.create({
-      ...(dropApprovalsIfUnlinked(input, input.employee_id) as Required<UserInput>),
+      ...(dropUnusable(input, input) as Required<UserInput>),
       user_uuid: await maxid(Users, "user_uuid"),
       password: await bcrypt.hash(password, 10),
     });
@@ -311,7 +318,7 @@ export const updateUser = async (req: Request<{ id: string }>, res: Response) =>
         return;
       }
     }
-    await row.update({ ...dropApprovalsIfUnlinked(input, next.employee_id), updatedAt: new Date() } as any);
+    await row.update({ ...dropUnusable(input, next), updatedAt: new Date() } as any);
     const saved = await findFull(id);
     res.status(200).json({ message: "User updated successfully", data: saved && (await presentFor(actor, saved)) });
   } catch (error) {

@@ -62,6 +62,7 @@ const userScope_1 = require("./userScope");
  * ຕົນເອງປິດບັນຊີ, ຖອນສິດແກ້ໄຂ ຫຼື ລຶບບັນຊີຂອງຕົນເອງບໍ່ໄດ້ (ກັນລັອກຕົວເອງອອກຈາກລະບົບ).
  * ສິດອະນຸມັດຜ່ານ app (approve_leave / approve_correction / approve_advance / approve_movement / approve_asset / approve_overtime: 1 ໄດ້, 0 ບໍ່ໄດ້) ໃຊ້ໄດ້ສະເພາະບັນຊີທີ່ຜູກພະນັກງານ —
  * ບໍ່ຜູກ / ຖອນການຜູກ = ລ້າງເປັນ 0.
+ * crm_director (1 = ຜູ້ອຳນວຍການຝ່າຍຂາຍ — ກົດຢູ່ crm/crmPeople.ts) ຕ້ອງຜູກພະນັກງານ ແລະ ເຫັນທຸກສາຂາ; ບໍ່ດັ່ງນັ້ນ = ລ້າງເປັນ 0.
  * ຂອບເຂດສາຂາ (branch_scope): null = ທຸກສາຂາ, array ຂອງ tbl_branch._uuid (0 = ສຳນັກງານໃຫຍ່) = ສະເພາະສາຂານັ້ນ.
  * ປະເພດ (USER_TYPE): ຜູ້ດູແລລະບົບ = ທຸກສາຂາສະເໝີ, ຫົວໜ້າສາຂາ = ຕ້ອງມີສາຂາ, ຜູ້ໃຊ້ທົ່ວໄປ = ໄດ້ທັງສອງ;
  * ປ່ຽນປະເພດຂອງບັນຊີຕົນເອງບໍ່ໄດ້ (ຈຶ່ງມີຜູ້ດູແລລະບົບຢ່າງໜ້ອຍ 1 ບັນຊີສະເໝີ).
@@ -105,12 +106,15 @@ const visibleWhere = async (actor) => {
     return { [sequelize_1.Op.or]: [{ user_uuid: actor.account.user_uuid }, { employee_id: { [sequelize_1.Op.in]: employees.map((e) => e._uuid) } }] };
 };
 const selfId = (req) => Number(req.user?.sub);
-/** ບໍ່ມີພະນັກງານທີ່ຜູກ = ອະນຸມັດຜ່ານ app ບໍ່ໄດ້ (app ລັອກອິນດ້ວຍພະນັກງານ) */
-const dropApprovalsIfUnlinked = (input, employeeId) => {
-    if (employeeId)
-        return input;
-    return { ...input, ...Object.fromEntries(APPROVALS.map((flag) => [flag, 0])) };
-};
+/**
+ * ສິດທີ່ບັນຊີນີ້ມີບໍ່ໄດ້ = 0 (next = ຄ່າຫຼັງບັນທຶກ): ບໍ່ມີພະນັກງານທີ່ຜູກ = ອະນຸມັດຜ່ານ app ບໍ່ໄດ້ (app ລັອກອິນດ້ວຍພະນັກງານ);
+ * ຜູ້ອຳນວຍການຝ່າຍຂາຍ ຕ້ອງເປັນພະນັກງານ ແລະ ເຫັນທຸກສາຂາ
+ */
+const dropUnusable = (input, next) => ({
+    ...input,
+    ...(next.employee_id ? {} : Object.fromEntries(APPROVALS.map((flag) => [flag, 0]))),
+    ...(next.employee_id && !next.branch_scope ? {} : { crm_director: 0 }),
+});
 /** null = ທຸກສາຂາ; array = ສາຂາຂອງບໍລິສັດນີ້ (0 = ສຳນັກງານໃຫຍ່) ຢ່າງໜ້ອຍ 1 ແຫ່ງ — ສະເພາະບໍລິສັດທີ່ເປີດໃຊ້ສາຂາ */
 const parseBranchScope = async (input) => {
     if (input === null)
@@ -187,6 +191,8 @@ const parseInput = async (body, exceptId, actor = null) => {
         if (body[flag] !== undefined)
             input[flag] = Number(body[flag]) === 1 || body[flag] === true ? 1 : 0;
     }
+    if (body.crm_director !== undefined)
+        input.crm_director = Number(body.crm_director) === 1 ? 1 : 0;
     // ວົງເງິນອະນຸມັດສິນເຊື່ອ (ກີບ): ຫວ່າງ = ບໍ່ຈຳກັດ
     if (body.credit_approve_limit !== undefined && !actor) {
         const raw = body.credit_approve_limit;
@@ -258,7 +264,7 @@ const createUser = async (req, res) => {
             return;
         }
         const row = await userModel_1.default.create({
-            ...dropApprovalsIfUnlinked(input, input.employee_id),
+            ...dropUnusable(input, input),
             user_uuid: await (0, utils_1.maxid)(userModel_1.default, "user_uuid"),
             password: await bcryptjs_1.default.hash(password, 10),
         });
@@ -339,7 +345,7 @@ const updateUser = async (req, res) => {
                 return;
             }
         }
-        await row.update({ ...dropApprovalsIfUnlinked(input, next.employee_id), updatedAt: new Date() });
+        await row.update({ ...dropUnusable(input, next), updatedAt: new Date() });
         const saved = await findFull(id);
         res.status(200).json({ message: "User updated successfully", data: saved && (await presentFor(actor, saved)) });
     }
