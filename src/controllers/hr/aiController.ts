@@ -9,7 +9,7 @@ import { aiTools, doingOf, ProposedPlan } from "./aiTools";
 import { selfEmployee } from "./attendanceController";
 import { AppLang, KIP, WRITTEN, WRITTEN_NOTE, appLangOf, canListen, canSpeak, sendSpeech, speak, speechText, transcribe } from "./aiSpeech";
 import { voiceOf, VoiceError } from "./voiceController";
-import { todayLao } from "./workCalendar";
+import { nowLao, todayLao } from "./workCalendar";
 import { loadSchedule, planOf } from "./workSchedule";
 
 /**
@@ -351,6 +351,118 @@ export const aiChat = async (req: Request, res: Response) => {
       return;
     }
     sendError(res, error, "Error in AI chat");
+  }
+};
+
+// ================= AI ເວົ້າກ່ອນ: ທັກທາຍ (ເປີດໜ້າລົມກັນ — ຫຸ່ນຍົນຍ່າງເຂົ້າມານົບ) ແລະ ບອກວ່າຈະຂໍປິດ (ບໍ່ມີໃຜເວົ້າ)
+
+/** ບໍ່ມີເຄື່ອງມື ແລະ ຄຳສັ່ງຍາວຂອງ aiChat — ທຸກເທື່ອທີ່ເປີດໜ້າຈຶ່ງເສຍໜ້ອຍ (~0.2 ເຊັນ) ແລະ ໄວ */
+const OPENING = `You are "ຜູ້ຊ່ວຍ AI", the friendly robot assistant inside HR Dots, a staff app used in Laos, talking with an employee on the voice page. They hear you and see no text.`;
+const OPENING_RULES = `Sound warm and natural, like a kind colleague. If you use the first name, use it on its own, with no title or nickname. You have not looked at their tasks, attendance or leave: say nothing about them. No emoji, symbols, quotes or lists, and end every sentence with a full stop or a question mark. Write only the words you say.`;
+
+const SCENES = {
+  hello: "They have just opened the page. You walk in, put your palms together in a nop and speak first: greet them by first name, then ask what you can help with today. One or two short sentences, under 110 characters in all, fitting the time and the day. You help with work in the app, so don't offer anything else.",
+  closing: "They have been silent for a while. Say in one short sentence, under 90 characters, that if they don't say anything you will close the conversation for now. Be kind and light, not urgent or blaming, and don't greet them again.",
+} as const;
+
+const OPENING_LANG: Record<AppLang, string> = {
+  lo: "Speak everyday polite Lao, written in the Lao alphabet; a greeting begins with ສະບາຍດີ.",
+  en: "Speak English. Write the Lao name in Latin letters.",
+  zh: "Speak Simplified Chinese. Write the Lao name in Latin letters.",
+};
+
+/** ສຸ່ມເທື່ອລະອັນ — AI ບໍ່ຈື່ເທື່ອກ່ອນ ຈຶ່ງມັກເວົ້າຄືເກົ່າ */
+const GREETING_IDEAS = [
+  "Mention the part of the day.",
+  "Say you are glad to see them.",
+  "Wish them a good day.",
+  "Mention the day of the week.",
+  "Ask how they are, then offer your help.",
+  "Keep it very short and cheerful.",
+];
+
+/** ຄຳເວົ້າທີ່ AI ແຕ່ງເອງ ຕາມຊື່, ເວລາ ແລະ ພາສາ; "" = AI ບໍ່ໄດ້ເວົ້າ */
+const openingOf = async (ai: Anthropic, scene: keyof typeof SCENES, name: string, lang: AppLang, signal: AbortSignal) => {
+  const now = nowLao();
+  const message = await ai.beta.messages.create({
+    model: MODEL,
+    max_tokens: 2000,
+    betas: ["server-side-fallback-2026-07-01"],
+    fallbacks: "default",
+    system: [OPENING, SCENES[scene], OPENING_RULES, OPENING_LANG[lang]].join("\n\n"),
+    messages: [{
+      role: "user",
+      content: [
+        `First name: ${name || "(unknown, speak without a name)"}`,
+        `Now: ${now.locale("en").format("dddd, HH:mm")} in Laos`,
+        scene === "hello" ? `This time: ${GREETING_IDEAS[Math.floor(Math.random() * GREETING_IDEAS.length)]}` : "",
+      ].filter(Boolean).join("\n"),
+    }],
+    output_config: { effort: "low" },
+  }, { signal });
+  const text = message.stop_reason === "refusal" ? "" : message.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("").trim();
+  return { text, usage: message.usage };
+};
+
+/**
+ * POST /app/ai/hello { lang?, kind?: "closing" } — AI ທັກທາຍຄົນທີ່ລ໋ອກອິນຢູ່ ດ້ວຍຊື່ (ແຕ່ງໃໝ່ທຸກເທື່ອ); closing = ບໍ່ມີໃຜເວົ້າ → ບອກວ່າຈະຂໍປິດ. ສຽງເປັນສາຍ ຄືກັບ /app/ai/speak + ຂໍ້ຄວາມໃນຫົວ X-Ai-Text (encodeURIComponent).
+ * ສ້າງສຽງບໍ່ໄດ້ = JSON { reply } (ແອັບຂຶ້ນເປັນຕົວໜັງສືແທນ). ບໍ່ນັບເປັນຄຳຖາມ ແຕ່ນັບ token ແລະ ສຽງ
+ */
+export const aiHello = async (req: Request, res: Response) => {
+  try {
+    const ai = client();
+    if (!ai) {
+      res.status(503).json({ message: "ຜູ້ຊ່ວຍ AI ຍັງບໍ່ໄດ້ເປີດໃຊ້ — ຕິດຕໍ່ HR" });
+      return;
+    }
+    const self = await selfEmployee(req);
+    if ("code" in self) {
+      res.status(self.code).json({ message: self.message });
+      return;
+    }
+    const lang = appLangOf(req.body?.lang);
+    const [usage] = await AiUsage.findOrCreate({ where: { employee_id: self.employee._uuid, usage_date: todayLao() } });
+    if (usage.requests >= DAILY_LIMIT || usage.speech_chars >= DAILY_SPEECH) {
+      res.status(429).json({ message: `ມື້ນີ້ຖາມຄົບ ${DAILY_LIMIT} ເທື່ອແລ້ວ — ຖາມໃໝ່ໄດ້ມື້ອື່ນ` });
+      return;
+    }
+    // ອອກຈາກໜ້າ / ຂ້າມຄຳທັກທາຍ = ຢຸດ
+    const gone = new AbortController();
+    res.on("close", () => {
+      if (!res.writableFinished) gone.abort();
+    });
+    const said = await openingOf(ai, req.body?.kind === "closing" ? "closing" : "hello", clip(self.employee.first_name, 40), lang, gone.signal);
+    await usage.increment({
+      input_tokens: (said.usage.input_tokens ?? 0) + (said.usage.cache_read_input_tokens ?? 0) + (said.usage.cache_creation_input_tokens ?? 0),
+      output_tokens: said.usage.output_tokens ?? 0,
+    });
+    if (gone.signal.aborted) return;
+    const text = speechText(said.text, lang);
+    if (!text) {
+      res.status(502).json({ message: ERROR_MESSAGE });
+      return;
+    }
+    if (!canSpeak()) {
+      res.status(200).json({ reply: text });
+      return;
+    }
+    res.setHeader("X-Ai-Text", encodeURIComponent(text));
+    try {
+      await sendSpeech(res, text, lang, voiceOf(self.employee.gender), () => {
+        usage.increment({ speech_chars: text.length }).catch((error) => console.error("❌ ai speech usage:", error));
+      });
+    } catch (error) {
+      if (!(error instanceof VoiceError)) throw error;
+      res.status(200).json({ reply: text });
+    }
+  } catch (error) {
+    if (res.destroyed) return;
+    if (error instanceof Anthropic.APIError) {
+      console.error("❌ ai hello:", error);
+      res.status(502).json({ message: ERROR_MESSAGE });
+      return;
+    }
+    sendError(res, error, "Error in AI hello");
   }
 };
 

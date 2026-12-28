@@ -183,6 +183,7 @@ router.get("/app/company", companyController_1.getCompany);
 router.get("/app/release", appReleaseController_1.getLatestAppRelease);
 // ຜູ້ຊ່ວຍ AI ໃນເມນູແຜນວຽກ (Claude) — ວາງແຜນ, ສະຫຼຸບ, ຖາມ-ຕອບ ກ່ຽວກັບແຜນວຽກຂອງຕົນເອງ
 router.post("/app/ai/chat", webAiFiles_1.webAiUpload, aiController_1.aiChat);
+router.post("/app/ai/hello", aiController_1.aiHello);
 router.post("/app/ai/speak", aiController_1.aiSpeak);
 router.post("/app/ai/transcribe", aiController_1.voiceQuestionUpload, aiController_1.aiTranscribe);
 // ສຽງເວົ້າ "ເຂົ້າວຽກຊ້າ / ອອກກ່ອນເວລາ … ນາທີ" (Gemini TTS, ສຽງຕາມເພດ, ເກັບ cache)

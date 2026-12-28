@@ -113,7 +113,7 @@ import {
 import { bulkUpdateEmployees, checkEmployeeImport, runEmployeeImport } from "../controllers/hr/employeeImportController";
 import { getCompany, saveCompany, getScanQr, saveScanQr, resolveMapLink, saveUniformPhoto, removeUniformPhoto } from "../controllers/hr/companyController";
 import { appLogin, changeAppPassword, requestAppOtp, verifyAppOtp } from "../controllers/hr/appAuthController";
-import { aiChat, aiSpeak, aiTranscribe, voiceQuestionUpload } from "../controllers/hr/aiController";
+import { aiChat, aiHello, aiSpeak, aiTranscribe, voiceQuestionUpload } from "../controllers/hr/aiController";
 import { getWebAiStatus, webAiChat } from "../controllers/ai/webAiController";
 import { webAiUpload } from "../controllers/ai/webAiFiles";
 import { webAiSpeak, webAiTranscribe } from "../controllers/ai/webAiSpeech";
@@ -301,6 +301,7 @@ router.get("/app/company", getCompany);
 router.get("/app/release", getLatestAppRelease);
 // ຜູ້ຊ່ວຍ AI ໃນເມນູແຜນວຽກ (Claude) — ວາງແຜນ, ສະຫຼຸບ, ຖາມ-ຕອບ ກ່ຽວກັບແຜນວຽກຂອງຕົນເອງ
 router.post("/app/ai/chat", webAiUpload, aiChat);
+router.post("/app/ai/hello", aiHello);
 router.post("/app/ai/speak", aiSpeak);
 router.post("/app/ai/transcribe", voiceQuestionUpload, aiTranscribe);
 // ສຽງເວົ້າ "ເຂົ້າວຽກຊ້າ / ອອກກ່ອນເວລາ … ນາທີ" (Gemini TTS, ສຽງຕາມເພດ, ເກັບ cache)
