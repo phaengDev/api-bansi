@@ -20,7 +20,7 @@ import { loadSchedule, planOf } from "./workSchedule";
  * ແຜນທີ່ AI ສະເໜີ ສົ່ງກັບໄປໃຫ້ແອັບສະແດງ — ພະນັກງານກົດບັນທຶກເອງຜ່ານ POST /employee/me/workplan
  */
 
-const MODEL = "claude-opus-5-5";
+const MODEL = "claude-sonnet-5-6";
 /** ຈຳນວນຄຳຖາມຕໍ່ຄົນຕໍ່ມື້ — ກັນຄ່າໃຊ້ຈ່າຍບານປາຍ */
 const DAILY_LIMIT = Number(process.env.AI_DAILY_LIMIT) || 30;
 /** ບົດສົນທະນາທີ່ສົ່ງໃຫ້ AI (ຂໍ້ຄວາມຫຼ້າສຸດ) */

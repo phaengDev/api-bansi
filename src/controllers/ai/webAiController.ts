@@ -34,7 +34,7 @@ import { voiceStatus } from "./webAiSpeech";
  * ກະແຈ ANTHROPIC_API_KEY ຢູ່ .env (ບໍ່ມີ = ປິດ). ຈຳກັດຕໍ່ຄົນຕໍ່ມື້ AI_WEB_DAILY_LIMIT, ຕໍ່ບໍລິສັດຕໍ່ມື້ AI_COMPANY_DAILY_LIMIT
  */
 
-const MODEL = "claude-opus-5-5";
+const MODEL = "claude-sonnet-5-6";
 const USER_LIMIT = Number(process.env.AI_WEB_DAILY_LIMIT) || 40;
 const COMPANY_LIMIT = Number(process.env.AI_COMPANY_DAILY_LIMIT) || 300;
 const MAX_TURNS = 12;
