@@ -18,6 +18,7 @@ const approvers_1 = require("./approvers");
 const attendanceController_1 = require("./attendanceController");
 const workCalendar_1 = require("./workCalendar");
 const appraisalMetrics_1 = require("./appraisalMetrics");
+const appraisalChat_1 = require("./appraisalChat");
 const appraisalAi_1 = require("./appraisalAi");
 /**
  * ການປະເມີນຜົນງານ — HR ເປີດຮອບ (ຊື່, ຊ່ວງວັນທີ, ຄົນ) → ລະບົບຄິດຕົວເລກຈາກຂໍ້ມູນຈິງ, AI ວິເຄາະ (appraisalAi.ts) →
@@ -654,6 +655,9 @@ const runAnalyze = async (row, round, res, actor) => {
             roundName: round.name,
             criteria: criteriaOf(round),
             metrics,
+            messages: metrics.chat
+                ? await (0, appraisalChat_1.chatTranscript)(Number(row.employee_id), row.reviewer_employee_id, metrics.period.start, metrics.period.until)
+                : null,
         });
         await row.update({ ai: JSON.stringify(ai), ai_at: new Date(), metrics: JSON.stringify(metrics) });
     }

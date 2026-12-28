@@ -14,12 +14,15 @@ const jwtConfig_1 = require("../../config/jwtConfig");
 const chat_1 = require("../../models/chat");
 const chatLine_1 = require("../../utils/chatLine");
 const bansiHelpers_1 = require("../bansi/bansiHelpers");
+const appraisalAi_1 = require("./appraisalAi");
+const appraisalChat_1 = require("./appraisalChat");
 const attendanceController_1 = require("./attendanceController");
 const branchView_1 = require("./branchView");
+const notificationController_1 = require("./notificationController");
 const hrHelpers_1 = require("./hrHelpers");
 const chatKit_1 = require("./chatKit");
 /**
- * ແຊັດຂອງພະນັກງານ (app → ເມນູ "ແຊັດ") — ລົມ 2 ຄົນ ແລະ ກຸ່ມ. ທຸກ endpoint ເຫັນສະເພາະຫ້ອງທີ່ຕົນຢູ່; HR / ຜູ້ດູແລລະບົບ ບໍ່ມີໜ້າອ່ານແຊັດຂອງຄົນອື່ນ.
+ * ແຊັດຂອງພະນັກງານ (app → ເມນູ "ແຊັດ", ເວັບ → ຂອງຂ້ອຍ "ແຊັດ" — ຫ້ອງ ແລະ ຂໍ້ຄວາມອັນດຽວກັນ) — ລົມ 2 ຄົນ ແລະ ກຸ່ມ. ທຸກ endpoint ເຫັນສະເພາະຫ້ອງທີ່ຕົນຢູ່; HR / ຜູ້ດູແລລະບົບ ບໍ່ມີໜ້າອ່ານແຊັດຂອງຄົນອື່ນ.
  * - GET /chat/me — ຫ້ອງຂອງຂ້ອຍ (ປັກໝຸດກ່ອນ, ລ່າສຸດກ່ອນ) + unread ລວມ; ນັບວ່າ "ໄດ້ຮັບແລ້ວ" ທຸກຂໍ້ຄວາມ
  * - POST /chat/me/direct { employee_id } — ເປີດຫ້ອງກັບຄົນນີ້ (ມີແລ້ວ = ອັນເກົ່າ)
  * - POST /chat/me/group { name, member_ids } — ສ້າງກຸ່ມ (ຜູ້ສ້າງ = ຜູ້ດູແລ)
@@ -258,6 +261,35 @@ const whole = (value, max) => {
     const n = Math.round(Number(value));
     return Number.isFinite(n) && n > 0 ? Math.min(n, max) : null;
 };
+/**
+ * ຫ້ອງຂອງພະນັກງານກັບຜູ້ປະເມີນ: ຂໍ້ຄວາມທຳອິດ → ແຈ້ງທັງສອງຝ່າຍວ່າ AI ຈະອ່ານຫ້ອງນີ້ປະກອບການປະເມີນ ແລະ ເລີ່ມນັບຈາກນັ້ນ (ຂໍ້ຄວາມກ່ອນແຈ້ງ
+ * ບໍ່ອ່ານ). app ລຸ້ນເກົ່າບໍ່ມີແຖບບອກໃນຫ້ອງ — ແຈ້ງເຕືອນໄປຮອດຄືກັນ. ບໍ່ throw — ຂໍ້ຄວາມສົ່ງແລ້ວ
+ */
+const startAiReading = async (chat, row) => {
+    try {
+        if (chat.kind !== chat_1.CHAT_DIRECT || chat.ai_after !== null || !(0, appraisalAi_1.appraisalAiEnabled)())
+            return;
+        const ids = (await (0, chatKit_1.membersOf)(chat._uuid)).map((m) => Number(m.employee_id));
+        if (ids.length !== 2 || !(await (0, appraisalChat_1.isReviewPair)(ids[0], ids[1])))
+            return;
+        const [started] = await chat_1.Chat.update({ ai_after: row._uuid }, { where: { _uuid: chat._uuid, ai_after: null } });
+        if (!started)
+            return;
+        const persons = await (0, chatKit_1.loadPersons)(ids);
+        await (0, notificationController_1.notify)(ids.map((employee_id) => ({
+            employee_id,
+            type: "chat",
+            title: `ແຊັດກັບ ${(0, chatKit_1.fullName)(persons.get(ids.find((id) => id !== employee_id)))}`,
+            body: "ນັບແຕ່ນີ້ ຂໍ້ຄວາມໃນຫ້ອງນີ້ AI ອ່ານໄດ້ ເພື່ອຊ່ວຍວິເຄາະການປະເມີນຜົນງານ. ແຊັດກັບຄົນອື່ນ ແລະ ກຸ່ມ AI ບໍ່ອ່ານ",
+            ref: `chat:${chat._uuid}`,
+            push: true,
+        })));
+        await (0, chatKit_1.chatChanged)(chat._uuid);
+    }
+    catch (error) {
+        console.error("❌ chat ai notice:", error);
+    }
+};
 exports.sendChatMessage = asMe("Error sending message", async (req, res, me) => {
     const file = req.file;
     let kept = false;
@@ -318,6 +350,7 @@ exports.sendChatMessage = asMe("Error sending message", async (req, res, me) => 
         const [data] = await (0, chatKit_1.presentMessages)([row]);
         res.status(201).json({ data });
         await (0, chatKit_1.deliver)(chat, row, data);
+        await startAiReading(chat, row);
     }
     finally {
         if (file && !kept)

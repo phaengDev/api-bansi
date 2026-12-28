@@ -197,7 +197,7 @@ exports.getMyNotifications = getMyNotifications;
 /**
  * GET /notification/me/stream — Server-Sent Events. ແຕ່ລະແຈ້ງເຕືອນໃໝ່ = `event: notification` + data ເປັນ JSON
  * (ໂຄງດຽວກັບແຖວຂອງ GET /notification/me + push = ສົ່ງເດັ້ງຂຶ້ນຈໍນຳ). app ເຊື່ອມຕໍ່ໃໝ່ເອງເມື່ອຫຼຸດ.
- * app ພະນັກງານໄດ້ `event: chat` ຂອງແຊັດນຳ (utils/chatLine) — ເວັບ ແລະ app ລຸ້ນເກົ່າ ຂ້າມ event ທີ່ບໍ່ຮູ້ຈັກ
+ * `event: chat` ຂອງແຊັດມານຳ (utils/chatLine), ທັງ app ແລະ ເວັບ — ລຸ້ນເກົ່າຂ້າມ event ທີ່ບໍ່ຮູ້ຈັກ
  */
 const streamMyNotifications = async (req, res) => {
     try {
@@ -222,11 +222,11 @@ const streamMyNotifications = async (req, res) => {
         };
         const ping = setInterval(() => res.write(": ping\n\n"), PING_MS);
         hub.on(key, send);
-        const closeChat = app ? (0, chatLine_1.openChatLine)(self.employee._uuid, (data) => res.write(`event: chat\ndata: ${JSON.stringify(data)}\n\n`)) : null;
+        const closeChat = (0, chatLine_1.openChatLine)(self.employee._uuid, (data) => res.write(`event: chat\ndata: ${JSON.stringify(data)}\n\n`));
         req.on("close", () => {
             clearInterval(ping);
             hub.off(key, send);
-            closeChat?.();
+            closeChat();
         });
     }
     catch (error) {

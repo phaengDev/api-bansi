@@ -21,6 +21,7 @@ const payCycle_1 = require("./payCycle");
 const payrollRules_1 = require("./payrollRules");
 const workCalendar_1 = require("./workCalendar");
 const workSchedule_1 = require("./workSchedule");
+const appraisalChat_1 = require("./appraisalChat");
 const MAX_TASK_ROWS = 25;
 const MAX_PLAN_ROWS = 15;
 const MAX_COMMENTS = 12;
@@ -282,10 +283,11 @@ const computeMetrics = async (round, employeeIds) => {
         ],
     });
     const ids = employees.map((e) => e._uuid);
-    const [attendance, tasks, plans, previous] = await Promise.all([
+    const [attendance, tasks, plans, chat, previous] = await Promise.all([
         attendanceOf(employees, start, until),
         tasksOf(ids, start, until),
         plansOf(ids, start, until),
+        (0, appraisalChat_1.chatStats)(round._uuid, ids, start, until),
         previousOf(ids, round),
     ]);
     const computedAt = new Date().toISOString();
@@ -301,6 +303,7 @@ const computeMetrics = async (round, employeeIds) => {
             tasks: tasks.get(e._uuid) ?? emptyTasks(),
             plans: plans.get(e._uuid) ?? emptyPlans(),
             meetings: null,
+            chat: chat.get(e._uuid) ?? null,
             previous: previous.get(e._uuid) ?? null,
             computed_at: computedAt,
         }]));

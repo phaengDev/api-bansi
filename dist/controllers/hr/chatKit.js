@@ -158,6 +158,8 @@ const presentChats = async (items, me) => {
         return {
             _uuid: chat._uuid,
             kind: chat.kind,
+            /** AI ອ່ານຫ້ອງນີ້ປະກອບການປະເມີນ — app / ເວັບ ບອກໄວ້ເທິງຂໍ້ຄວາມ */
+            ai: chat.ai_after != null,
             name: chat.name,
             members: people,
             last,

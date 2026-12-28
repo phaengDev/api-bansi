@@ -4,7 +4,7 @@ import { autoSync } from "../utils/autoSync";
 import { companyScoped } from "../utils/tenant";
 
 /**
- * ແຊັດຂອງພະນັກງານ (app → ເມນູ "ແຊັດ") — ລົມ 2 ຄົນ ຫຼື ເປັນກຸ່ມ ພາຍໃນບໍລິສັດດຽວກັນ.
+ * ແຊັດຂອງພະນັກງານ (app ແລະ ເວັບ "ຂອງຂ້ອຍ" — ຫ້ອງດຽວກັນ) — ລົມ 2 ຄົນ ຫຼື ເປັນກຸ່ມ ພາຍໃນບໍລິສັດດຽວກັນ.
  * - Chat: ຫ້ອງລົມ. direct_key = "<id ນ້ອຍ>:<id ໃຫຍ່>" ຂອງ 2 ຄົນ (UNIQUE — ຄູ່ດຽວກັນມີຫ້ອງດຽວ), ກຸ່ມ = null
  * - ChatMember: ໃຜຢູ່ໃນຫ້ອງ + ອ່ານຮອດຂໍ້ຄວາມໃດ. ອອກຈາກກຸ່ມ = left_at (ແຖວຍັງຢູ່ — ເພີ່ມຄືນໄດ້)
  * - ChatMessage: ຂໍ້ຄວາມ; ລຶບ = deleted_at (ເນື້ອໃນ ແລະ ໄຟລ໌ຖືກລຶບແທ້, ເຫຼືອແຕ່ແຖວ "ຖືກລຶບແລ້ວ")
@@ -18,6 +18,7 @@ export class Chat extends Model {
   public kind!: string;
   public name!: string | null;
   public direct_key!: string | null;
+  public ai_after!: number | null;
   public created_by!: number | null;
   public last_message_id!: number;
   public createdAt!: Date;
@@ -42,6 +43,11 @@ Chat.init(
       type: DataTypes.STRING(40),
       unique: true
     },
+    /**
+     * ຫ້ອງຂອງພະນັກງານກັບຜູ້ປະເມີນ: ທັງສອງຝ່າຍໄດ້ຮັບແຈ້ງແລ້ວວ່າ AI ອ່ານປະກອບການປະເມີນຜົນງານ — ອ່ານສະເພາະຂໍ້ຄວາມຫຼັງຈາກ id ນີ້
+     * (hr/appraisalChat.ts). null = AI ບໍ່ອ່ານຫ້ອງນີ້
+     */
+    ai_after: DataTypes.INTEGER,
     created_by: DataTypes.INTEGER,
     /** ຂໍ້ຄວາມລ່າສຸດ (0 = ຍັງບໍ່ມີ) — ລຽງລາຍການຫ້ອງ */
     last_message_id: {

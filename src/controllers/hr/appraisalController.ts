@@ -16,6 +16,7 @@ import { fullName } from "./approvers";
 import { selfEmployee } from "./attendanceController";
 import { WORKING, employedOn } from "./workCalendar";
 import { dataScoreOf, metricsFor, periodOf, type Metrics } from "./appraisalMetrics";
+import { chatTranscript } from "./appraisalChat";
 import { AppraisalAiError, analyzeAppraisal, appraisalAiEnabled, type RoundCriterion } from "./appraisalAi";
 
 /**
@@ -654,6 +655,9 @@ const runAnalyze = async (row: Appraisal, round: AppraisalRound, res: Response, 
       roundName: round.name,
       criteria: criteriaOf(round),
       metrics,
+      messages: metrics.chat
+        ? await chatTranscript(Number(row.employee_id), row.reviewer_employee_id, metrics.period.start, metrics.period.until)
+        : null,
     });
     await row.update({ ai: JSON.stringify(ai), ai_at: new Date(), metrics: JSON.stringify(metrics) });
   } catch (error) {

@@ -1,7 +1,7 @@
 import { currentCompanyId, runAsCompany } from "./tenant";
 
 /**
- * ສາຍສົດຂອງແຊັດ (ໃນ process ດຽວ) — app ພະນັກງານທີ່ເປີດຢູ່ ເຊື່ອມ GET /notification/me/stream ໄວ້ແລ້ວ: ໃຊ້ສາຍດຽວກັນ
+ * ສາຍສົດຂອງແຊັດ (ໃນ process ດຽວ) — app ແລະ ໜ້າເວັບທີ່ເປີດຢູ່ ເຊື່ອມ GET /notification/me/stream ໄວ້ແລ້ວ: ໃຊ້ສາຍດຽວກັນ
  * ສົ່ງ `event: chat` (ຂໍ້ຄວາມໃໝ່, ອ່ານແລ້ວ, ກຳລັງພິມ, ອອນໄລນ໌…). ມີສາຍເປີດຢູ່ = "ອອນໄລນ໌"
  */
 type Send = (data: object) => void;

@@ -41,6 +41,7 @@ exports.AI_WINDOWS = [
     { id: "myPay", path: "/me/pay", name: "ເງິນເດືອນຂອງຂ້ອຍ", tabs: { pay: "ເງິນເດືອນ ແລະ ສະລິບ", advances: "ເບີກເງິນລ່ວງໜ້າ" } },
     { id: "myTasks", path: "/me/tasks", name: "ວຽກຂອງຂ້ອຍ", tabs: { tasks: "ວຽກທີ່ໄດ້ຮັບ", assigned: "ວຽກທີ່ຂ້ອຍມອບໝາຍ", meetings: "ປະຊຸມຂອງຂ້ອຍ", workplans: "ແຜນວຽກ", notes: "ໂນດ" } },
     { id: "myTeam", path: "/me/team", name: "ທີມ ແລະ ອະນຸມັດ", tabs: { approvals: "ອະນຸມັດຄຳຂໍ", team: "ທີມງານ" } },
+    { id: "myChat", path: "/me/chat", name: "ແຊັດ" },
     { id: "myInbox", path: "/me/inbox", name: "ແຈ້ງເຕືອນຂອງຂ້ອຍ", tabs: { notifications: "ແຈ້ງເຕືອນ" } },
     { id: "settings", path: "/account/setting", name: "ຕັ້ງຄ່າບັນຊີ", tabs: { general: "ຕັ້ງຄ່າທົ່ວໄປ", fiscalYear: "ປີການເງິນ ແລະ ງວດບັນຊີ", currency: "ສະກຸນເງິນ ແລະ ອັດຕາແລກປ່ຽນ", accountClass: "ໝວດບັນຊີ", accountType: "ປະເພດບັນຊີ", openingBalance: "ຍອດຍົກມາ", incomeType: "ປະເພດລາຍຮັບ", expenseType: "ປະເພດລາຍຈ່າຍ", bankAccount: "ບັນຊີທະນາຄານ", paymentMethod: "ວິທີຊຳລະເງິນ", journalType: "ປະເພດປຶ້ມບັນຊີ", docNumbering: "ເລກທີເອກະສານ", tax: "ອາກອນ", menuLock: "ລະຫັດຜ່ານເມນູ" } },
 ];

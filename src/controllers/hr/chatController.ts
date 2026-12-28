@@ -9,8 +9,11 @@ import { adminJwtConfig } from "../../config/jwtConfig";
 import { CHAT_DIRECT, CHAT_GROUP, Chat, ChatMember, ChatMessage } from "../../models/chat";
 import { chatTo } from "../../utils/chatLine";
 import { sendError } from "../bansi/bansiHelpers";
+import { appraisalAiEnabled } from "./appraisalAi";
+import { isReviewPair } from "./appraisalChat";
 import { selfEmployee } from "./attendanceController";
 import { peopleFor } from "./branchView";
+import { notify } from "./notificationController";
 import { CHAT_FILE_DIR, CHAT_IMAGE, CHAT_VOICE, originalNameOf, removeQuietly } from "./hrHelpers";
 import {
   ChatError, Mine, advance, chatChanged, deliver, directKey, fullName, groupEvent, loadPersons, membersOf, myChat, presentChat,
@@ -18,7 +21,7 @@ import {
 } from "./chatKit";
 
 /**
- * ແຊັດຂອງພະນັກງານ (app → ເມນູ "ແຊັດ") — ລົມ 2 ຄົນ ແລະ ກຸ່ມ. ທຸກ endpoint ເຫັນສະເພາະຫ້ອງທີ່ຕົນຢູ່; HR / ຜູ້ດູແລລະບົບ ບໍ່ມີໜ້າອ່ານແຊັດຂອງຄົນອື່ນ.
+ * ແຊັດຂອງພະນັກງານ (app → ເມນູ "ແຊັດ", ເວັບ → ຂອງຂ້ອຍ "ແຊັດ" — ຫ້ອງ ແລະ ຂໍ້ຄວາມອັນດຽວກັນ) — ລົມ 2 ຄົນ ແລະ ກຸ່ມ. ທຸກ endpoint ເຫັນສະເພາະຫ້ອງທີ່ຕົນຢູ່; HR / ຜູ້ດູແລລະບົບ ບໍ່ມີໜ້າອ່ານແຊັດຂອງຄົນອື່ນ.
  * - GET /chat/me — ຫ້ອງຂອງຂ້ອຍ (ປັກໝຸດກ່ອນ, ລ່າສຸດກ່ອນ) + unread ລວມ; ນັບວ່າ "ໄດ້ຮັບແລ້ວ" ທຸກຂໍ້ຄວາມ
  * - POST /chat/me/direct { employee_id } — ເປີດຫ້ອງກັບຄົນນີ້ (ມີແລ້ວ = ອັນເກົ່າ)
  * - POST /chat/me/group { name, member_ids } — ສ້າງກຸ່ມ (ຜູ້ສ້າງ = ຜູ້ດູແລ)
@@ -262,6 +265,32 @@ const whole = (value: unknown, max: number) => {
   return Number.isFinite(n) && n > 0 ? Math.min(n, max) : null;
 };
 
+/**
+ * ຫ້ອງຂອງພະນັກງານກັບຜູ້ປະເມີນ: ຂໍ້ຄວາມທຳອິດ → ແຈ້ງທັງສອງຝ່າຍວ່າ AI ຈະອ່ານຫ້ອງນີ້ປະກອບການປະເມີນ ແລະ ເລີ່ມນັບຈາກນັ້ນ (ຂໍ້ຄວາມກ່ອນແຈ້ງ
+ * ບໍ່ອ່ານ). app ລຸ້ນເກົ່າບໍ່ມີແຖບບອກໃນຫ້ອງ — ແຈ້ງເຕືອນໄປຮອດຄືກັນ. ບໍ່ throw — ຂໍ້ຄວາມສົ່ງແລ້ວ
+ */
+const startAiReading = async (chat: Chat, row: ChatMessage) => {
+  try {
+    if (chat.kind !== CHAT_DIRECT || chat.ai_after !== null || !appraisalAiEnabled()) return;
+    const ids = (await membersOf(chat._uuid)).map((m) => Number(m.employee_id));
+    if (ids.length !== 2 || !(await isReviewPair(ids[0], ids[1]))) return;
+    const [started] = await Chat.update({ ai_after: row._uuid }, { where: { _uuid: chat._uuid, ai_after: null } });
+    if (!started) return;
+    const persons = await loadPersons(ids);
+    await notify(ids.map((employee_id) => ({
+      employee_id,
+      type: "chat",
+      title: `ແຊັດກັບ ${fullName(persons.get(ids.find((id) => id !== employee_id)!))}`,
+      body: "ນັບແຕ່ນີ້ ຂໍ້ຄວາມໃນຫ້ອງນີ້ AI ອ່ານໄດ້ ເພື່ອຊ່ວຍວິເຄາະການປະເມີນຜົນງານ. ແຊັດກັບຄົນອື່ນ ແລະ ກຸ່ມ AI ບໍ່ອ່ານ",
+      ref: `chat:${chat._uuid}`,
+      push: true,
+    })));
+    await chatChanged(chat._uuid);
+  } catch (error) {
+    console.error("❌ chat ai notice:", error);
+  }
+};
+
 export const sendChatMessage = asMe("Error sending message", async (req, res, me) => {
   const file = req.file;
   let kept = false;
@@ -316,6 +345,7 @@ export const sendChatMessage = asMe("Error sending message", async (req, res, me
     const [data] = await presentMessages([row]);
     res.status(201).json({ data });
     await deliver(chat, row, data);
+    await startAiReading(chat, row);
   } finally {
     if (file && !kept) removeQuietly(file.path);
   }

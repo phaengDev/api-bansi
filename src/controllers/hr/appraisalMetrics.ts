@@ -15,9 +15,11 @@ import { datesBetween } from "./payCycle";
 import { loadPayrollSettings } from "./payrollRules";
 import { attendanceByEmployee, noScanOf, todayLao } from "./workCalendar";
 import { loadSchedule, monthStatsOf } from "./workSchedule";
+import { chatStats, type ChatStats } from "./appraisalChat";
 
 /**
  * ຕົວເລກຂອງການປະເມີນຜົນງານ — ລະບົບຄິດຈາກຂໍ້ມູນຈິງ (ບໍ່ແມ່ນ AI): ການເຂົ້າວຽກ, ວຽກທີ່ມອບໝາຍ, ແຜນວຽກ (ການປະຊຸມ: ເມື່ອມີລະບົບ).
+ * ແຊັດກັບຜູ້ປະເມີນ (appraisalChat.ts) = ຈຳນວນເທົ່ານັ້ນ — ຂໍ້ຄວາມສົ່ງໃຫ້ AI ຕອນວິເຄາະ ບໍ່ເກັບໄວ້ໃນນີ້.
  * ຊ່ວງ = ວັນທີຂອງຮອບ ແຕ່ບໍ່ເກີນມື້ນີ້ (ຮອບທີ່ຍັງບໍ່ຈົບ ຄິດເຖິງມື້ນີ້). AI ອ່ານແຕ່ຕົວເລກເຫຼົ່ານີ້ (appraisalAi.ts)
  */
 
@@ -86,6 +88,8 @@ export type Metrics = {
   plans: PlanMetrics;
   /** ລະບົບປະຊຸມຍັງບໍ່ມີ — null = ບໍ່ມີຂໍ້ມູນ */
   meetings: null;
+  /** ແຊັດກັບຜູ້ປະເມີນໃນຊ່ວງ — null = ບໍ່ມີ (ຕົວເລກທີ່ເກັບໄວ້ກ່ອນມີລະບົບນີ້ ບໍ່ມີຟີວນີ້) */
+  chat: ChatStats | null;
   previous: { round: string; total: number | null; grade: string | null } | null;
   computed_at: string;
 };
@@ -328,10 +332,11 @@ const computeMetrics = async (round: AppraisalRound, employeeIds: number[]) => {
     ],
   });
   const ids = employees.map((e) => e._uuid);
-  const [attendance, tasks, plans, previous] = await Promise.all([
+  const [attendance, tasks, plans, chat, previous] = await Promise.all([
     attendanceOf(employees, start, until),
     tasksOf(ids, start, until),
     plansOf(ids, start, until),
+    chatStats(round._uuid, ids, start, until),
     previousOf(ids, round),
   ]);
   const computedAt = new Date().toISOString();
@@ -347,6 +352,7 @@ const computeMetrics = async (round: AppraisalRound, employeeIds: number[]) => {
     tasks: tasks.get(e._uuid) ?? emptyTasks(),
     plans: plans.get(e._uuid) ?? emptyPlans(),
     meetings: null,
+    chat: chat.get(e._uuid) ?? null,
     previous: previous.get(e._uuid) ?? null,
     computed_at: computedAt,
   }]));
