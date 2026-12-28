@@ -7,6 +7,7 @@ import { getMyAdvances } from "./advanceController";
 import { getMyApprovals } from "./approvalController";
 import { getMyHolidays, getMyAttendance } from "./attendanceController";
 import { getMyBirthdays } from "./birthdayController";
+import type { AppLang } from "./aiSpeech";
 import { getCompany } from "./companyController";
 import { getMyCorrections } from "./correctionController";
 import { getMyEmployee } from "./employeeController";
@@ -165,6 +166,44 @@ const workPlansText = async (employeeId: number, today: string) => {
         .join("\n");
     })
     .join("\n");
+};
+
+/** ຂໍ້ມູນທີ່ແຕ່ລະເຄື່ອງມືອ່ານ — ບອກພະນັກງານຕອນລໍຄຳຕອບ ("ກຳລັງເບິ່ງ…"); en ຕໍ່ຫຼັງ "Checking" */
+const READS: Record<string, Record<AppLang, string>> = {
+  get_birthdays: { lo: "ວັນເກີດເພື່ອນຮ່ວມງານ", en: "birthdays", zh: "同事生日" },
+  get_colleagues: { lo: "ລາຍຊື່ເພື່ອນຮ່ວມງານ", en: "the colleague list", zh: "同事名单" },
+  get_company: { lo: "ຂໍ້ມູນບໍລິສັດ", en: "the company details", zh: "公司信息" },
+  get_holidays: { lo: "ວັນພັກ", en: "the holidays", zh: "假日" },
+  get_my_advances: { lo: "ການເບີກເງິນລ່ວງໜ້າ", en: "your salary advances", zh: "工资预支" },
+  get_my_approvals: { lo: "ຄຳຂໍທີ່ລໍອະນຸມັດ", en: "requests waiting for approval", zh: "待审批的申请" },
+  get_my_attendance: { lo: "ການເຂົ້າວຽກ", en: "your attendance", zh: "考勤记录" },
+  get_my_corrections: { lo: "ຄຳຮ້ອງລືມສະແກນ", en: "your missed-scan requests", zh: "补卡申请" },
+  get_my_leaves: { lo: "ມື້ລາພັກ", en: "your leave", zh: "请假记录" },
+  get_my_money: { lo: "ບັນຊີສ່ວນຕົວ", en: "your ledger", zh: "个人账本" },
+  get_my_overtime: { lo: "ວຽກລ່ວງເວລາ (OT)", en: "your overtime", zh: "加班记录" },
+  get_my_payroll_preview: { lo: "ເງິນເດືອນຂອງເດືອນນີ້", en: "your estimated salary", zh: "预计工资" },
+  get_my_payslips: { lo: "ໃບເງິນເດືອນ", en: "your payslips", zh: "工资单" },
+  get_my_profile: { lo: "ຂໍ້ມູນໂປຣໄຟລ໌", en: "your profile", zh: "个人资料" },
+  get_my_tasks: { lo: "ວຽກທີ່ມອບໝາຍ", en: "assigned tasks", zh: "分配的任务" },
+  get_my_welfare: { lo: "ສະຫວັດດີການ", en: "your welfare", zh: "福利" },
+  get_my_work_history: { lo: "ປະຫວັດການເຮັດວຽກ", en: "your work history", zh: "工作经历" },
+  get_my_work_plans: { lo: "ແຜນວຽກ", en: "your work plans", zh: "工作计划" },
+  get_org_chart: { lo: "ໂຄງຮ່າງອົງກອນ", en: "the org chart", zh: "组织架构" },
+  search_my_notes: { lo: "ໂນດ", en: "your notes", zh: "笔记" },
+};
+const PLANNING: Record<AppLang, string> = { lo: "ກຳລັງກຽມແຜນວຽກ", en: "Preparing the work plan", zh: "正在准备工作计划" };
+/** ບອກຊື່ຂໍ້ມູນຫຼາຍສຸດ — ພໍແຖວດຽວໃນໂທລະສັບ */
+const MAX_READS = 2;
+
+/** ເຄື່ອງມືທີ່ AI ກຳລັງຈະໃຊ້ → ປະໂຫຍກສັ້ນໃນພາສາຂອງແອັບ ເຊັ່ນ "ກຳລັງເບິ່ງມື້ລາພັກ ແລະ ການເຂົ້າວຽກ"; ບໍ່ມີຫຍັງບອກ = null */
+export const doingOf = (tools: string[], lang: AppLang): string | null => {
+  const reads = [...new Set(tools)].flatMap((name) => (READS[name] ? [READS[name][lang]] : []));
+  if (!reads.length) return tools.includes("propose_plans") ? PLANNING[lang] : null;
+  const more = reads.length > MAX_READS;
+  const shown = reads.slice(0, MAX_READS);
+  if (lang === "zh") return `正在查看${shown.join("、")}${more ? "等" : ""}`;
+  if (lang === "en") return `Checking ${more ? `${shown.join(", ")} and more` : shown.join(" and ")}`;
+  return `ກຳລັງເບິ່ງ${more ? `${shown.join(", ")} ແລະ ອື່ນໆ` : shown.join(" ແລະ ")}`;
 };
 
 /**
