@@ -27,6 +27,7 @@ const main = async () => {
         resolve({ status, ...value });
         return res;
       },
+      on: () => res,
     };
     aiChat(req, res);
   });

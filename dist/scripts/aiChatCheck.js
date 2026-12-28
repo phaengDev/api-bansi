@@ -31,6 +31,7 @@ const main = async () => {
                 resolve({ status, ...value });
                 return res;
             },
+            on: () => res,
         };
         (0, aiController_1.aiChat)(req, res);
     });

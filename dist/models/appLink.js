@@ -7,7 +7,7 @@ const sequelize_1 = require("sequelize");
 const database_1 = __importDefault(require("../config/database"));
 const autoSync_1 = require("../utils/autoSync");
 /**
- * ລິ້ງຕິດຕັ້ງແອັບພະນັກງານ (OAC HR) ທີ່ບໍ່ແມ່ນໄຟລ໌ APK — iPhone: ລິ້ງ TestFlight ຈົນກວ່າຈະຂຶ້ນ App Store ແລ້ວແປະລິ້ງໃໝ່ແທນ.
+ * ລິ້ງຕິດຕັ້ງແອັບພະນັກງານ (HR Dots) ທີ່ບໍ່ແມ່ນໄຟລ໌ APK — iPhone: ລິ້ງ TestFlight ຈົນກວ່າຈະຂຶ້ນ App Store ແລ້ວແປະລິ້ງໃໝ່ແທນ.
  * ຕາຕະລາງກາງຄື tbl_app_release (ແອັບອັນດຽວກັນທຸກບໍລິສັດ), 1 ແຖວຕໍ່ platform
  */
 class AppLink extends sequelize_1.Model {

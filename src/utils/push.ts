@@ -91,7 +91,10 @@ export const sendPush = async (messages: PushMessage[]) => {
           apns: { payload: { aps: { sound: voice ? `${voice.sound}.caf` : "default", ...(m.tag ? { threadId: m.tag } : {}) } } },
         });
         result.responses.forEach((r, index) => {
-          if (!r.success && r.error && DEAD_TOKEN.has(r.error.code)) dead.push(batch[index]);
+          if (r.success || !r.error) return;
+          if (DEAD_TOKEN.has(r.error.code)) dead.push(batch[index]);
+          // ເຊັ່ນ ກະແຈ APNs ຂອງ iPhone ຜິດ (messaging/third-party-auth-error) — ບໍ່ log = ບໍ່ມີໃຜຮູ້ວ່າສົ່ງບໍ່ເຂົ້າ
+          else console.error(`❌ push: ພະນັກງານ ${m.employee_id} — ${r.error.code}`);
         });
       }
     };

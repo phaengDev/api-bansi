@@ -43,7 +43,7 @@ exports.apkUpload = (0, hrHelpers_1.asJson)((0, multer_1.default)({
 /**
  * POST /app-release/publish — Mac ທີ່ build ແອັບອັບໂຫຼດເອງຫຼັງ build (tool/release_android.sh ຂອງ oacbroker) ໂດຍບໍ່ຕ້ອງ
  * login ເວັບ: header X-Release-Key ຕ້ອງກົງກັບ APP_RELEASE_KEY ໃນ .env (ບໍ່ຕັ້ງ = ປິດທາງນີ້). ກວດກ່ອນ multer ຮັບໄຟລ໌.
- * ຄົນທີ່ໄດ້ກະແຈໄປ ກໍ່ສົ່ງໄດ້ແຕ່ APK ຂອງ OAC HR ທີ່ເລກ build ສູງກວ່າ — ລາຍເຊັນບໍ່ກົງ ໂທລະສັບບໍ່ຍອມຕິດຕັ້ງທັບ
+ * ຄົນທີ່ໄດ້ກະແຈໄປ ກໍ່ສົ່ງໄດ້ແຕ່ APK ຂອງ HR Dots ທີ່ເລກ build ສູງກວ່າ — ລາຍເຊັນບໍ່ກົງ ໂທລະສັບບໍ່ຍອມຕິດຕັ້ງທັບ
  */
 const requireReleaseKey = (req, res, next) => {
     const expected = Buffer.from(process.env.APP_RELEASE_KEY ?? "");
@@ -120,7 +120,7 @@ const getAppReleases = async (_req, res) => {
 };
 exports.getAppReleases = getAppReleases;
 /**
- * POST /app-release/create (multipart: apk, notes) — ອ່ານເລກ build / ເວີຊັນຈາກ APK ເອງ; ຕ້ອງເປັນແອັບ OAC HR ແລະ
+ * POST /app-release/create (multipart: apk, notes) — ອ່ານເລກ build / ເວີຊັນຈາກ APK ເອງ; ຕ້ອງເປັນແອັບ HR Dots ແລະ
  * ເລກ build ສູງກວ່າລຸ້ນລ່າສຸດ (ບໍ່ດັ່ງນັ້ນ ແອັບບໍ່ເຫັນວ່າເປັນລຸ້ນໃໝ່). ບັນທຶກແລ້ວ ລຸ້ນເກົ່າ (ເກີນ KEEP) ຖືກລຶບອອກເອງ
  */
 const createAppRelease = async (req, res) => {
@@ -138,7 +138,7 @@ const createAppRelease = async (req, res) => {
         if (!info)
             return reject("ອ່ານໄຟລ໌ນີ້ບໍ່ໄດ້ — ຕ້ອງເປັນໄຟລ໌ APK ຂອງແອັບ (app-release.apk)");
         if (info.packageName !== APP_PACKAGE)
-            return reject(`ໄຟລ໌ນີ້ບໍ່ແມ່ນແອັບ OAC HR (${info.packageName})`);
+            return reject(`ໄຟລ໌ນີ້ບໍ່ແມ່ນແອັບ HR Dots (${info.packageName})`);
         const notes = String(req.body?.notes ?? "").trim();
         if (notes.length > 1000)
             return reject("ມີຫຍັງໃໝ່ ຍາວໄດ້ບໍ່ເກີນ 1000 ຕົວອັກສອນ");

@@ -168,7 +168,7 @@ const requestAppOtp = async (req, res) => {
         await otpModel_1.default.update({ status: OTP_REVOKED }, { where: { phone, types: OTP_RESET, status: OTP_ACTIVE } });
         const record = await otpModel_1.default.create({ phone, otp: await bcryptjs_1.default.hash(code, 10), types: OTP_RESET, expiresAt });
         try {
-            await (0, sms_1.sendSms)(phone, `OAC App: ລະຫັດ OTP ຂອງທ່ານແມ່ນ ${code} (ໝົດອາຍຸໃນ ${OTP_EXPIRES_MIN} ນາທີ). ຢ່າບອກລະຫັດນີ້ກັບໃຜ`);
+            await (0, sms_1.sendSms)(phone, `HR Dots: ລະຫັດ OTP ຂອງທ່ານແມ່ນ ${code} (ໝົດອາຍຸໃນ ${OTP_EXPIRES_MIN} ນາທີ). ຢ່າບອກລະຫັດນີ້ກັບໃຜ`);
         }
         catch (error) {
             await record.update({ status: OTP_REVOKED });
@@ -234,7 +234,7 @@ const verifyAppOtp = async (req, res) => {
         // ລະຫັດຖືກປ່ຽນແລ້ວ — SMS ບໍ່ສຳເລັດກໍ່ບໍ່ເປັນຫຍັງ ເພາະ app ສະແດງລະຫັດໃຫ້
         let smsSent = true;
         try {
-            await (0, sms_1.sendSms)(phone, `OAC App: ລະຫັດຜ່ານໃໝ່ຂອງທ່ານແມ່ນ ${password} — ເຂົ້າລະບົບແລ້ວຕັ້ງລະຫັດຂອງທ່ານເອງ`);
+            await (0, sms_1.sendSms)(phone, `HR Dots: ລະຫັດຜ່ານໃໝ່ຂອງທ່ານແມ່ນ ${password} — ເຂົ້າລະບົບແລ້ວຕັ້ງລະຫັດຂອງທ່ານເອງ`);
         }
         catch {
             smsSent = false;

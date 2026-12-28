@@ -3,7 +3,7 @@ import sequelize from "../config/database";
 import { autoSync } from "../utils/autoSync";
 
 /**
- * ລິ້ງຕິດຕັ້ງແອັບພະນັກງານ (OAC HR) ທີ່ບໍ່ແມ່ນໄຟລ໌ APK — iPhone: ລິ້ງ TestFlight ຈົນກວ່າຈະຂຶ້ນ App Store ແລ້ວແປະລິ້ງໃໝ່ແທນ.
+ * ລິ້ງຕິດຕັ້ງແອັບພະນັກງານ (HR Dots) ທີ່ບໍ່ແມ່ນໄຟລ໌ APK — iPhone: ລິ້ງ TestFlight ຈົນກວ່າຈະຂຶ້ນ App Store ແລ້ວແປະລິ້ງໃໝ່ແທນ.
  * ຕາຕະລາງກາງຄື tbl_app_release (ແອັບອັນດຽວກັນທຸກບໍລິສັດ), 1 ແຖວຕໍ່ platform
  */
 class AppLink extends Model {

@@ -3,7 +3,7 @@ import sequelize from "../config/database";
 import { autoSync } from "../utils/autoSync";
 
 /**
- * ໄຟລ໌ຕິດຕັ້ງແອັບພະນັກງານ (OAC HR) ທີ່ HR ອັບໂຫຼດໃນເວັບ — ແອັບກວດ GET /app/release: build_number ສູງກວ່າຂອງເຄື່ອງ
+ * ໄຟລ໌ຕິດຕັ້ງແອັບພະນັກງານ (HR Dots) ທີ່ HR ອັບໂຫຼດໃນເວັບ — ແອັບກວດ GET /app/release: build_number ສູງກວ່າຂອງເຄື່ອງ
  * = ຂຶ້ນແຖບ "ມີເວີຊັນໃໝ່" ໃຫ້ກົດອັບເດດເອງ. ໄຟລ໌ຢູ່ uploads/app (ດາວໂຫຼດຜ່ານ /image/app/<file_name>).
  * build_number / version_name ອ່ານຈາກ APK ເອງ (utils/apkInfo) — ບໍ່ໃຫ້ພິມ ກັນໃສ່ຜິດ
  */
