@@ -23,7 +23,9 @@ const SOURCE = "TREASURY_RECLASS";
  * ຜັງບັນຊີຕາມໂຄງສ້າງເງິນຄັງ — ລະຫັດໃນຜັງ = ລະຫັດເງິນຄັງທຸກຊັ້ນ:
  *   ໝວດ 102 → ປະເພດ 1022 → ສະກຸນເງິນ 10221 (USD) → ບັນຊີແທ້ 102211 (ລົງລາຍການໄດ້, ຜູກ TREASURY_ACCOUNT)
  * ໝວດຢູ່ໃຕ້ບັນຊີຫົວທີ່ລະຫັດເປັນຕົ້ນຂອງມັນ (101 → 10 ຂອງຜັງມາດຕະຖານ); ບໍ່ມີ = ໃຕ້ບັນຊີແມ່ຂອງ DEFAULT_CASH (ເຊັ່ນ 1100).
- * ສາມຊັ້ນເທິງເປັນບັນຊີຫົວ (ລົງລາຍການບໍ່ໄດ້).
+ * ສາມຊັ້ນເທິງເປັນບັນຊີຫົວ (ລົງລາຍການບໍ່ໄດ້) ແລະ ສ້າງຕອນມີບັນຊີແທ້ອັນທຳອິດຢູ່ລຸ່ມມັນ — ປະເພດ/ສະກຸນເງິນທີ່ຍັງບໍ່ໄດ້ໃຊ້ ບໍ່ຂຶ້ນໃນຜັງ.
+ * ບັນຊີມາດຕະຖານທີ່ລົງລາຍການໄດ້ (1011, 1021 …) ກາຍເປັນບັນຊີຫົວຕອນນັ້ນ: ບົດບາດທີ່ຜູກຢູ່ (DEFAULT_CASH / DEFAULT_BANK) ຍ້າຍໄປ
+ * ບັນຊີແທ້ອັນທຳອິດຂອງມັນ. ຖ້າມັນມີລາຍການແລ້ວ ປ່ຽນບໍ່ໄດ້ — ບັນຊີລູກໄປຢູ່ໃຕ້ບັນຊີຫົວທີ່ໃກ້ສຸດແທນ (ບັນຊີລົງລາຍການມີລູກ = ງົບທົດລອງນັບຊ້ຳ).
  * ບັນຊີທີ່ສ້າງເປັນບັນຊີຂອງລະບົບ (is_system) — ລະຫັດປ່ຽນບໍ່ໄດ້ ແລະ ລຶບຈາກໜ້າຜັງບັນຊີບໍ່ໄດ້; ຊື່ຕາມເງິນຄັງສະເໝີ.
  *
  * ສ້າງອັນທີ່ຍັງບໍ່ມີ, ອັບເດດຊື່/ສະກຸນເງິນຂອງອັນທີ່ລະບົບສ້າງ, ຜູກບັນຊີເງິນຄັງທີ່ຍັງບໍ່ໄດ້ຜູກ. ບັນຊີເງິນຄັງທີ່ຫາກໍ່ຜູກ ແຕ່ມີຍອດ
@@ -78,6 +80,8 @@ const syncTreasuryGl = async (t, actorId) => {
     }
     const mappedIds = new Set(mappings.map((m) => Number(m.source_key)));
     const fresh = [];
+    /** ລະຫັດຂອງທຸກຊັ້ນທີ່ມີບັນຊີແທ້ຢູ່ລຸ່ມ */
+    const inUse = new Set();
     for (const a of accounts) {
         const leaf = currencies.find((x) => Number(x._uuid) === Number(a.type_treasuryid));
         if (!leaf?.categoryId || !a.account_code)
@@ -87,12 +91,33 @@ const syncTreasuryGl = async (t, actorId) => {
         nodes.push({ code: String(a.account_code), name, parentCode: String(leaf.treasury_code), postable: true, currencyId: Number(leaf.currencyId) || null });
         if (!mappedIds.has(Number(a._uuid)))
             fresh.push(a);
+        const c = categories.find((x) => Number(x._uuid) === Number(leaf.categoryId));
+        const g = groups.find((x) => Number(x._uuid) === Number(c?.typeId));
+        for (const code of [leaf.treasury_code, c?.category_code, g?.type_code])
+            if (code)
+                inUse.add(String(code));
     }
+    /** ບັນຊີແມ່ໃນຜັງ — ຕ້ອງເປັນບັນຊີຫົວ: ບັນຊີລົງລາຍການທີ່ຍັງບໍ່ມີລາຍການ ປ່ຽນເປັນບັນຊີຫົວ, ມີລາຍການແລ້ວ = ໃຊ້ບັນຊີຫົວທີ່ໃກ້ສຸດແທນ */
+    const newHeaders = [];
+    const parentIdOf = async (code) => {
+        const parent = byCode.get(code);
+        if (!parent)
+            return rootParentOf(code);
+        if (Number(parent.is_postable) === 0)
+            return parent._uuid;
+        if (await journalLine_1.default.count({ where: { account_id: parent._uuid }, transaction: t }))
+            return rootParentOf(code);
+        await parent.update({ is_postable: 0, updatedAt: new Date() }, { transaction: t });
+        newHeaders.push(parent);
+        return parent._uuid;
+    };
     let created = 0;
     for (const node of nodes) {
-        const parentId = node.parentCode ? byCode.get(node.parentCode)?._uuid ?? null : rootParentOf(node.code);
         const existing = byCode.get(node.code);
         if (!existing) {
+            if (!node.postable && !inUse.has(node.code))
+                continue;
+            const parentId = node.parentCode ? await parentIdOf(node.parentCode) : rootParentOf(node.code);
             const row = await chartAccount_1.default.create({
                 account_code: node.code, name_la: node.name, parent_id: parentId, account_group: 1, account_type: "CASH", normal_side: glCore_1.DEBIT,
                 is_postable: node.postable ? 1 : 0, currency_id: node.currencyId, is_system: 1, description: MANAGED, status: 1,
@@ -104,6 +129,13 @@ const syncTreasuryGl = async (t, actorId) => {
             && (existing.name_la !== node.name || Number(existing.currency_id ?? 0) !== Number(node.currencyId ?? 0) || Number(existing.is_system) !== 1)) {
             await existing.update({ name_la: node.name, currency_id: node.currencyId, is_system: 1, updatedAt: new Date() }, { transaction: t });
         }
+    }
+    // ---- ບັນຊີທີ່ຫາກໍ່ກາຍເປັນບັນຊີຫົວ ລົງລາຍການບໍ່ໄດ້ແລ້ວ: ການຜູກຂອງມັນ → ບັນຊີແທ້ອັນທຳອິດຢູ່ລຸ່ມ ----
+    const realCodes = nodes.filter((n) => n.postable).map((n) => n.code).sort();
+    for (const header of newHeaders) {
+        const target = byCode.get(realCodes.find((code) => code.startsWith(String(header.account_code))) ?? "");
+        if (target)
+            await glMapping_1.default.update({ account_id: target._uuid, updatedAt: new Date() }, { where: { account_id: header._uuid }, transaction: t });
     }
     // ---- ຜູກບັນຊີເງິນຄັງທີ່ຍັງບໍ່ໄດ້ຜູກ + ຍ້າຍຍອດເກົ່າ ----
     const reclass = [];

@@ -1,5 +1,6 @@
 import { Op, QueryTypes } from "sequelize";
 import { ensureTreasuryAccountCodes } from "../controllers/bansi/treasuryAcountController";
+import { seedTreasuryTypes } from "../controllers/bansi/treasurySeed";
 import { seedHrOptions } from "../controllers/hr/hrOptionController";
 import { seedSkills } from "../controllers/hr/skillController";
 import { seedWelfareItems } from "../controllers/hr/welfareSeed";
@@ -36,7 +37,7 @@ import type { ModelStatic } from "sequelize";
  *   ຕັ້ງເອງຢູ່ ຕັ້ງຄ່າບັນຊີ → ອັດຕາແລກປ່ຽນ (ກ່ອນຕັ້ງ, ການລົງບັນຊີສະກຸນນັ້ນຈະແຈ້ງໃຫ້ຕັ້ງອັດຕາ)
  * - ເມນູໜ້າ desktop ບັນຊີ (tbl_main_menu types 2) — path ຕ້ອງກົງກັບໜ້າເວັບ (ຈັບຄູ່ດ້ວຍ path)
  * - ຕັ້ງຄ່າບັນຊີເລີ່ມຕົ້ນ ຄື sql/create_bansi_settings.sql ຂອງ insurance (ແຕ່ລະຕາຕະລາງ ໃສ່ສະເພາະຕອນຍັງຫວ່າງ):
- *   ປີການເງິນປີປັດຈຸບັນ, ປະເພດປຶ້ມບັນຊີ, ເລກທີເອກະສານ, ວິທີຊຳລະເງິນ — ອາກອນບໍ່ໃສ່ໃຫ້ ເພາະອັດຕາຂຶ້ນກັບນິຕິບຸກຄົນ
+ *   ປີການເງິນປີປັດຈຸບັນ, ປະເພດປຶ້ມບັນຊີ, ເລກທີເອກະສານ, ວິທີຊຳລະເງິນ, ໝວດ ແລະ ປະເພດບັນຊີເງິນ (treasurySeed.ts) — ອາກອນບໍ່ໃສ່ໃຫ້ ເພາະອັດຕາຂຶ້ນກັບນິຕິບຸກຄົນ
  */
 
 const JOURNAL_TYPES = [
@@ -99,6 +100,8 @@ const seedAccountingSettings = async () => {
     await PaymentMethod.bulkCreate(await withIds(PaymentMethod, PAYMENT_METHODS, now) as any);
     console.log(`🌱 tbl_payment_method: ${PAYMENT_METHODS.length} rows`);
   }
+
+  await seedTreasuryTypes();
 };
 
 /** ປະເພດຜູ້ໃຊ້ (tbl_typeuser) */

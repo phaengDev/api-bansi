@@ -5,6 +5,7 @@ import GlMapping from "../../models/glMapping";
 import { LoanClassRule } from "../../models/loanCredit";
 import { indexesInDb, indexesOfTable, tablesInDb } from "../../utils/schemaInfo";
 import { applyStandardChart } from "./chartStandard";
+import { seedFinanceCategories } from "./financeSeed";
 
 /**
  * ເອີ້ນຫຼັງ runAutoSync (App.ts) — ຕາຕະລາງບັນຊີຄູ່/ລູກໜີ້-ເຈົ້າໜີ້ ຖືກສ້າງດ້ວຍ autoSync ແຕ່ autoSync ບໍ່ສ້າງ index
@@ -12,6 +13,7 @@ import { applyStandardChart } from "./chartStandard";
  * - index ຂອງ sql/create_gl_accounting.sql ແລະ sql/create_gl_ar_ap.sql
  * - ຜັງບັນຊີມາດຕະຖານລາວ 7 ໝວດ (laoStandardChart.ts, 501 ບັນຊີ) ເມື່ອຜັງຂອງບໍລິສັດຍັງຫວ່າງ
  * - ບົດບາດຂອງລະບົບ → ບັນຊີຕາມປື້ນ (ບົດບາດທີ່ຍັງບໍ່ໄດ້ຜູກ)
+ * - ປະເພດລາຍຮັບ-ລາຍຈ່າຍ + ລາຍການຍ່ອຍ ທີ່ຜູກບັນຊີແລ້ວ (financeSeed.ts) ເມື່ອບໍລິສັດຍັງບໍ່ມີຈັກປະເພດ
  * ຖ້າບໍ່ມີຜັງບັນຊີ ແລະ ບົດບາດ, ການບັນທຶກລາຍຮັບ-ລາຍຈ່າຍ ຈະລົງບັນຊີບໍ່ໄດ້
  */
 
@@ -140,6 +142,7 @@ export const seedGlCompany = async () => {
     await GlMapping.create({ source_type: "ROLE", source_key: role, account_id: account._uuid });
     console.log(`🛠️  tbl_gl_mapping: ${role} → ${code}`);
   }
+  await seedFinanceCategories();
   await seedLoanClassRules();
 };
 

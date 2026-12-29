@@ -39,6 +39,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.seedCompanyDefaults = exports.seedDefaults = void 0;
 const sequelize_1 = require("sequelize");
 const treasuryAcountController_1 = require("../controllers/bansi/treasuryAcountController");
+const treasurySeed_1 = require("../controllers/bansi/treasurySeed");
 const hrOptionController_1 = require("../controllers/hr/hrOptionController");
 const skillController_1 = require("../controllers/hr/skillController");
 const welfareSeed_1 = require("../controllers/hr/welfareSeed");
@@ -73,7 +74,7 @@ const plans_1 = require("./plans");
  *   ຕັ້ງເອງຢູ່ ຕັ້ງຄ່າບັນຊີ → ອັດຕາແລກປ່ຽນ (ກ່ອນຕັ້ງ, ການລົງບັນຊີສະກຸນນັ້ນຈະແຈ້ງໃຫ້ຕັ້ງອັດຕາ)
  * - ເມນູໜ້າ desktop ບັນຊີ (tbl_main_menu types 2) — path ຕ້ອງກົງກັບໜ້າເວັບ (ຈັບຄູ່ດ້ວຍ path)
  * - ຕັ້ງຄ່າບັນຊີເລີ່ມຕົ້ນ ຄື sql/create_bansi_settings.sql ຂອງ insurance (ແຕ່ລະຕາຕະລາງ ໃສ່ສະເພາະຕອນຍັງຫວ່າງ):
- *   ປີການເງິນປີປັດຈຸບັນ, ປະເພດປຶ້ມບັນຊີ, ເລກທີເອກະສານ, ວິທີຊຳລະເງິນ — ອາກອນບໍ່ໃສ່ໃຫ້ ເພາະອັດຕາຂຶ້ນກັບນິຕິບຸກຄົນ
+ *   ປີການເງິນປີປັດຈຸບັນ, ປະເພດປຶ້ມບັນຊີ, ເລກທີເອກະສານ, ວິທີຊຳລະເງິນ, ໝວດ ແລະ ປະເພດບັນຊີເງິນ (treasurySeed.ts) — ອາກອນບໍ່ໃສ່ໃຫ້ ເພາະອັດຕາຂຶ້ນກັບນິຕິບຸກຄົນ
  */
 const JOURNAL_TYPES = [
     { journal_code: "GJ", name: "ປຶ້ມລາຍວັນທົ່ວໄປ", journal_kind: 1 },
@@ -127,6 +128,7 @@ const seedAccountingSettings = async () => {
         await paymentMethod_1.default.bulkCreate(await withIds(paymentMethod_1.default, PAYMENT_METHODS, now));
         console.log(`🌱 tbl_payment_method: ${PAYMENT_METHODS.length} rows`);
     }
+    await (0, treasurySeed_1.seedTreasuryTypes)();
 };
 /** ປະເພດຜູ້ໃຊ້ (tbl_typeuser) */
 const USER_TYPES = [
