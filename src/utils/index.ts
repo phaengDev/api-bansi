@@ -28,7 +28,9 @@ export async function maxid(model: ModelStatic<any>, column: string): Promise<nu
 export const codeType = async (
   model: ModelStatic<Model<any, any>>,
   field: string,
-  code: string | number
+  code: string | number,
+  /** ລະຫັດອື່ນທີ່ໃຊ້ບໍ່ໄດ້ (ເຊັ່ນ ລະຫັດທີ່ຜັງບັນຊີໃຊ້ກັບຄວາມໝາຍອື່ນ) */
+  reserved: Iterable<string> = []
 ): Promise<string> => {
   if (!code) throw new Error("❌ Code is required");
 
@@ -41,7 +43,7 @@ export const codeType = async (
     where: { [field]: { [Op.like]: `${prefix}%` } },
     raw: true,
   });
-  const used = new Set(rows.map((r: any) => String(r[field])));
+  const used = new Set([...rows.map((r: any) => String(r[field])), ...reserved]);
   let next = 1;
   while (used.has(`${prefix}${next}`)) next++;
 

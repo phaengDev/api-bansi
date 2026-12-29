@@ -24,7 +24,9 @@ async function maxid(model, column) {
     const nextId = (maxResult ?? 10000) + 1; // starts from 10001
     return nextId;
 }
-const codeType = async (model, field, code) => {
+const codeType = async (model, field, code, 
+/** ລະຫັດອື່ນທີ່ໃຊ້ບໍ່ໄດ້ (ເຊັ່ນ ລະຫັດທີ່ຜັງບັນຊີໃຊ້ກັບຄວາມໝາຍອື່ນ) */
+reserved = []) => {
     if (!code)
         throw new Error("❌ Code is required");
     const prefix = String(code);
@@ -35,7 +37,7 @@ const codeType = async (model, field, code) => {
         where: { [field]: { [sequelize_1.Op.like]: `${prefix}%` } },
         raw: true,
     });
-    const used = new Set(rows.map((r) => String(r[field])));
+    const used = new Set([...rows.map((r) => String(r[field])), ...reserved]);
     let next = 1;
     while (used.has(`${prefix}${next}`))
         next++;
