@@ -46,7 +46,7 @@ export const AI_SOURCES: AiSource[] = [
   { key: "fiscal_years", label: "ປີການເງິນ", module: "accounting", menus: ACCOUNTING, method: "GET", path: "/fiscal-year/fetch",
     about: "Fiscal years with start/end dates and which one is current. Use its _uuid as fiscal_id elsewhere." },
   { key: "currencies", label: "ສະກຸນເງິນ", module: "accounting", menus: null, method: "GET", path: "/currency",
-    about: "Currencies (shared list): code, name, symbol and the rate fields kept on the currency row. For a dated rate history use exchange_rates." },
+    about: "Currencies: code, name, symbol and reate = this company's own current rate in kip for 1 unit (null = the company has not set one yet; never guess it). For a dated rate history use exchange_rates." },
   { key: "exchange_rates", label: "ອັດຕາແລກປ່ຽນ", module: "accounting", menus: ACCOUNTING, method: "POST", path: "/exchange-rate/fetch", queryKeys: ["limit"],
     about: "Exchange-rate history, newest first. params: currencyId?, limit? (default 200)." },
   { key: "taxes", label: "ອາກອນ", module: "accounting", menus: ACCOUNTING, method: "GET", path: "/tax/option",

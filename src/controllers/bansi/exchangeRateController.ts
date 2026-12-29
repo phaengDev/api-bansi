@@ -1,21 +1,8 @@
 import { Request, Response } from "express";
-import { Transaction } from "sequelize";
 import { maxid } from "../../utils";
 import Currency from "../../models/currencyModel";
 import ExchangeRate from "../../models/exchangeRate";
 import { actorOf, decodeId, sendError, toDateOnly } from "./bansiHelpers";
-
-/** ຂຽນອັດຕາຫຼ້າສຸດ (ຕາມ rate_date, ແລ້ວ createdAt) ກັບໄປ tbl_currency.reate — ໜ້າອື່ນອ່ານຖັນນີ້ຢູ່ */
-const syncCurrencyRate = async (currencyId: number, t: Transaction) => {
-  const latest = await ExchangeRate.findOne({
-    where: { currencyId, status: 1 },
-    order: [["rate_date", "DESC"], ["createdAt", "DESC"]],
-    transaction: t,
-  });
-  if (latest) {
-    await Currency.update({ reate: Number(latest.rate), updatedAt: new Date() } as any, { where: { _id: currencyId }, transaction: t });
-  }
-};
 
 // ປະຫວັດອັດຕາ — body { currencyId? } ; ໃໝ່ສຸດຢູ່ເທິງ
 export const getExchangeRates = async (req: Request, res: Response) => {
@@ -34,7 +21,7 @@ export const getExchangeRates = async (req: Request, res: Response) => {
   }
 };
 
-// ບັນທຶກອັດຕາໃໝ່ + ອັບເດດອັດຕາປັດຈຸບັນຂອງສະກຸນເງິນ
+// ບັນທຶກອັດຕາໃໝ່ຂອງບໍລິສັດ
 export const createExchangeRate = async (req: Request, res: Response) => {
   const t = await ExchangeRate.sequelize!.transaction();
   try {
@@ -60,7 +47,6 @@ export const createExchangeRate = async (req: Request, res: Response) => {
       },
       { transaction: t }
     );
-    await syncCurrencyRate(currencyId, t);
     await t.commit();
     res.status(200).json({ message: "Successfully created exchange rate", data: row });
   } catch (error) {
@@ -69,7 +55,7 @@ export const createExchangeRate = async (req: Request, res: Response) => {
   }
 };
 
-// ລຶບອັດຕາທີ່ປ້ອນຜິດ (soft delete) ແລ້ວຄຳນວນອັດຕາປັດຈຸບັນຄືນ
+// ລຶບອັດຕາທີ່ປ້ອນຜິດ (soft delete)
 export const deleteExchangeRate = async (req: Request<{ id: string }>, res: Response) => {
   const t = await ExchangeRate.sequelize!.transaction();
   try {
@@ -80,7 +66,6 @@ export const deleteExchangeRate = async (req: Request<{ id: string }>, res: Resp
       return;
     }
     await row.update({ status: 0, updatedAt: new Date() }, { transaction: t });
-    await syncCurrencyRate(row.currencyId, t);
     await t.commit();
     res.status(200).json({ message: "Successfully deleted exchange rate" });
   } catch (error) {

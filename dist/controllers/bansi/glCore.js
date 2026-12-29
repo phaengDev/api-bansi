@@ -13,13 +13,12 @@ const journalEntry_1 = __importDefault(require("../../models/journalEntry"));
 const journalLine_1 = __importDefault(require("../../models/journalLine"));
 const fiscalYear_1 = __importDefault(require("../../models/fiscalYear"));
 const accountSetting_1 = __importDefault(require("../../models/accountSetting"));
-const exchangeRate_1 = __importDefault(require("../../models/exchangeRate"));
-const currencyModel_1 = __importDefault(require("../../models/currencyModel"));
 const docNumberingController_1 = require("./docNumberingController");
 const tenant_1 = require("../../utils/tenant");
 const money_1 = require("../../utils/money");
 Object.defineProperty(exports, "round2", { enumerable: true, get: function () { return money_1.round2; } });
 const currencies_1 = require("../../queries/currencies");
+const exchangeRates_1 = require("../../queries/exchangeRates");
 /**
  * ແກນຂອງລະບົບບັນຊີຄູ່ (double-entry): ຜັງບັນຊີ (ກຸ່ມ 5 ປະເພດ ເກັບແຍກຈາກລະຫັດ), ການຜູກບັນຊີ, ອັດຕາແລກປ່ຽນ, ການລັອກງວດ
  * ແລະ ການລົງ/ກັບລາຍການໃບບັນທຶກ. ຍອດ debit/credit ເປັນສະກຸນຫຼັກ (LAK) ທຸກແຖວ.
@@ -126,22 +125,17 @@ const tablesReady = (tables) => {
 };
 exports.tablesReady = tablesReady;
 exports.glReady = (0, exports.tablesReady)(["tbl_chart_account", "tbl_gl_mapping", "tbl_journal_entry", "tbl_journal_line"]);
-// ---- ອັດຕາແລກປ່ຽນ: ສະກຸນຫຼັກ = 1, ອື່ນໆ = ອັດຕາຫຼ້າສຸດທີ່ rate_date ≤ ວັນທີ (ບໍ່ມີ → tbl_currency.reate) ----
+// ---- ອັດຕາແລກປ່ຽນ: ສະກຸນຫຼັກ = 1, ອື່ນໆ = ອັດຕາຂອງບໍລິສັດເອງຕາມວັນທີ (queries/exchangeRates) ----
 const isBaseCurrency = (currency) => !currency || String(currency.name ?? "").toUpperCase() === exports.BASE_CURRENCY;
 exports.isBaseCurrency = isBaseCurrency;
 const rateOf = async (currencyId, date, t) => {
     if (!currencyId || (await (0, currencies_1.isBaseCurrencyId)(currencyId)))
         return 1;
-    const row = await exchangeRate_1.default.findOne({
-        where: { currencyId, status: 1, rate_date: { [sequelize_1.Op.lte]: date } },
-        order: [["rate_date", "DESC"], ["createdAt", "DESC"]],
-        attributes: ["rate"],
-        transaction: t,
-    });
-    const currency = Number(row?.rate) ? null : await currencyModel_1.default.findByPk(currencyId, { transaction: t });
-    const rate = Number(row?.rate) || Number(currency?.reate) || 0;
-    if (!(rate > 0))
-        throw new GlError(`ຍັງບໍ່ມີອັດຕາແລກປ່ຽນຂອງ ${currency?.name ?? currencyId} — ຕັ້ງຢູ່ ຕັ້ງຄ່າບັນຊີ → ອັດຕາແລກປ່ຽນ`);
+    const rate = await (0, exchangeRates_1.companyRateOn)(Number(currencyId), date, t);
+    if (!rate) {
+        const name = (await (0, currencies_1.currencyMap)()).get(Number(currencyId))?.name ?? currencyId;
+        throw new GlError(`ບໍລິສັດຍັງບໍ່ໄດ້ຕັ້ງອັດຕາແລກປ່ຽນຂອງ ${name} — ຕັ້ງກ່ອນຢູ່ໜ້າ ສະກຸນເງິນ ແລະ ອັດຕາແລກປ່ຽນ`);
+    }
     return rate;
 };
 exports.rateOf = rateOf;

@@ -167,7 +167,6 @@ router.get("/crm/file/open/:token", crmAppController_1.openCrmFile);
 // ໄຟລ໌ໃນແຊັດ — ລິ້ງເຊັນຊົ່ວຄາວ (ອອກໂດຍ GET /chat/me/file/:id/link)
 router.get("/chat/file/open/:token", chatController_1.openChatFile);
 router.get("/user/type", userController_1.getTypeUser);
-router.get("/currency", currencyController_1.getcurrency);
 router.use(auth_1.verifyToken);
 // ແພັກເກດຂອງບໍລິສັດ (utils/plans): API ຂອງໂມດູນທີ່ບໍ່ໄດ້ຊື້ = 403, app ພະນັກງານບັນທຶກບໍ່ໄດ້ເມື່ອໝົດອາຍຸ = 402
 // (ຜູ້ໃຊ້ເວັບ: ໝົດອາຍຸ = 402 ຢູ່ requirePermission)
@@ -201,8 +200,8 @@ router.post("/ai/transcribe", aiController_1.voiceQuestionUpload, webAiSpeech_1.
 // ================= ປະຫວັດການແກ້ໄຂ / ຍົກເລີກ / ລຶບ (ເລື່ອງສຳຄັນ) — ສະເພາະຜູ້ມີສິດເມນູ ຕັ້ງຄ່າຂໍ້ມູນພື້ນຖານ
 router.get("/audit/fetch", (0, menuAccess_1.requireMenu)(menuController_1.USER_ADMIN_MENU_PATH, "ທ່ານບໍ່ມີສິດເບິ່ງປະຫວັດການແກ້ໄຂ"), auditController_1.getAuditLogs);
 // ================= ສະກຸນເງິນ
+router.get("/currency", currencyController_1.getcurrency);
 router.put("/currency/:id", (0, permission_1.requirePermission)("updates"), currencyController_1.updateCurrency);
-router.post("/currency/mt", (0, permission_1.requirePermission)("updates"), currencyController_1.updateCurrencyMt);
 // ========= ບັນຊີຜູ້ໃຊ້ — ສິດກວດຈາກ tbl_users (requirePermission); ປ່ຽນລະຫັດ: ຕົນເອງ (ໃສ່ລະຫັດເກົ່າ) ຫຼື ມີສິດແກ້ໄຂ
 // ຈັດການບັນຊີຜູ້ໃຊ້ = ຜູ້ດູແລລະບົບ / ຫົວໜ້າສາຂາ ທີ່ມີເມນູ ຕັ້ງຄ່າຂໍ້ມູນພື້ນຖານ (ບໍ່ດັ່ງນັ້ນ ຜູ້ມີສິດແກ້ໄຂທຸກຄົນ ເພີ່ມສິດໃຫ້ຕົນເອງຜ່ານ API ໄດ້)
 router.post("/user/create", menuAccess_1.requireUserAdmin, (0, permission_1.requirePermission)("creates"), userController_1.createUser);
@@ -267,7 +266,7 @@ router.put("/fiscal-year/close/:id", (0, permission_1.requirePermission)("update
 router.put("/fiscal-year/reopen/:id", (0, permission_1.requirePermission)("updates"), auditRoutes_1.AUDIT.fiscalReopen, fiscalYearController_1.reopenFiscalYear);
 router.put("/fiscal-year/:id", (0, permission_1.requirePermission)("updates"), auditRoutes_1.AUDIT.fiscalUpdate, fiscalYearController_1.updateFiscalYear);
 router.delete("/fiscal-year/:id", (0, permission_1.requirePermission)("deletes"), auditRoutes_1.AUDIT.fiscalDelete, fiscalYearController_1.deleteFiscalYear);
-// ອັດຕາແລກປ່ຽນ (ປະຫວັດ) — ບັນທຶກແລ້ວອັບເດດ tbl_currency.reate ໃຫ້ເອງ
+// ອັດຕາແລກປ່ຽນ (ປະຫວັດ) ຂອງບໍລິສັດເອງ
 router.post("/exchange-rate/fetch", exchangeRateController_1.getExchangeRates);
 router.post("/exchange-rate/create", (0, permission_1.requirePermission)("creates"), exchangeRateController_1.createExchangeRate);
 router.delete("/exchange-rate/:id", (0, permission_1.requirePermission)("deletes"), exchangeRateController_1.deleteExchangeRate);

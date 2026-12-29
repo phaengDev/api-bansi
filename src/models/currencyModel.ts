@@ -2,6 +2,10 @@ import { DataTypes, Model, Optional } from "sequelize";
 import sequelize from "../config/database";
 import { autoSync } from "../utils/autoSync";
 
+/**
+ * ສະກຸນເງິນ — ຕາຕະລາງກາງ ໃຊ້ຮ່ວມກັນທຸກບໍລິສັດ ຈຶ່ງບໍ່ເກັບອັດຕາແລກປ່ຽນໄວ້ນີ້: ອັດຕາເປັນຂອງແຕ່ລະບໍລິສັດ (tbl_exchange_rate,
+ * queries/exchangeRates)
+ */
 // ✅ Define attributes
 interface CurrencyAttributes {
     _id: number;
@@ -9,7 +13,6 @@ interface CurrencyAttributes {
     laos: string;
     icon: string;
     genus: string;
-    reate: number;
     createdAt: Date;
     updatedAt: Date;
 }
@@ -21,7 +24,6 @@ export class Currency extends Model<CurrencyAttributes, CurrencyCreationAttribut
     public laos!: string;
     public icon!: string;
     public genus!: string;
-    public reate!: number;
     public readonly createdAt!: Date;
     public readonly updatedAt!: Date;
 }
@@ -48,10 +50,6 @@ Currency.init(
         genus: {
             type: DataTypes.STRING,
             allowNull: false,
-        },
-        reate: {
-            type: DataTypes.DECIMAL(10, 2),
-            allowNull: true,
         },
         createdAt: {
             type: DataTypes.DATE,

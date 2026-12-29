@@ -33,10 +33,6 @@ Currency.init({
         type: sequelize_1.DataTypes.STRING,
         allowNull: false,
     },
-    reate: {
-        type: sequelize_1.DataTypes.DECIMAL(10, 2),
-        allowNull: true,
-    },
     createdAt: {
         type: sequelize_1.DataTypes.DATE,
         allowNull: false,

@@ -7,12 +7,11 @@ import JournalEntry from "../../models/journalEntry";
 import JournalLine from "../../models/journalLine";
 import FiscalYear from "../../models/fiscalYear";
 import AccountSetting from "../../models/accountSetting";
-import ExchangeRate from "../../models/exchangeRate";
-import Currency from "../../models/currencyModel";
 import { docNumberOf } from "./docNumberingController";
 import { companySql } from "../../utils/tenant";
 import { round2 } from "../../utils/money";
-import { isBaseCurrencyId } from "../../queries/currencies";
+import { currencyMap, isBaseCurrencyId } from "../../queries/currencies";
+import { companyRateOn } from "../../queries/exchangeRates";
 
 /**
  * ແກນຂອງລະບົບບັນຊີຄູ່ (double-entry): ຜັງບັນຊີ (ກຸ່ມ 5 ປະເພດ ເກັບແຍກຈາກລະຫັດ), ການຜູກບັນຊີ, ອັດຕາແລກປ່ຽນ, ການລັອກງວດ
@@ -128,20 +127,16 @@ export const tablesReady = (tables: string[]) => {
 };
 export const glReady = tablesReady(["tbl_chart_account", "tbl_gl_mapping", "tbl_journal_entry", "tbl_journal_line"]);
 
-// ---- ອັດຕາແລກປ່ຽນ: ສະກຸນຫຼັກ = 1, ອື່ນໆ = ອັດຕາຫຼ້າສຸດທີ່ rate_date ≤ ວັນທີ (ບໍ່ມີ → tbl_currency.reate) ----
+// ---- ອັດຕາແລກປ່ຽນ: ສະກຸນຫຼັກ = 1, ອື່ນໆ = ອັດຕາຂອງບໍລິສັດເອງຕາມວັນທີ (queries/exchangeRates) ----
 export const isBaseCurrency = (currency: any) => !currency || String(currency.name ?? "").toUpperCase() === BASE_CURRENCY;
 
 export const rateOf = async (currencyId: number | null | undefined, date: string, t?: Transaction) => {
   if (!currencyId || (await isBaseCurrencyId(currencyId))) return 1;
-  const row: any = await ExchangeRate.findOne({
-    where: { currencyId, status: 1, rate_date: { [Op.lte]: date } },
-    order: [["rate_date", "DESC"], ["createdAt", "DESC"]],
-    attributes: ["rate"],
-    transaction: t,
-  });
-  const currency: any = Number(row?.rate) ? null : await Currency.findByPk(currencyId, { transaction: t });
-  const rate = Number(row?.rate) || Number(currency?.reate) || 0;
-  if (!(rate > 0)) throw new GlError(`ຍັງບໍ່ມີອັດຕາແລກປ່ຽນຂອງ ${currency?.name ?? currencyId} — ຕັ້ງຢູ່ ຕັ້ງຄ່າບັນຊີ → ອັດຕາແລກປ່ຽນ`);
+  const rate = await companyRateOn(Number(currencyId), date, t);
+  if (!rate) {
+    const name = (await currencyMap()).get(Number(currencyId))?.name ?? currencyId;
+    throw new GlError(`ບໍລິສັດຍັງບໍ່ໄດ້ຕັ້ງອັດຕາແລກປ່ຽນຂອງ ${name} — ຕັ້ງກ່ອນຢູ່ໜ້າ ສະກຸນເງິນ ແລະ ອັດຕາແລກປ່ຽນ`);
+  }
   return rate;
 };
 

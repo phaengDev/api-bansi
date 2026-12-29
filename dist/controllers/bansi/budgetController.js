@@ -48,11 +48,12 @@ const financeSubCategory_1 = __importDefault(require("../../models/financeSubCat
 const treasuryAcount_1 = __importDefault(require("../../models/treasuryAcount"));
 const typeTreasury_1 = __importDefault(require("../../models/typeTreasury"));
 const currencyModel_1 = __importDefault(require("../../models/currencyModel"));
-const exchangeRate_1 = __importDefault(require("../../models/exchangeRate"));
 const payroll_1 = __importDefault(require("../../models/payroll"));
 const bansiHelpers_1 = require("./bansiHelpers");
 const journalHelpers_1 = require("./journalHelpers");
 const glCore_1 = require("./glCore");
+const currencies_1 = require("../../queries/currencies");
+const exchangeRates_1 = require("../../queries/exchangeRates");
 const payrollRules_1 = require("../hr/payrollRules");
 /**
  * ງົບປະມານລາຍຈ່າຍ — ຕັ້ງຕາມໝວດລາຍຈ່າຍ ຕໍ່ປີການເງິນ (ແບ່ງລາຍເດືອນໄດ້), ເປັນ LAK.
@@ -109,26 +110,18 @@ const fiscalOf = async (id) => {
     }));
 };
 /**
- * ຕົວແປງເງິນເປັນ LAK — ອັດຕາຫຼ້າສຸດທີ່ rate_date ≤ ວັນທີ (ບໍ່ມີ → tbl_currency.reate) ຄືກັບ rateOf ຂອງ glCore,
- * ແຕ່ໂຫຼດອັດຕາເທື່ອດຽວແລ້ວຊອກໃນໜ່ວຍຄວາມຈຳ. ບໍ່ມີອັດຕາເລີຍ = null (ຜູ້ເອີ້ນນັບເປັນ "ຍັງບໍ່ມີອັດຕາ")
+ * ຕົວແປງເງິນເປັນ LAK ດ້ວຍອັດຕາຂອງບໍລິສັດເອງ ຄືກັບ rateOf ຂອງ glCore ແຕ່ໂຫຼດອັດຕາເທື່ອດຽວແລ້ວຊອກໃນໜ່ວຍຄວາມຈຳ.
+ * ບໍ່ມີອັດຕາເລີຍ = null (ຜູ້ເອີ້ນນັບເປັນ "ຍັງບໍ່ມີອັດຕາ")
  */
-const lakConverter = async (until) => {
-    const currencies = await currencyModel_1.default.findAll({ attributes: ["_id", "name", "reate"], raw: true });
-    const rates = await exchangeRate_1.default.findAll({
-        where: { status: 1, rate_date: { [sequelize_1.Op.lte]: until } },
-        attributes: ["currencyId", "rate", "rate_date"],
-        order: [["rate_date", "DESC"], ["createdAt", "DESC"]],
-        raw: true,
-    });
+const lakConverter = async () => {
+    const [currencies, rates] = await Promise.all([(0, currencies_1.currencyMap)(), (0, exchangeRates_1.companyRates)()]);
     return (amount, currencyId, date) => {
         if (!currencyId)
             return (0, glCore_1.round2)(amount);
-        const currency = currencies.find((c) => Number(c._id) === Number(currencyId));
-        if (!currency || String(currency.name ?? "").toUpperCase() === glCore_1.BASE_CURRENCY)
+        if ((0, glCore_1.isBaseCurrency)(currencies.get(Number(currencyId))))
             return (0, glCore_1.round2)(amount);
-        const row = rates.find((r) => Number(r.currencyId) === Number(currencyId) && String(r.rate_date) <= date);
-        const rate = Number(row?.rate) || Number(currency.reate) || 0;
-        return rate > 0 ? (0, glCore_1.round2)(amount * rate) : null;
+        const rate = (0, exchangeRates_1.rateIn)(rates, currencyId, date);
+        return rate ? (0, glCore_1.round2)(amount * rate) : null;
     };
 };
 /**
@@ -251,7 +244,7 @@ const getBudgets = async (req, res) => {
                 include: [categoryInclude, subInclude, { model: budgetMonth_1.default, as: "months" }],
             }),
             expensesIn(fiscal),
-            lakConverter(fiscal.end_date),
+            lakConverter(),
             payrollsIn(fiscal),
         ]);
         const { byCategory, bySub, missingRate } = spendOf(expenses, convert);
@@ -484,7 +477,7 @@ const getBudgetExpenses = async (req, res) => {
         const payrollOnly = !subId && Number(body.payroll_only) === 1;
         const [rows, convert, payroll] = await Promise.all([
             payrollOnly ? Promise.resolve([]) : expensesIn(fiscal, { categoryId, subId }),
-            lakConverter(fiscal.end_date),
+            lakConverter(),
             // ເງິນເດືອນບໍ່ມີປະເພດຍ່ອຍ — ນັບສະເພາະງົບທັງປະເພດ
             subId ? Promise.resolve({ categoryId: null, rows: [] }) : payrollsIn(fiscal, categoryId),
         ]);
@@ -557,7 +550,7 @@ const checkBudget = async (req, res) => {
         const budgetSub = Number(budget.sub_category_id) || undefined;
         const [rows, convert, payroll] = await Promise.all([
             expensesIn(fiscal, { categoryId, subId: budgetSub, excludeId }),
-            lakConverter(fiscal.end_date),
+            lakConverter(),
             budgetSub ? Promise.resolve({ categoryId: null, rows: [] }) : payrollsIn(fiscal, categoryId),
         ]);
         const { byCategory, missingRate } = spendOf(rows, convert);

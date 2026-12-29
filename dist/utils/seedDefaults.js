@@ -70,8 +70,8 @@ const plans_1 = require("./plans");
  * ເອີ້ນຫຼັງ runAutoSync (App.ts) — ໃສ່ສະເພາະສິ່ງທີ່ຍັງບໍ່ມີ, ແລ່ນທຸກເທື່ອທີ່ເປີດ server ກໍ່ບໍ່ທັບຂອງເກົ່າ:
  * - index / unique key / foreign key ທີ່ autoSync ບໍ່ສ້າງ (ຄືກັບໄຟລ໌ sql/ ຂອງ insurance) — ສ່ວນຂອງບັນຊີຄູ່ ແລະ
  *   ລູກໜີ້-ເຈົ້າໜີ້ ຢູ່ seedGlDefaults (controllers/bansi/glSeed.ts)
- * - ສະກຸນເງິນ (ເມື່ອ tbl_currency ຍັງຫວ່າງ) — LAK ເປັນສະກຸນຫຼັກ (reate 1); ສະກຸນອື່ນບໍ່ໃສ່ອັດຕາ,
- *   ຕັ້ງເອງຢູ່ ຕັ້ງຄ່າບັນຊີ → ອັດຕາແລກປ່ຽນ (ກ່ອນຕັ້ງ, ການລົງບັນຊີສະກຸນນັ້ນຈະແຈ້ງໃຫ້ຕັ້ງອັດຕາ)
+ * - ສະກຸນເງິນ (ເມື່ອ tbl_currency ຍັງຫວ່າງ) — LAK ເປັນສະກຸນຫຼັກ; ອັດຕາຂອງສະກຸນອື່ນ ແຕ່ລະບໍລິສັດຕັ້ງເອງ
+ *   ຢູ່ໜ້າ ສະກຸນເງິນ ແລະ ອັດຕາແລກປ່ຽນ (ກ່ອນຕັ້ງ, ການລົງບັນຊີສະກຸນນັ້ນຈະແຈ້ງໃຫ້ຕັ້ງອັດຕາ)
  * - ເມນູໜ້າ desktop ບັນຊີ (tbl_main_menu types 2) — path ຕ້ອງກົງກັບໜ້າເວັບ (ຈັບຄູ່ດ້ວຍ path)
  * - ຕັ້ງຄ່າບັນຊີເລີ່ມຕົ້ນ ຄື sql/create_bansi_settings.sql ຂອງ insurance (ແຕ່ລະຕາຕະລາງ ໃສ່ສະເພາະຕອນຍັງຫວ່າງ):
  *   ປີການເງິນປີປັດຈຸບັນ, ປະເພດປຶ້ມບັນຊີ, ເລກທີເອກະສານ, ວິທີຊຳລະເງິນ, ໝວດ ແລະ ປະເພດບັນຊີເງິນ (treasurySeed.ts) — ອາກອນບໍ່ໃສ່ໃຫ້ ເພາະອັດຕາຂຶ້ນກັບນິຕິບຸກຄົນ
@@ -369,10 +369,10 @@ const ensureForeignKeys = async (schema) => {
     }
 };
 const CURRENCIES = [
-    { name: "LAK", laos: "ກີບ", genus: "₭", icon: "flag-LA", reate: 1 },
-    { name: "THB", laos: "ບາດ", genus: "฿", icon: "flag-TH", reate: null },
-    { name: "USD", laos: "ໂດລາ", genus: "$", icon: "flag-US", reate: null },
-    { name: "CNY", laos: "ຢວນ", genus: "¥", icon: "flag-CN", reate: null },
+    { name: "LAK", laos: "ກີບ", genus: "₭", icon: "flag-LA" },
+    { name: "THB", laos: "ບາດ", genus: "฿", icon: "flag-TH" },
+    { name: "USD", laos: "ໂດລາ", genus: "$", icon: "flag-US" },
+    { name: "CNY", laos: "ຢວນ", genus: "¥", icon: "flag-CN" },
 ];
 const ACCOUNT_MENUS = [
     { name_la: "ບັນທຶກບັນຊີປະຈຳວັນ", name_en: "Journal Entries", name_cn: "日记账", icons: "fa-solid fa-pen-to-square", path: "/account/journal" },

@@ -9,8 +9,7 @@ const autoSync_1 = require("../utils/autoSync");
 const tenant_1 = require("../utils/tenant");
 const currencyModel_1 = __importDefault(require("./currencyModel"));
 /**
- * ປະຫວັດອັດຕາແລກປ່ຽນ (1 ໜ່ວຍສະກຸນເງິນ = rate ກີບ) — ອັດຕາຫຼ້າສຸດຕາມ rate_date ຖືກຂຽນກັບໄປ tbl_currency.reate
- * ເພື່ອໃຫ້ໜ້າອື່ນທີ່ອ່ານ reate ຢູ່ແລ້ວໃຊ້ຕໍ່ໄດ້
+ * ປະຫວັດອັດຕາແລກປ່ຽນ (1 ໜ່ວຍສະກຸນເງິນ = rate ກີບ) ຂອງແຕ່ລະບໍລິສັດ — ອ່ານຜ່ານ queries/exchangeRates
  */
 class ExchangeRate extends sequelize_1.Model {
 }
