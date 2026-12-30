@@ -73,22 +73,27 @@ export const canPayBudget = async (req: Request) => ((await companyHasAccounting
 export const canOpenBudget = async (req: Request) =>
   (await hasMenu(req, BUDGET_MENU)) || (await isAccounting(req)) || !!(await budgetApprover(req));
 
-export const readSetting = async () => {
-  const row = await BudgetRequestSetting.findOne({ order: [["_uuid", "ASC"]] });
-  let extra: number[] = [];
+/** ລາຍການລະຫັດພະນັກງານທີ່ເກັບເປັນ JSON */
+const idsOf = (raw: string | null | undefined): number[] => {
   try {
-    const list = JSON.parse(row?.extra_ids ?? "[]");
-    extra = Array.isArray(list) ? list.map(Number).filter((id) => Number.isInteger(id) && id > 0) : [];
+    const list = JSON.parse(raw ?? "[]");
+    return Array.isArray(list) ? list.map(Number).filter((id) => Number.isInteger(id) && id > 0) : [];
   } catch {
-    extra = [];
+    return [];
   }
-  return { row, extra_ids: extra, settle_days: row ? Number(row.settle_days) : 7 };
 };
 
-/** ສະເໜີງົບໄດ້: ຫົວໜ້າ (ມີລູກທີມໃນໂຄງຮ່າງ) ຫຼື ຄົນທີ່ HR ເພີ່ມ */
+export const readSetting = async () => {
+  const row = await BudgetRequestSetting.findOne({ order: [["_uuid", "ASC"]] });
+  return { row, extra_ids: idsOf(row?.extra_ids), blocked_ids: idsOf(row?.blocked_ids), settle_days: row ? Number(row.settle_days) : 7 };
+};
+
+/** ສະເໜີງົບໄດ້: ຫົວໜ້າ (ມີລູກທີມໃນໂຄງຮ່າງ) ຫຼື ຄົນທີ່ HR ເພີ່ມ — ຍົກເວັ້ນຄົນທີ່ HR ປິດສິດ */
 export const canPropose = async (employeeId: number) => {
-  const team = await acrossBranches(() => Employee.findOne({ where: { reports_to_id: employeeId, work_status: WORKING }, attributes: ["_uuid"] }));
-  return !!team || (await readSetting()).extra_ids.includes(employeeId);
+  const { extra_ids, blocked_ids } = await readSetting();
+  if (blocked_ids.includes(employeeId)) return false;
+  if (extra_ids.includes(employeeId)) return true;
+  return !!(await acrossBranches(() => Employee.findOne({ where: { reports_to_id: employeeId, work_status: WORKING }, attributes: ["_uuid"] })));
 };
 
 // ================= ອ່ານ ແລະ ສະແດງ
@@ -413,6 +418,8 @@ export const staffActions = async (req: Request, row: BudgetRequest) => {
     confirm: pay && status === BR_SETTLING,
     settle_return: pay && status === BR_SETTLING,
     undo: pay && status === BR_DONE && Number(row.pay_mode) !== PAY_TO_SHOP,
+    // HR ເຮັດແທນຜູ້ສະເໜີ: ແກ້ໃບທີ່ຖືກສົ່ງກັບ, ສະຫຼຸບ, ຍົກເລີກ
+    edit: manage && status === BR_RETURNED,
     settle: manage && status === BR_PAID,
     cancel: manage && [BR_PENDING, BR_RETURNED, BR_APPROVED].includes(status),
   };

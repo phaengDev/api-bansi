@@ -3,7 +3,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.DECIDED = exports.pendingBudgets = exports.myBudgetMenu = exports.closeBudgetsOfResigned = exports.saveBudgetSetting = exports.getBudgetSetting = exports.budgetApproval = exports.settleBudgetFor = exports.cancelBudgetRequest = exports.returnBudgetRequest = exports.rejectBudgetRequest = exports.approveBudgetRequest = exports.downloadBudgetFile = exports.getBudgetRequest = exports.getBudgetRequests = exports.replyDetail = exports.staffDetail = exports.openBudgetFile = exports.getMyBudgetFileLink = exports.getMyBudgetFile = exports.settleMyBudgetRequest = exports.deleteMyBudgetRequest = exports.cancelMyBudgetRequest = exports.recallMyBudgetRequest = exports.updateMyBudgetRequest = exports.createMyBudgetRequest = exports.getMyBudgetRequest = exports.getMyBudgetOptions = exports.getMyBudgetRequests = void 0;
+exports.DECIDED = exports.pendingBudgets = exports.myBudgetMenu = exports.closeBudgetsOfResigned = exports.saveBudgetSetting = exports.getBudgetSetting = exports.budgetApproval = exports.settleBudgetFor = exports.updateBudgetFor = exports.createBudgetFor = exports.getBudgetOptions = exports.cancelBudgetRequest = exports.returnBudgetRequest = exports.rejectBudgetRequest = exports.approveBudgetRequest = exports.downloadBudgetFile = exports.getBudgetRequest = exports.getBudgetRequests = exports.replyDetail = exports.staffDetail = exports.openBudgetFile = exports.getMyBudgetFileLink = exports.getMyBudgetFile = exports.settleMyBudgetRequest = exports.deleteMyBudgetRequest = exports.cancelMyBudgetRequest = exports.recallMyBudgetRequest = exports.updateMyBudgetRequest = exports.createMyBudgetRequest = exports.getMyBudgetRequest = exports.getMyBudgetOptions = exports.getMyBudgetRequests = void 0;
 const sequelize_1 = require("sequelize");
 const budgetRequest_1 = require("../../models/budgetRequest");
 const employee_1 = __importDefault(require("../../models/employee"));
@@ -26,7 +26,7 @@ const workCalendar_1 = require("./workCalendar");
  * ຮ່າງ → ລໍອະນຸມັດ → ອະນຸມັດແລ້ວ (ລໍຈ່າຍ) → ໄດ້ຮັບເງິນ (ລໍສະຫຼຸບ) → ລໍຢືນຢັນ → ຈົບ; ປະທານສົ່ງກັບໃຫ້ແກ້ໄດ້;
  * ໃຊ້ເກີນເງິນທີ່ໄດ້ຮັບ = ປະທານອະນຸມັດສ່ວນເກີນກ່ອນ. ບັນຊີຈ່າຍ / ຢືນຢັນ ຢູ່ budgetRequestMoney.
  * - ຜູ້ສະເໜີ (app ແລະ ຂອງຂ້ອຍໃນເວັບ): /budget-request/me/…  - ຜູ້ອະນຸມັດ: /approve/me/budget (approvalController ເອີ້ນ handler ຢູ່ນີ້)
- * - HR / ບັນຊີ (ເວັບ): POST /budget-request/fetch, GET /budget-request/:id, ຕັ້ງຄ່າ
+ * - HR / ບັນຊີ (ເວັບ): POST /budget-request/fetch, GET /budget-request/:id, ຕັ້ງຄ່າ; HR ສະເໜີແທນຫົວໜ້າ: /budget-request/create, /update/:id
  */
 const NOT_FOUND = "ບໍ່ພົບໃບສະເໜີງົບ";
 /** ຫໍ່ transaction: fail() = rollback + ຕອບ; ໄຟລ໌ທີ່ອັບໂຫຼດມາແລ້ວຖືກລຶບເມື່ອບໍ່ສຳເລັດ */
@@ -88,7 +88,25 @@ const getMyBudgetRequests = async (req, res) => {
     }
 };
 exports.getMyBudgetRequests = getMyBudgetRequests;
-/** GET /budget-request/me/options — ຂໍ້ມູນສຳລັບຟອມ: ປະເພດ, ສະກຸນ, ລາຍການລາຍຈ່າຍ (ບໍລິສັດທີ່ມີໂມດູນບັນຊີ), ມີຜູ້ອະນຸມັດບໍ */
+/** ຂໍ້ມູນສຳລັບຟອມ: ປະເພດ, ສະກຸນ, ລາຍການລາຍຈ່າຍ (ບໍລິສັດທີ່ມີໂມດູນບັນຊີ), ກຳນົດສະຫຼຸບ */
+const formOptions = async () => {
+    const [books, currencies, setting] = await Promise.all([(0, accountingAccess_1.companyHasAccounting)(), (0, currencies_1.currencyMap)(), (0, budgetRequestKit_1.readSetting)()]);
+    const subs = books
+        ? await financeSubCategory_1.default.findAll({
+            where: { status: 1 }, attributes: ["_uuid", "name"],
+            include: [{ model: typeIncomeModel_1.default, as: "category", attributes: ["type_code", "type_name"], where: { typestatus: 2, status: 1 }, required: true }],
+            order: [[{ model: typeIncomeModel_1.default, as: "category" }, "type_code", "ASC"], ["sort", "ASC"], ["_uuid", "ASC"]],
+        })
+        : [];
+    const foreign = await Promise.all([...currencies.keys()].map((id) => (0, payCurrency_1.currencyFx)(id)));
+    return {
+        kinds: budgetRequest_1.BUDGET_KINDS.map((code) => ({ code, name: budgetRequestKit_1.KIND_NAMES[code] })),
+        currencies: [payCurrency_1.BASE_FX, ...foreign.filter((fx) => fx.currency_id !== null)].map((fx) => ({ ...(0, payCurrency_1.fxJson)(fx), amount_decimals: books ? 0 : fx.decimals })),
+        subs: subs.map((s) => ({ _uuid: s._uuid, name: s.name, category: s.category.type_name })),
+        settle_days: setting.settle_days,
+    };
+};
+/** GET /budget-request/me/options — ຟອມຂອງຜູ້ສະເໜີ + ມີຜູ້ອະນຸມັດບໍ */
 const getMyBudgetOptions = async (req, res) => {
     try {
         const self = await selfOf(req);
@@ -96,24 +114,8 @@ const getMyBudgetOptions = async (req, res) => {
             res.status(self.code).json({ message: self.message });
             return;
         }
-        const [books, currencies, approver, setting] = await Promise.all([(0, accountingAccess_1.companyHasAccounting)(), (0, currencies_1.currencyMap)(), hasApprover(self.employee), (0, budgetRequestKit_1.readSetting)()]);
-        const subs = books
-            ? await financeSubCategory_1.default.findAll({
-                where: { status: 1 }, attributes: ["_uuid", "name"],
-                include: [{ model: typeIncomeModel_1.default, as: "category", attributes: ["type_code", "type_name"], where: { typestatus: 2, status: 1 }, required: true }],
-                order: [[{ model: typeIncomeModel_1.default, as: "category" }, "type_code", "ASC"], ["sort", "ASC"], ["_uuid", "ASC"]],
-            })
-            : [];
-        const foreign = await Promise.all([...currencies.keys()].map((id) => (0, payCurrency_1.currencyFx)(id)));
-        res.status(200).json({
-            data: {
-                kinds: budgetRequest_1.BUDGET_KINDS.map((code) => ({ code, name: budgetRequestKit_1.KIND_NAMES[code] })),
-                currencies: [payCurrency_1.BASE_FX, ...foreign.filter((fx) => fx.currency_id !== null)].map((fx) => ({ ...(0, payCurrency_1.fxJson)(fx), amount_decimals: books ? 0 : fx.decimals })),
-                subs: subs.map((s) => ({ _uuid: s._uuid, name: s.name, category: s.category.type_name })),
-                has_approver: approver,
-                settle_days: setting.settle_days,
-            },
-        });
+        const [options, approver] = await Promise.all([formOptions(), hasApprover(self.employee)]);
+        res.status(200).json({ data: { ...options, has_approver: approver } });
     }
     catch (error) {
         (0, bansiHelpers_1.sendError)(res, error, "Error getting budget request options");
@@ -141,66 +143,59 @@ const getMyBudgetRequest = async (req, res) => {
 };
 exports.getMyBudgetRequest = getMyBudgetRequest;
 /**
- * POST /budget-request/me, PUT /budget-request/me/:id (multipart ຫຼື JSON):
- * { kind, title, reason, needed_date, currency_id?, sub_category_id?, items: [{ name, quantity, unit?, unit_price }], submit: 0|1,
- *   keep_files?: [id], files (ໃບສະເໜີລາຄາ) } — submit 0 = ເກັບຮ່າງ (ໃສ່ບໍ່ຄົບໄດ້), 1 = ສົ່ງໃຫ້ປະທານ
+ * ບັນທຶກໃບຂອງ [owner] (multipart ຫຼື JSON): { kind, title, reason, needed_date, currency_id?, sub_category_id?,
+ * items: [{ name, quantity, unit?, unit_price }], keep_files?: [id], files (ໃບສະເໜີລາຄາ) }.
+ * submit false = ເກັບຮ່າງ (ໃສ່ບໍ່ຄົບໄດ້), true = ສົ່ງໃຫ້ປະທານ. done() ເອີ້ນຫຼັງ commit (ລຶບໄຟລ໌ເກົ່າ + ແຈ້ງເຕືອນ)
  */
-const saveMine = (creating) => inTransaction("Error saving budget request", async (req, res, t, fail) => {
-    const self = await selfOf(req);
-    if ("code" in self)
-        return fail(self.code, self.message);
-    const { me, employee, name } = self;
-    const existing = creating ? null : await mineById(Number((0, bansiHelpers_1.decodeId)(req)) || 0, me, t);
-    if (!creating && !existing)
-        return fail(404, NOT_FOUND);
-    if (existing && !(0, budgetRequestKit_1.myActions)((0, budgetRequestKit_1.statusOf)(existing)).edit)
-        return fail(400, "ແກ້ໄດ້ສະເພາະຮ່າງ ຫຼື ໃບທີ່ຖືກສົ່ງກັບໃຫ້ແກ້");
-    if (!(await (0, budgetRequestKit_1.canPropose)(me)))
-        return fail(403, "ສະເໜີງົບໄດ້ສະເພາະຫົວໜ້າທີ່ມີລູກທີມ ຫຼື ຄົນທີ່ HR ເພີ່ມໃຫ້");
+const saveRequest = async (req, t, owner, existing, submit, by) => {
+    const ownerId = Number(owner._uuid);
+    // ໃບທີ່ຖືກສົ່ງກັບໃຫ້ແກ້ = ວຽກທີ່ດຳເນີນຢູ່ ແກ້ຕໍ່ໄດ້ ເຖິງຖືກປິດສິດພາຍຫຼັງ
+    const underway = !!existing && (0, budgetRequestKit_1.statusOf)(existing) === budgetRequest_1.BR_RETURNED;
+    if (!underway && !(await (0, budgetRequestKit_1.canPropose)(ownerId)))
+        return { code: 403, error: "ບໍ່ມີສິດສະເໜີງົບ — HR ເປີດສິດໃຫ້ໄດ້ໃນ ສະເໜີງົບ → ຕັ້ງຄ່າ" };
     const body = req.body || {};
-    const submit = Number(body.submit) === 1;
     const kind = budgetRequest_1.BUDGET_KINDS.includes(body.kind) ? body.kind : null;
     const title = (0, budgetRequestKit_1.textOf)(body.title, 200);
     const reason = (0, budgetRequestKit_1.textOf)(body.reason, 1000);
     const neededDate = body.needed_date ? (0, bansiHelpers_1.toDateOnly)(body.needed_date) : null;
     if (!title)
-        return fail(400, "ກະລຸນາປ້ອນຊື່ງານ / ສິ່ງທີ່ຈະຊື້");
+        return { error: "ກະລຸນາປ້ອນຊື່ງານ / ສິ່ງທີ່ຈະຊື້" };
     if (body.needed_date && !neededDate)
-        return fail(400, "ວັນທີທີ່ຕ້ອງໃຊ້ເງິນບໍ່ຖືກຕ້ອງ");
+        return { error: "ວັນທີທີ່ຕ້ອງໃຊ້ເງິນບໍ່ຖືກຕ້ອງ" };
     const currencyId = Number(body.currency_id) || null;
     if (currencyId && !(await (0, currencies_1.currencyMap)()).has(currencyId))
-        return fail(400, "ບໍ່ພົບສະກຸນເງິນ");
+        return { error: "ບໍ່ພົບສະກຸນເງິນ" };
     const fx = await (0, payCurrency_1.currencyFx)(currencyId);
     const plan = (0, budgetRequestKit_1.parsePlan)(body.items, await (0, budgetRequestKit_1.amountDecimals)(fx));
     if ("error" in plan)
-        return fail(400, plan.error);
+        return plan;
     const subId = Number(body.sub_category_id) || null;
     if (subId) {
         const sub = await financeSubCategory_1.default.findOne({
             where: { _uuid: subId }, include: [{ model: typeIncomeModel_1.default, as: "category", where: { typestatus: 2 }, required: true }], transaction: t,
         });
         if (!sub)
-            return fail(400, "ບໍ່ພົບລາຍການລາຍຈ່າຍ");
+            return { error: "ບໍ່ພົບລາຍການລາຍຈ່າຍ" };
     }
     if (submit) {
         if (!kind)
-            return fail(400, "ກະລຸນາເລືອກປະເພດ");
+            return { error: "ກະລຸນາເລືອກປະເພດ" };
         if (!reason)
-            return fail(400, "ກະລຸນາປ້ອນເຫດຜົນ / ລາຍລະອຽດຂອງແຜນ");
+            return { error: "ກະລຸນາປ້ອນເຫດຜົນ / ລາຍລະອຽດຂອງແຜນ" };
         if (!neededDate)
-            return fail(400, "ກະລຸນາເລືອກວັນທີທີ່ຕ້ອງໃຊ້ເງິນ");
+            return { error: "ກະລຸນາເລືອກວັນທີທີ່ຕ້ອງໃຊ້ເງິນ" };
         if (!plan.items.length)
-            return fail(400, "ກະລຸນາເພີ່ມລາຍການຢ່າງໜ້ອຍ 1 ລາຍການ");
+            return { error: "ກະລຸນາເພີ່ມລາຍການຢ່າງໜ້ອຍ 1 ລາຍການ" };
         if (plan.total <= 0)
-            return fail(400, "ຍອດລວມຕ້ອງຫຼາຍກວ່າ 0");
-        if (!(await hasApprover(employee)))
-            return fail(400, NO_APPROVER);
+            return { error: "ຍອດລວມຕ້ອງຫຼາຍກວ່າ 0" };
+        if (!(await hasApprover(owner)))
+            return { error: NO_APPROVER };
     }
     const values = {
         kind: kind ?? "other", title, reason, needed_date: neededDate, currency_id: fx.currency_id, sub_category_id: subId, amount: plan.total, updatedAt: new Date(),
         ...(submit ? { status: budgetRequest_1.BR_PENDING, submittedAt: new Date(), review_note: null, reviewedbyid: null, reviewedAt: null } : {}),
     };
-    const row = existing ?? await (0, tenant_1.acrossBranches)(() => budgetRequest_1.BudgetRequest.create({ ...values, employee_id: me, status: submit ? budgetRequest_1.BR_PENDING : budgetRequest_1.BR_DRAFT }, { transaction: t }));
+    const row = existing ?? await (0, tenant_1.acrossBranches)(() => budgetRequest_1.BudgetRequest.create({ ...values, employee_id: ownerId, status: submit ? budgetRequest_1.BR_PENDING : budgetRequest_1.BR_DRAFT }, { transaction: t }));
     if (existing)
         await existing.update(values, { transaction: t });
     if (!row.number)
@@ -211,20 +206,47 @@ const saveMine = (creating) => inTransaction("Error saving budget request", asyn
     }
     const files = await (0, budgetRequestKit_1.replaceFiles)(row._uuid, budgetRequest_1.FILE_QUOTE, body.keep_files, req, t);
     if ("error" in files)
-        return fail(400, files.error);
+        return files;
+    const ownerName = (0, approvers_1.fullName)(owner);
     if (submit)
-        await (0, budgetRequestKit_1.addLog)(row._uuid, "submit", name, null, t);
+        await (0, budgetRequestKit_1.addLog)(row._uuid, "submit", by.name, by.forOther ? `ສະເໜີໃນນາມ ${ownerName}` : null, t);
+    return {
+        row,
+        done: async () => {
+            files.cleanup();
+            if (!submit)
+                return;
+            const writer = by.forOther && by.name ? `ບັນທຶກແທນໂດຍ ${by.name}` : null;
+            await announceToApprovers(row, ownerName, writer);
+            // ເຈົ້າຂອງໃບຕ້ອງຮູ້ວ່າມີໃບໃນນາມຕົນ — ບໍ່ຖືກກໍຖອນຄືນ / ຍົກເລີກເອງໄດ້
+            if (by.forOther)
+                await (0, budgetRequestKit_1.notifyProposer)(row, "ມີໃບສະເໜີງົບໃນນາມທ່ານ 📋", [(0, budgetRequestKit_1.summaryLine)(row, fx), writer, "ບໍ່ຖືກຕ້ອງ = ເປີດໃບ ແລ້ວຖອນຄືນ ຫຼື ຍົກເລີກໄດ້"], by.userId);
+        },
+    };
+};
+/** POST /budget-request/me, PUT /budget-request/me/:id — + { submit: 0|1 } (0 = ເກັບຮ່າງ) */
+const saveMine = (creating) => inTransaction("Error saving budget request", async (req, res, t, fail) => {
+    const self = await selfOf(req);
+    if ("code" in self)
+        return fail(self.code, self.message);
+    const existing = creating ? null : await mineById(Number((0, bansiHelpers_1.decodeId)(req)) || 0, self.me, t);
+    if (!creating && !existing)
+        return fail(404, NOT_FOUND);
+    if (existing && !(0, budgetRequestKit_1.myActions)((0, budgetRequestKit_1.statusOf)(existing)).edit)
+        return fail(400, "ແກ້ໄດ້ສະເພາະຮ່າງ ຫຼື ໃບທີ່ຖືກສົ່ງກັບໃຫ້ແກ້");
+    const submit = Number(req.body?.submit) === 1;
+    const saved = await saveRequest(req, t, self.employee, existing, submit, { name: self.name, userId: null, forOther: false });
+    if ("error" in saved)
+        return fail(saved.code ?? 400, saved.error);
     await t.commit();
-    files.cleanup();
-    if (submit)
-        await announceToApprovers(row, name);
-    res.status(200).json({ message: submit ? "ສົ່ງໃຫ້ປະທານອະນຸມັດແລ້ວ" : "ເກັບຮ່າງໄວ້ແລ້ວ", data: await myDetail(row._uuid, me) });
+    await saved.done();
+    res.status(200).json({ message: submit ? "ສົ່ງໃຫ້ປະທານອະນຸມັດແລ້ວ" : "ເກັບຮ່າງໄວ້ແລ້ວ", data: await myDetail(saved.row._uuid, self.me) });
 });
 exports.createMyBudgetRequest = saveMine(true);
 exports.updateMyBudgetRequest = saveMine(false);
-const announceToApprovers = async (row, name) => {
+const announceToApprovers = async (row, name, writer) => {
     const fx = await (0, budgetRequestKit_1.fxOf)(row);
-    await (0, approvers_1.notifyApprovers)("budget", Number(row.employee_id), row._uuid, `📋 ${name} ສະເໜີງົບ${budgetRequestKit_1.KIND_NAMES[row.kind] ?? ""}`, `${(0, budgetRequestKit_1.summaryLine)(row, fx)}\n${row.needed_date ? `ຕ້ອງໃຊ້ ${(0, budgetRequestKit_1.dayText)(row.needed_date)}` : ""}`.trim());
+    await (0, approvers_1.notifyApprovers)("budget", Number(row.employee_id), row._uuid, `📋 ${name} ສະເໜີງົບ${budgetRequestKit_1.KIND_NAMES[row.kind] ?? ""}`, [(0, budgetRequestKit_1.summaryLine)(row, fx), row.needed_date ? `ຕ້ອງໃຊ້ ${(0, budgetRequestKit_1.dayText)(row.needed_date)}` : null, writer].filter(Boolean).join("\n"));
 };
 /** ຂັ້ນຕອນນ້ອຍຂອງຜູ້ສະເໜີ: ຖອນຄືນມາແກ້ / ຍົກເລີກ */
 const changeMine = (action, status, message, refused) => inTransaction("Error updating budget request", async (req, res, t, fail) => {
@@ -571,6 +593,63 @@ exports.cancelBudgetRequest = inTransaction("Error cancelling budget request", a
     await (0, budgetRequestKit_1.notifyProposer)(row, "ໃບສະເໜີງົບຖືກຍົກເລີກ", [(0, budgetRequestKit_1.summaryLine)(row, await (0, budgetRequestKit_1.fxOf)(row)), note], actorId);
     await (0, exports.replyDetail)(req, res, row._uuid, "ຍົກເລີກໃບສະເໜີງົບແລ້ວ");
 });
+/** ຄົນທີ່ສະເໜີງົບໄດ້ (ຍັງເຮັດວຽກຢູ່): ຫົວໜ້າທີ່ມີລູກທີມ + ຄົນທີ່ HR ເພີ່ມ − ຄົນທີ່ຖືກປິດສິດ (ຄືກັບ canPropose) — ບັນຊີສາຂາ ເຫັນສະເພາະຄົນຂອງສາຂາຕົນ */
+const proposers = async () => {
+    const attributes = ["_uuid", "branch_id"];
+    const [team, setting, people] = await Promise.all([
+        (0, tenant_1.acrossBranches)(() => employee_1.default.findAll({ where: { work_status: workCalendar_1.WORKING, reports_to_id: { [sequelize_1.Op.ne]: null } }, attributes: ["reports_to_id"], raw: true })),
+        (0, budgetRequestKit_1.readSetting)(),
+        employee_1.default.findAll({ where: { work_status: workCalendar_1.WORKING }, attributes, raw: true }),
+    ]);
+    const allowed = new Set([...team.map((e) => Number(e.reports_to_id)), ...setting.extra_ids]);
+    setting.blocked_ids.forEach((id) => allowed.delete(id));
+    return people.filter((p) => allowed.has(Number(p._uuid)));
+};
+/** GET /budget-request/options — ຟອມທີ່ HR ສະເໜີແທນ: ສະເໜີໃນນາມໃຜໄດ້ແດ່ + ແຕ່ລະຄົນມີຜູ້ອະນຸມັດບໍ (ບໍ່ນັບຕົນເອງ) */
+const getBudgetOptions = async (_req, res) => {
+    try {
+        const [options, people] = await Promise.all([formOptions(), proposers()]);
+        const branches = [...new Set(people.map((p) => Number(p.branch_id) || null))];
+        const approvers = new Map(await Promise.all(branches.map(async (id) => [id, await (0, approvers_1.approverIds)("budget", id)])));
+        const list = people.map((p) => ({
+            _uuid: Number(p._uuid), has_approver: approvers.get(Number(p.branch_id) || null).some((id) => id !== Number(p._uuid)),
+        }));
+        res.status(200).json({ data: { ...options, has_approver: list.some((p) => p.has_approver), proposers: list } });
+    }
+    catch (error) {
+        (0, bansiHelpers_1.sendError)(res, error, "Error getting budget request options");
+    }
+};
+exports.getBudgetOptions = getBudgetOptions;
+/**
+ * POST /budget-request/create { employee_id, … }, PUT /budget-request/update/:id — HR ສະເໜີແທນຫົວໜ້າ / ແກ້ໃບທີ່ຖືກສົ່ງກັບ ແລ້ວສົ່ງໃໝ່.
+ * ໃບເປັນຂອງຫົວໜ້າຄົນນັ້ນ (ຮັບເງິນ ແລະ ສະຫຼຸບເອງ), ເສັ້ນທາງບອກວ່າໃຜບັນທຶກແທນ. ບໍ່ມີຮ່າງ: HR ບໍ່ເຫັນຮ່າງ
+ */
+const saveFor = (creating) => inTransaction("Error saving budget request", async (req, res, t, fail) => {
+    const existing = creating ? null : await budgetRequest_1.BudgetRequest.findByPk(Number((0, bansiHelpers_1.decodeId)(req)) || 0, { transaction: t, lock: t.LOCK.UPDATE });
+    if (!creating && (!existing || (0, budgetRequestKit_1.statusOf)(existing) === budgetRequest_1.BR_DRAFT))
+        return fail(404, NOT_FOUND);
+    if (existing && (0, budgetRequestKit_1.statusOf)(existing) !== budgetRequest_1.BR_RETURNED)
+        return fail(400, "ແກ້ໄດ້ສະເພາະໃບທີ່ຖືກສົ່ງກັບໃຫ້ແກ້");
+    const ownerId = Number(existing ? existing.employee_id : req.body?.employee_id) || 0;
+    if (!ownerId)
+        return fail(400, "ກະລຸນາເລືອກວ່າສະເໜີໃນນາມໃຜ");
+    // ບັນຊີສາຂາ: Employee ຖືກກັ່ນຕາມສາຂາ — ຄົນຂອງສາຂາອື່ນ = ບໍ່ພົບ
+    const owner = await employee_1.default.findOne({ where: { _uuid: ownerId, work_status: workCalendar_1.WORKING }, transaction: t });
+    if (!owner)
+        return fail(404, "ບໍ່ພົບພະນັກງານ ຫຼື ລາອອກແລ້ວ");
+    const actorId = Number((0, bansiHelpers_1.actorOf)(req)) || null;
+    const account = await (0, session_1.activeAccount)(actorId);
+    const forOther = Number(account?.employee_id) !== ownerId;
+    const saved = await saveRequest(req, t, owner, existing, true, { name: await (0, budgetRequestKit_1.actorName)(actorId), userId: actorId, forOther });
+    if ("error" in saved)
+        return fail(saved.code ?? 400, saved.error);
+    await t.commit();
+    await saved.done();
+    await (0, exports.replyDetail)(req, res, saved.row._uuid, "ສົ່ງໃຫ້ປະທານອະນຸມັດແລ້ວ");
+});
+exports.createBudgetFor = saveFor(true);
+exports.updateBudgetFor = saveFor(false);
 /** PUT /budget-request/settle/:id — HR ສະຫຼຸບແທນ (ເຊັ່ນ ຜູ້ສະເໜີລາອອກແລ້ວ) */
 exports.settleBudgetFor = inTransaction("Error settling budget request", async (req, res, t, fail) => {
     const row = await budgetRequest_1.BudgetRequest.findByPk(Number((0, bansiHelpers_1.decodeId)(req)) || 0, { transaction: t, lock: t.LOCK.UPDATE });
@@ -623,7 +702,7 @@ const budgetApproval = async (rows) => {
 };
 exports.budgetApproval = budgetApproval;
 // ================= ຕັ້ງຄ່າ
-/** GET /budget-request/setting — ຜູ້ສະເໜີໄດ້ເອງ (ຫົວໜ້າທີ່ມີລູກທີມ), ຄົນທີ່ HR ເພີ່ມ, ກຳນົດສະຫຼຸບ, ມີຜູ້ອະນຸມັດຈັກຄົນ */
+/** GET /budget-request/setting — ຜູ້ສະເໜີໄດ້ເອງ (ຫົວໜ້າທີ່ມີລູກທີມ) + ໃຜຖືກປິດສິດ, ຄົນທີ່ HR ເພີ່ມ, ກຳນົດສະຫຼຸບ, ມີຜູ້ອະນຸມັດຈັກຄົນ */
 const getBudgetSetting = async (_req, res) => {
     try {
         const setting = await (0, budgetRequestKit_1.readSetting)();
@@ -636,6 +715,7 @@ const getBudgetSetting = async (_req, res) => {
             data: {
                 settle_days: setting.settle_days,
                 extra_ids: setting.extra_ids.filter((id) => people.some((p) => Number(p._uuid) === id)),
+                blocked_ids: setting.blocked_ids.filter((id) => leaders.has(id)),
                 heads: people.filter((p) => leaders.has(Number(p._uuid))).map(brief),
                 approvers: people.filter((p) => approvers.includes(Number(p._uuid))).map(brief),
             },
@@ -646,7 +726,8 @@ const getBudgetSetting = async (_req, res) => {
     }
 };
 exports.getBudgetSetting = getBudgetSetting;
-/** PUT /budget-request/setting { extra_ids: number[], settle_days } */
+const idList = (raw) => (Array.isArray(raw) ? [...new Set(raw.map(Number).filter(Boolean))] : []);
+/** PUT /budget-request/setting { extra_ids: number[], blocked_ids?: number[], settle_days } — blocked_ids: ສະເພາະຫົວໜ້າທີ່ມີລູກທີມ; ບໍ່ສົ່ງ = ຄືເກົ່າ */
 const saveBudgetSetting = async (req, res) => {
     try {
         const body = req.body || {};
@@ -655,10 +736,17 @@ const saveBudgetSetting = async (req, res) => {
             res.status(400).json({ message: "ກຳນົດສະຫຼຸບຕ້ອງຢູ່ລະຫວ່າງ 1–90 ມື້" });
             return;
         }
-        const wanted = Array.isArray(body.extra_ids) ? [...new Set(body.extra_ids.map(Number).filter(Boolean))] : [];
+        const { row, blocked_ids: before } = await (0, budgetRequestKit_1.readSetting)();
+        const toBlock = body.blocked_ids === undefined ? before : idList(body.blocked_ids);
+        const leaders = toBlock.length
+            ? await (0, tenant_1.acrossBranches)(() => employee_1.default.findAll({ where: { reports_to_id: toBlock, work_status: workCalendar_1.WORKING }, attributes: ["reports_to_id"], raw: true }))
+            : [];
+        const blocked = toBlock.filter((id) => leaders.some((e) => Number(e.reports_to_id) === id));
+        const wanted = idList(body.extra_ids).filter((id) => !blocked.includes(id));
         const found = wanted.length ? await employee_1.default.findAll({ where: { _uuid: wanted }, attributes: ["_uuid"], raw: true }) : [];
-        const values = { extra_ids: JSON.stringify(found.map((e) => Number(e._uuid))), settle_days: days, updatedAt: new Date() };
-        const { row } = await (0, budgetRequestKit_1.readSetting)();
+        const values = {
+            extra_ids: JSON.stringify(found.map((e) => Number(e._uuid))), blocked_ids: JSON.stringify(blocked), settle_days: days, updatedAt: new Date(),
+        };
         if (row)
             await row.update(values);
         else

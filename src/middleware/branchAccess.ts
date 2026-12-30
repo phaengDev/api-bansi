@@ -100,9 +100,9 @@ const BY_MENU: Record<string, Rule[]> = {
   ],
   // ໃບຂອງຄົນໃນສາຂາ; ຕັ້ງຄ່າ (ໃຜສະເໜີໄດ້) = admin ຫຼັກ, ຈ່າຍ / ຢືນຢັນ = ບັນຊີ
   "/hr/budget-requests": [
-    ["POST", /^\/budget-request\/fetch$/],
+    ["POST", /^\/budget-request\/(?:fetch|create)$/],
     ["GET", /^\/budget-request\/(?:file\/download\/)?(?!setting$)[^/]+$/],
-    ["PUT", /^\/budget-request\/(?:approve|reject|return|cancel|settle)\/[^/]+$/],
+    ["PUT", /^\/budget-request\/(?:approve|reject|return|cancel|settle|update)\/[^/]+$/],
   ],
   // ຮອບ ແລະ ເກນ ເປັນຂອງທັງບໍລິສັດ: ອ່ານ + ເພີ່ມຄົນຂອງສາຂາ; ສ້າງ / ແກ້ / ລຶບຮອບ = admin ຫຼັກ
   "/hr/appraisals": [

@@ -205,9 +205,9 @@ import {
   payAdvance, rejectAdvance, repayAdvance, unpayAdvance, updateAdvanceSchedule,
 } from "../controllers/hr/advanceController";
 import {
-  approveBudgetRequest, cancelBudgetRequest, cancelMyBudgetRequest, createMyBudgetRequest, deleteMyBudgetRequest, downloadBudgetFile, getBudgetRequest,
-  getBudgetRequests, getBudgetSetting, getMyBudgetFile, getMyBudgetFileLink, getMyBudgetOptions, getMyBudgetRequest, getMyBudgetRequests, openBudgetFile,
-  recallMyBudgetRequest, rejectBudgetRequest, returnBudgetRequest, saveBudgetSetting, settleBudgetFor, settleMyBudgetRequest, updateMyBudgetRequest,
+  approveBudgetRequest, cancelBudgetRequest, cancelMyBudgetRequest, createBudgetFor, createMyBudgetRequest, deleteMyBudgetRequest, downloadBudgetFile, getBudgetOptions,
+  getBudgetRequest, getBudgetRequests, getBudgetSetting, getMyBudgetFile, getMyBudgetFileLink, getMyBudgetOptions, getMyBudgetRequest, getMyBudgetRequests, openBudgetFile,
+  recallMyBudgetRequest, rejectBudgetRequest, returnBudgetRequest, saveBudgetSetting, settleBudgetFor, settleMyBudgetRequest, updateBudgetFor, updateMyBudgetRequest,
 } from "../controllers/hr/budgetRequestController";
 import { confirmBudgetSettle, payBudgetRequest, returnBudgetSettle, undoBudgetSettle, unpayBudgetRequest } from "../controllers/hr/budgetRequestMoney";
 import { decideMyApproval, getMyApprovalList, getMyApprovals } from "../controllers/hr/approvalController";
@@ -1086,6 +1086,10 @@ router.delete("/budget-request/me/:id", requireActivePlan, deleteMyBudgetRequest
 const budgetMenu = requireMenu("/hr/budget-requests", "ທ່ານບໍ່ມີສິດເຂົ້າເມນູ ສະເໜີງົບ");
 router.post("/budget-request/fetch", inChosenBranch, getBudgetRequests);
 router.get("/budget-request/file/download/:id", downloadBudgetFile);
+// HR ສະເໜີແທນຫົວໜ້າ / ແກ້ໃບທີ່ຖືກສົ່ງກັບແທນ
+router.get("/budget-request/options", budgetMenu, getBudgetOptions);
+router.post("/budget-request/create", requireActivePlan, budgetMenu, requirePermission("creates"), budgetFileUpload, createBudgetFor);
+router.put("/budget-request/update/:id", requireActivePlan, budgetMenu, requirePermission("updates"), AUDIT.budgetUpdate, budgetFileUpload, updateBudgetFor);
 router.get("/budget-request/setting", budgetMenu, getBudgetSetting);
 router.put("/budget-request/setting", budgetMenu, requirePermission("updates"), saveBudgetSetting);
 router.put("/budget-request/approve/:id", requireActivePlan, AUDIT.budgetDecide, approveBudgetRequest);

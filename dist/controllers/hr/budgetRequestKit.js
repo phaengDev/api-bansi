@@ -76,23 +76,29 @@ exports.canPayBudget = canPayBudget;
 /** ເປີດເບິ່ງໃບຂອງທຸກຄົນໄດ້: HR (ເມນູ), ບັນຊີ, ຜູ້ມີສິດອະນຸມັດ */
 const canOpenBudget = async (req) => (await (0, menuAccess_1.hasMenu)(req, exports.BUDGET_MENU)) || (await (0, accountingAccess_1.isAccounting)(req)) || !!(await (0, exports.budgetApprover)(req));
 exports.canOpenBudget = canOpenBudget;
-const readSetting = async () => {
-    const row = await budgetRequest_1.BudgetRequestSetting.findOne({ order: [["_uuid", "ASC"]] });
-    let extra = [];
+/** ລາຍການລະຫັດພະນັກງານທີ່ເກັບເປັນ JSON */
+const idsOf = (raw) => {
     try {
-        const list = JSON.parse(row?.extra_ids ?? "[]");
-        extra = Array.isArray(list) ? list.map(Number).filter((id) => Number.isInteger(id) && id > 0) : [];
+        const list = JSON.parse(raw ?? "[]");
+        return Array.isArray(list) ? list.map(Number).filter((id) => Number.isInteger(id) && id > 0) : [];
     }
     catch {
-        extra = [];
+        return [];
     }
-    return { row, extra_ids: extra, settle_days: row ? Number(row.settle_days) : 7 };
+};
+const readSetting = async () => {
+    const row = await budgetRequest_1.BudgetRequestSetting.findOne({ order: [["_uuid", "ASC"]] });
+    return { row, extra_ids: idsOf(row?.extra_ids), blocked_ids: idsOf(row?.blocked_ids), settle_days: row ? Number(row.settle_days) : 7 };
 };
 exports.readSetting = readSetting;
-/** ສະເໜີງົບໄດ້: ຫົວໜ້າ (ມີລູກທີມໃນໂຄງຮ່າງ) ຫຼື ຄົນທີ່ HR ເພີ່ມ */
+/** ສະເໜີງົບໄດ້: ຫົວໜ້າ (ມີລູກທີມໃນໂຄງຮ່າງ) ຫຼື ຄົນທີ່ HR ເພີ່ມ — ຍົກເວັ້ນຄົນທີ່ HR ປິດສິດ */
 const canPropose = async (employeeId) => {
-    const team = await (0, tenant_1.acrossBranches)(() => employee_1.default.findOne({ where: { reports_to_id: employeeId, work_status: workCalendar_1.WORKING }, attributes: ["_uuid"] }));
-    return !!team || (await (0, exports.readSetting)()).extra_ids.includes(employeeId);
+    const { extra_ids, blocked_ids } = await (0, exports.readSetting)();
+    if (blocked_ids.includes(employeeId))
+        return false;
+    if (extra_ids.includes(employeeId))
+        return true;
+    return !!(await (0, tenant_1.acrossBranches)(() => employee_1.default.findOne({ where: { reports_to_id: employeeId, work_status: workCalendar_1.WORKING }, attributes: ["_uuid"] })));
 };
 exports.canPropose = canPropose;
 // ================= ອ່ານ ແລະ ສະແດງ
@@ -422,6 +428,8 @@ const staffActions = async (req, row) => {
         confirm: pay && status === budgetRequest_1.BR_SETTLING,
         settle_return: pay && status === budgetRequest_1.BR_SETTLING,
         undo: pay && status === budgetRequest_1.BR_DONE && Number(row.pay_mode) !== budgetRequest_1.PAY_TO_SHOP,
+        // HR ເຮັດແທນຜູ້ສະເໜີ: ແກ້ໃບທີ່ຖືກສົ່ງກັບ, ສະຫຼຸບ, ຍົກເລີກ
+        edit: manage && status === budgetRequest_1.BR_RETURNED,
         settle: manage && status === budgetRequest_1.BR_PAID,
         cancel: manage && [budgetRequest_1.BR_PENDING, budgetRequest_1.BR_RETURNED, budgetRequest_1.BR_APPROVED].includes(status),
     };

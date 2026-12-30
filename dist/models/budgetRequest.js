@@ -17,7 +17,7 @@ const employee_1 = __importDefault(require("./employee"));
  * - tbl_budget_request_item: ລາຍການ (amount = ແຜນ, actual = ໃຊ້ຈິງ; extra 1 = ລາຍການທີ່ເພີ່ມຕອນສະຫຼຸບ)
  * - tbl_budget_request_file: kind 1 ໃບສະເໜີລາຄາ, 2 ໃບບິນຕອນສະຫຼຸບ (ໄຟລ໌ຢູ່ private/budget-files)
  * - tbl_budget_request_log: ເສັ້ນທາງຂອງໃບ (ໃຜ ເຮັດຫຍັງ ມື້ໃດ)
- * - tbl_budget_request_setting: extra_ids = ຄົນທີ່ HR ໃຫ້ສະເໜີໄດ້ນຳ (ຫົວໜ້າທີ່ມີລູກທີມ ໄດ້ເອງ), settle_days = ຕ້ອງສະຫຼຸບພາຍໃນຈັກມື້
+ * - tbl_budget_request_setting: extra_ids = ຄົນທີ່ HR ໃຫ້ສະເໜີໄດ້ນຳ (ຫົວໜ້າທີ່ມີລູກທີມ ໄດ້ເອງ), blocked_ids = ຫົວໜ້າທີ່ HR ປິດສິດ, settle_days = ຕ້ອງສະຫຼຸບພາຍໃນຈັກມື້
  */
 exports.BR_PENDING = 1;
 exports.BR_APPROVED = 2;
@@ -133,6 +133,7 @@ exports.BudgetRequestSetting = BudgetRequestSetting;
 BudgetRequestSetting.init({
     _uuid: id(),
     extra_ids: sequelize_1.DataTypes.TEXT,
+    blocked_ids: sequelize_1.DataTypes.TEXT,
     settle_days: { type: sequelize_1.DataTypes.INTEGER, allowNull: false, defaultValue: 7 },
     ...stamps(),
 }, { sequelize: database_1.default, modelName: "BudgetRequestSetting", tableName: "tbl_budget_request_setting", timestamps: true });

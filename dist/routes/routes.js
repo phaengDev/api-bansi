@@ -952,6 +952,10 @@ router.delete("/budget-request/me/:id", planAccess_1.requireActivePlan, budgetRe
 const budgetMenu = (0, menuAccess_1.requireMenu)("/hr/budget-requests", "ທ່ານບໍ່ມີສິດເຂົ້າເມນູ ສະເໜີງົບ");
 router.post("/budget-request/fetch", branchAccess_1.inChosenBranch, budgetRequestController_1.getBudgetRequests);
 router.get("/budget-request/file/download/:id", budgetRequestController_1.downloadBudgetFile);
+// HR ສະເໜີແທນຫົວໜ້າ / ແກ້ໃບທີ່ຖືກສົ່ງກັບແທນ
+router.get("/budget-request/options", budgetMenu, budgetRequestController_1.getBudgetOptions);
+router.post("/budget-request/create", planAccess_1.requireActivePlan, budgetMenu, (0, permission_1.requirePermission)("creates"), hrHelpers_1.budgetFileUpload, budgetRequestController_1.createBudgetFor);
+router.put("/budget-request/update/:id", planAccess_1.requireActivePlan, budgetMenu, (0, permission_1.requirePermission)("updates"), auditRoutes_1.AUDIT.budgetUpdate, hrHelpers_1.budgetFileUpload, budgetRequestController_1.updateBudgetFor);
 router.get("/budget-request/setting", budgetMenu, budgetRequestController_1.getBudgetSetting);
 router.put("/budget-request/setting", budgetMenu, (0, permission_1.requirePermission)("updates"), budgetRequestController_1.saveBudgetSetting);
 router.put("/budget-request/approve/:id", planAccess_1.requireActivePlan, auditRoutes_1.AUDIT.budgetDecide, budgetRequestController_1.approveBudgetRequest);

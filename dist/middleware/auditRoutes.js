@@ -191,6 +191,7 @@ exports.AUDIT = {
     advancePay: (0, audit_1.audit)({ ...advance, action: "pay", fields: ["status", "amount"] }),
     advanceUnpay: (0, audit_1.audit)({ ...advance, action: "unpay", fields: ["status", "amount"] }),
     advanceCancel: (0, audit_1.audit)({ ...advance, action: "cancel", fields: ["status", "amount"] }),
+    budgetUpdate: (0, audit_1.audit)({ ...budgetRequest, action: "update", fields: ["status", "title", "amount", "needed_date"] }),
     budgetDecide: (0, audit_1.audit)({ ...budgetRequest, action: "decide", fields: ["status", "amount", "review_note"] }),
     budgetCancel: (0, audit_1.audit)({ ...budgetRequest, action: "cancel", fields: ["status", "amount", "review_note"] }),
     budgetPay: (0, audit_1.audit)({ ...budgetRequest, action: "pay", fields: ["status", "paid_amount"] }),

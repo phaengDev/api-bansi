@@ -161,6 +161,7 @@ export const AUDIT = {
   advancePay: audit({ ...advance, action: "pay", fields: ["status", "amount"] }),
   advanceUnpay: audit({ ...advance, action: "unpay", fields: ["status", "amount"] }),
   advanceCancel: audit({ ...advance, action: "cancel", fields: ["status", "amount"] }),
+  budgetUpdate: audit({ ...budgetRequest, action: "update", fields: ["status", "title", "amount", "needed_date"] }),
   budgetDecide: audit({ ...budgetRequest, action: "decide", fields: ["status", "amount", "review_note"] }),
   budgetCancel: audit({ ...budgetRequest, action: "cancel", fields: ["status", "amount", "review_note"] }),
   budgetPay: audit({ ...budgetRequest, action: "pay", fields: ["status", "paid_amount"] }),
