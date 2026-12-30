@@ -137,7 +137,7 @@ import {
   previewPayrollLine, updatePayrollLine, deletePayrollLine, deletePayroll, payPayroll, unpayPayroll, getPayrollExpenseDefault, getPayrollTaxReport, getPayrollCycle,
   submitPayroll, recallPayroll, returnPayroll, getPayrollForAccounting } from "../controllers/hr/payrollController";
 import { getAccountingPending, getAdvanceRepayments, getPaidAdvances, getPaidPayrolls } from "../controllers/hr/accountingDesk";
-import { requireAccounting, requirePayAccess, requireSalaryOrAccounting } from "../middleware/accountingAccess";
+import { requireAccounting, requireBudgetPay, requirePayAccess, requireSalaryOrAccounting } from "../middleware/accountingAccess";
 import {
   getMyLeaves, createMyLeave, cancelMyLeave, getLeaves, getLeaveBalance, createLeave, approveLeave, rejectLeave, revokeLeave, getLeaveQuota, setLeaveQuota,
   getMyLeaveFile, getMyLeaveFileLink, openLeaveFile, downloadLeaveFile,
@@ -198,12 +198,18 @@ import { createResume, deleteResume, downloadResumeFile, updateResume } from "..
 import {
   approveCorrection, cancelMyCorrection, createMyCorrection, getCorrections, getMyCorrections, rejectCorrection,
 } from "../controllers/hr/correctionController";
-import { companyDocUpload, companyLogoUpload, creditDocUpload, documentUpload, leaveFileUpload, partnerLogoUpload, profileUpload, receiptUpload, taskFileUpload, uniformPhotoUpload, meetingFileUpload } from "../controllers/hr/hrHelpers";
+import { companyDocUpload, companyLogoUpload, creditDocUpload, documentUpload, leaveFileUpload, budgetFileUpload, partnerLogoUpload, profileUpload, receiptUpload, taskFileUpload, uniformPhotoUpload, meetingFileUpload } from "../controllers/hr/hrHelpers";
 import {
   approveAdvance, cancelAdvance, cancelMyAdvance, createAdvance, createMyAdvance, deleteAdvanceRepayment, getAdvance, getAdvances, getMyAdvances,
   confirmAdvanceRepayment, rejectAdvanceRepayment,
   payAdvance, rejectAdvance, repayAdvance, unpayAdvance, updateAdvanceSchedule,
 } from "../controllers/hr/advanceController";
+import {
+  approveBudgetRequest, cancelBudgetRequest, cancelMyBudgetRequest, createMyBudgetRequest, deleteMyBudgetRequest, downloadBudgetFile, getBudgetRequest,
+  getBudgetRequests, getBudgetSetting, getMyBudgetFile, getMyBudgetFileLink, getMyBudgetOptions, getMyBudgetRequest, getMyBudgetRequests, openBudgetFile,
+  recallMyBudgetRequest, rejectBudgetRequest, returnBudgetRequest, saveBudgetSetting, settleBudgetFor, settleMyBudgetRequest, updateMyBudgetRequest,
+} from "../controllers/hr/budgetRequestController";
+import { confirmBudgetSettle, payBudgetRequest, returnBudgetSettle, undoBudgetSettle, unpayBudgetRequest } from "../controllers/hr/budgetRequestMoney";
 import { decideMyApproval, getMyApprovalList, getMyApprovals } from "../controllers/hr/approvalController";
 import { getEmployeeSummary, getExpiring, getHrPending, getSalaryHistory } from "../controllers/hr/hrSummaryController";
 import { createCompanyDocument, deleteCompanyDocument, downloadCompanyDocument, getCompanyDocuments, updateCompanyDocument } from "../controllers/hr/companyDocumentController";
@@ -277,6 +283,8 @@ router.post("/app-release/publish", requireReleaseKey, apkUpload, createAppRelea
 router.get("/task/file/open/:token", openTaskFile);
 // ໃບລາທີ່ແນບກັບຄຳຂໍລາພັກ — ລິ້ງເຊັນຊົ່ວຄາວ (ອອກໂດຍ GET /leave/me/file/:id/link)
 router.get("/leave/file/open/:token", openLeaveFile);
+// ໄຟລ໌ຂອງໃບສະເໜີງົບ — ລິ້ງເຊັນຊົ່ວຄາວ (ອອກໂດຍ GET /budget-request/me/file/:id/link)
+router.get("/budget-request/file/open/:token", openBudgetFile);
 // ໄຟລ໌ຂອງໃບສະເໜີລາຄາ (CRM) ທີ່ app ພະນັກງານເປີດ — ລິ້ງເຊັນຊົ່ວຄາວ (ອອກໂດຍ GET /crm/me/quote/:id/file)
 router.get("/crm/file/open/:token", openCrmFile);
 // ໄຟລ໌ໃນແຊັດ — ລິ້ງເຊັນຊົ່ວຄາວ (ອອກໂດຍ GET /chat/me/file/:id/link)
@@ -1062,6 +1070,36 @@ router.post("/advance/repay/:id", requireSalaryAccess, requirePermission("update
 router.post("/advance/repayment/fetch", requireSalaryOrAccounting, getAdvanceRepayments);
 router.delete("/advance/repayment/:id", requireSalaryOrAccounting, requirePermission("deletes"), deleteAdvanceRepayment);
 router.get("/advance/:id", requireSalaryOrAccounting, requirePermission("updates"), getAdvance);
+// ================= ສະເໜີງົບ (ຈັດງານ / ຈັດຊື້) — ຫົວໜ້າສະເໜີ (app + ຂອງຂ້ອຍ), ປະທານອະນຸມັດ (approve_budget), ບັນຊີຈ່າຍ, ຫົວໜ້າສະຫຼຸບ
+router.get("/budget-request/me", getMyBudgetRequests);
+router.get("/budget-request/me/options", getMyBudgetOptions);
+router.get("/budget-request/me/file/:id", getMyBudgetFile);
+router.get("/budget-request/me/file/:id/link", getMyBudgetFileLink);
+router.post("/budget-request/me", requireActivePlan, budgetFileUpload, createMyBudgetRequest);
+router.put("/budget-request/me/:id/recall", requireActivePlan, recallMyBudgetRequest);
+router.put("/budget-request/me/:id/cancel", requireActivePlan, cancelMyBudgetRequest);
+router.put("/budget-request/me/:id/settle", requireActivePlan, budgetFileUpload, settleMyBudgetRequest);
+router.get("/budget-request/me/:id", getMyBudgetRequest);
+router.put("/budget-request/me/:id", requireActivePlan, budgetFileUpload, updateMyBudgetRequest);
+router.delete("/budget-request/me/:id", requireActivePlan, deleteMyBudgetRequest);
+// HR / ບັນຊີ / ຜູ້ອະນຸມັດ (ໃຜເປີດໄດ້ ກວດໃນ controller)
+const budgetMenu = requireMenu("/hr/budget-requests", "ທ່ານບໍ່ມີສິດເຂົ້າເມນູ ສະເໜີງົບ");
+router.post("/budget-request/fetch", inChosenBranch, getBudgetRequests);
+router.get("/budget-request/file/download/:id", downloadBudgetFile);
+router.get("/budget-request/setting", budgetMenu, getBudgetSetting);
+router.put("/budget-request/setting", budgetMenu, requirePermission("updates"), saveBudgetSetting);
+router.put("/budget-request/approve/:id", requireActivePlan, AUDIT.budgetDecide, approveBudgetRequest);
+router.put("/budget-request/reject/:id", requireActivePlan, AUDIT.budgetDecide, rejectBudgetRequest);
+router.put("/budget-request/return/:id", requireActivePlan, AUDIT.budgetDecide, returnBudgetRequest);
+router.put("/budget-request/cancel/:id", budgetMenu, requirePermission("updates"), AUDIT.budgetCancel, cancelBudgetRequest);
+router.put("/budget-request/pay/:id", requireBudgetPay, requirePermission("updates"), AUDIT.budgetPay, payBudgetRequest);
+router.put("/budget-request/unpay/:id", requireBudgetPay, requirePermission("updates"), AUDIT.budgetUnpay, unpayBudgetRequest);
+router.put("/budget-request/settle/confirm/:id", requireBudgetPay, requirePermission("updates"), AUDIT.budgetConfirm, confirmBudgetSettle);
+router.put("/budget-request/settle/return/:id", requireBudgetPay, requirePermission("updates"), returnBudgetSettle);
+router.put("/budget-request/settle/undo/:id", requireBudgetPay, requirePermission("updates"), AUDIT.budgetUndo, undoBudgetSettle);
+// HR ສະຫຼຸບແທນຜູ້ສະເໜີ (ເຊັ່ນ ລາອອກແລ້ວ)
+router.put("/budget-request/settle/:id", budgetMenu, requirePermission("updates"), budgetFileUpload, settleBudgetFor);
+router.get("/budget-request/:id", getBudgetRequest);
 // ================= ມອບໝາຍວຽກ — HR ມອບໝາຍໃນເວັບ (ແຈ້ງເຕືອນເດັ້ງຂຶ້ນຈໍ), ພະນັກງານອັບເດດໃນ app
 router.get("/task/me", getMyTasks);
 router.put("/task/me/item/:id", updateMyTaskItem);

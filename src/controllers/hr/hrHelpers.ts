@@ -88,13 +88,13 @@ export const receiptUpload = asJson(
   }).single("photo")
 );
 
-/** ເອກະສານສູງສຸດ 5 ໄຟລ໌ຕໍ່ເທື່ອ field "files" */
-const documentsIn = (dir: string, types: RegExp, typesMessage: string) => asJson(
+/** ເອກະສານຫຼາຍໄຟລ໌ຕໍ່ເທື່ອ field "files" (ປົກກະຕິບໍ່ເກີນ 5) */
+const documentsIn = (dir: string, types: RegExp, typesMessage: string, max = 5) => asJson(
   multer({
     storage: storageIn(dir),
-    limits: { fileSize: MAX_FILE, files: 5 },
+    limits: { fileSize: MAX_FILE, files: max },
     fileFilter: (_req, file, cb) => (types.test(file.originalname) ? cb(null, true) : cb(new Error(typesMessage))),
-  }).array("files", 5)
+  }).array("files", max)
 );
 
 export const documentUpload = documentsIn(DOCUMENT_DIR, DOCUMENT_TYPES, "ອະນຸຍາດສະເພາະຮູບ, PDF, Word, Excel");
@@ -115,6 +115,11 @@ export const meetingFileUpload = documentsIn(MEETING_FILE_DIR, /\.(jpe?g|png|web
  *  multer ຂ້າມ request ທີ່ບໍ່ແມ່ນ multipart (app ລຸ້ນເກົ່າສົ່ງ JSON ໄດ້ຄືເກົ່າ) */
 export const LEAVE_FILE_DIR = path.join(__dirname, "..", "..", "private", "leave-files");
 export const leaveFileUpload = documentsIn(LEAVE_FILE_DIR, /\.(jpe?g|png|webp|pdf)$/i, "ໃບລາຕ້ອງເປັນຮູບ (JPG, PNG, WEBP) ຫຼື PDF");
+
+/** ເອກະສານຂອງໃບສະເໜີງົບ (ໃບສະເໜີລາຄາ, ໃບບິນ) — ນອກ uploads; field "files" ໃບລະບໍ່ເກີນ 10 ໄຟລ໌ */
+export const MAX_BUDGET_FILES = 10;
+export const BUDGET_FILE_DIR = path.join(__dirname, "..", "..", "private", "budget-files");
+export const budgetFileUpload = documentsIn(BUDGET_FILE_DIR, DOCUMENT_TYPES, "ອະນຸຍາດສະເພາະຮູບ, PDF, Word, Excel", MAX_BUDGET_FILES);
 
 /** ໄຟລ໌ໃນແຊັດ (ຮູບ, ຂໍ້ຄວາມສຽງ, ເອກະສານ) — 1 ໄຟລ໌ field "file", ນອກ uploads: ເປີດໄດ້ສະເພາະຄົນໃນຫ້ອງລົມ.
  *  ບໍ່ຮັບໄຟລ໌ທີ່ browser / ມືຖືແລ່ນໄດ້ (html, svg, apk, exe…) */

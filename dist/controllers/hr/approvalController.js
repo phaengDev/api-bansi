@@ -21,6 +21,9 @@ const resignationController_1 = require("./resignationController");
 const asset_1 = require("../../models/asset");
 const assetController_1 = require("./assetController");
 const assetCategories_1 = require("./assetCategories");
+const budgetRequest_1 = require("../../models/budgetRequest");
+const budgetRequestController_1 = require("./budgetRequestController");
+const budgetRequestKit_1 = require("./budgetRequestKit");
 const bansiHelpers_1 = require("../bansi/bansiHelpers");
 const attendanceController_1 = require("./attendanceController");
 const leaveController_1 = require("./leaveController");
@@ -48,6 +51,7 @@ const tenant_1 = require("../../utils/tenant");
  * - GET /approve/me — ສິດ + ຈຳນວນທີ່ລໍຖ້າ (app ສະແດງເມນູສະເພາະຄົນທີ່ມີສິດ)
  * - GET /approve/me/:kind — ລໍຖ້າອະນຸມັດ (ເກົ່າສຸດກ່ອນ) + ທີ່ຕັດສິນແລ້ວໃນ 30 ມື້
  * - PUT /approve/me/:kind/:id/approve { note? }, PUT /approve/me/:kind/:id/reject { note? }
+ * ສະເໜີງົບ (kind "budget"): ມີ PUT …/return { note } ສົ່ງກັບໃຫ້ແກ້ ນຳ; ລໍ = ໃບໃໝ່ ຫຼື ສ່ວນເກີນຕອນສະຫຼຸບ (budgetRequestController.budgetApproval)
  * ລາພັກລູກທີມ (kind "team"): ຫົວໜ້າທີມອະນຸມັດຂັ້ນທຳອິດ — ບໍ່ຕ້ອງມີສິດຈາກ HR, ເຫັນສະເພາະຄຳຂໍທີ່ລໍຕົນ (lead_id).
  * ລາພັກ (kind "leave", HR): ເຫັນທຸກຄຳຂໍ — ທີ່ຍັງລໍຫົວໜ້າທີມ = locked (ຕັດສິນບໍ່ໄດ້ຈົນກວ່າຫົວໜ້າອະນຸມັດ, ບໍ່ນັບໃນຈຳນວນ),
  * ຍົກເວັ້ນຜູ້ອະນຸມັດເປັນຫົວໜ້າທີມຂອງຄຳຂໍນັ້ນເອງ = ກົດເທື່ອດຽວໄດ້ທັງສອງຂັ້ນ (ຜ່ານ kind leave ຫຼື team)
@@ -66,8 +70,8 @@ const personInclude = {
         { model: position_1.default, as: "position", attributes: ["position_name"] },
     ],
 };
-const KINDS = ["leave", "correction", "advance", "movement", "resign", "asset", "team", "overtime", "swap"];
-const HR_KINDS = ["leave", "correction", "advance", "movement", "resign", "asset"];
+const KINDS = ["leave", "correction", "advance", "movement", "resign", "asset", "team", "overtime", "swap", "budget"];
+const HR_KINDS = ["leave", "correction", "advance", "movement", "resign", "asset", "budget"];
 /** ປະເພດທີ່ມີຂັ້ນຫົວໜ້າທີມ + ຂັ້ນສຸດທ້າຍໃນລາຍການດຽວ */
 const CHAINS = { overtime: otRequestController_1.otApproval, swap: shiftSwapController_1.swapApproval };
 const isChain = (kind) => kind === "overtime" || kind === "swap";
@@ -121,7 +125,10 @@ const approverOf = async (req) => {
     return { me, user, rights, chain, branches };
 };
 const modelOf = (kind) => (kind === "leave" || kind === "team" ? leaveRequest_1.default : kind === "correction" ? attendanceRequest_1.default : kind === "movement" ? employeeMovement_1.default
-    : kind === "resign" ? resignation_1.default : kind === "asset" ? asset_1.AssetRequest : salaryAdvance_1.default);
+    : kind === "resign" ? resignation_1.default : kind === "asset" ? asset_1.AssetRequest : kind === "budget" ? budgetRequest_1.BudgetRequest : salaryAdvance_1.default);
+/** ສະຖານະທີ່ລໍຜູ້ອະນຸມັດ / ທີ່ຕັດສິນແລ້ວ (ສະເໜີງົບ: ລໍມີ 2 ແບບ, ຮ່າງບໍ່ສະແດງ) */
+const waitingOf = (kind) => (kind === "budget" ? { [sequelize_1.Op.in]: budgetRequest_1.BR_WAITING } : PENDING);
+const decidedOf = (kind) => (kind === "budget" ? budgetRequestController_1.DECIDED : { [sequelize_1.Op.ne]: PENDING });
 /** ຂັ້ນຫົວໜ້າທີມ: "ລໍຖ້າ" = ລໍຕົນ; ອະນຸມັດແລ້ວ = ສົ່ງຕໍ່ HR */
 const isPending = (kind, r) => (kind === "team" ? Number(r.status) === PENDING && Number(r.lead_status) === leaveController_1.LEAD_WAITING : Number(r.status) === PENDING);
 /** ສະແກນຂອງມື້ທີ່ຂໍແກ້ (ພະນັກງານ|ວັນທີ → ແຖວ) — query ດຽວສຳລັບທຸກຄຳຂໍ */
@@ -140,6 +147,14 @@ const scansOf = async (rows) => {
  * ຂໍ້ມູນເສີມ (ສິດວັນລາ, ສະແກນ, ເບີກຄ້າງ, ຊື່ໃນການເຄື່ອນໄຫວ) ອ່ານເທື່ອດຽວສຳລັບທຸກແຖວ
  */
 const itemsOf = async (kind, rows, me) => {
+    if (kind === "budget") {
+        const [cards, branchOf] = await Promise.all([(0, budgetRequestController_1.budgetApproval)(rows), (0, branchView_1.branchNamer)()]);
+        return rows.map((row, index) => ({
+            _uuid: row._uuid, kind, ...cards[index], locked: null, reason: row.reason ?? null, files: [...cards[index].budget.quotes ?? [], ...cards[index].budget.receipts ?? []],
+            created_at: row.submittedAt ?? row.createdAt, reviewed_at: row.reviewedAt ?? null, review_note: row.review_note ?? null, reviewer: cards[index].budget.reviewer,
+            person: (0, requestChain_1.approvalPerson)(row.employee?.get({ plain: true }) ?? {}, branchOf),
+        }));
+    }
     const waiting = rows.filter((row) => isPending(kind, row));
     const leaveLike = kind === "leave" || kind === "team";
     const asked = waiting.filter((r) => leaveLike && r.leave_type_id);
@@ -268,7 +283,10 @@ const itemsOf = async (kind, rows, me) => {
         };
     }));
 };
-/** GET /approve/me — ສິດຂອງຂ້ອຍ + ຈຳນວນຄຳຂໍທີ່ລໍຖ້າ (ບໍ່ລວມຂອງຕົນເອງ); ບໍ່ມີສິດ = ທຸກອັນ false */
+/**
+ * GET /approve/me — ສິດຂອງຂ້ອຍ + ຈຳນວນຄຳຂໍທີ່ລໍຖ້າ (ບໍ່ລວມຂອງຕົນເອງ); ບໍ່ມີສິດ = ທຸກອັນ false.
+ * budget = ສະເໜີງົບຂອງຂ້ອຍ: ສະແດງເມນູບໍ (ສະເໜີໄດ້ ຫຼື ເຄີຍມີໃບ) + ຈຳນວນໃບທີ່ຕ້ອງສະຫຼຸບການໃຊ້ (ໜ້າຈໍຫຼັກຂອງ app ແລະ ເວັບ ອ່ານຈາກນີ້ ບໍ່ຕ້ອງຖາມແຍກ)
+ */
 const getMyApprovals = async (req, res) => {
     try {
         const who = await approverOf(req);
@@ -284,9 +302,9 @@ const getMyApprovals = async (req, res) => {
                     ? await CHAINS[kind].count(who.chain)
                     : kind === "team"
                         ? await leaveRequest_1.default.count({ where: { lead_id: who.me, status: PENDING, lead_status: leaveController_1.LEAD_WAITING } })
-                        : await (0, tenant_1.runInBranches)(who.branches, () => modelOf(kind).count({ where: { status: PENDING, employee_id: { [sequelize_1.Op.ne]: who.me }, ...(kind === "leave" ? notWaitingLead : {}) } })),
+                        : await (0, tenant_1.runInBranches)(who.branches, () => modelOf(kind).count({ where: { status: waitingOf(kind), employee_id: { [sequelize_1.Op.ne]: who.me }, ...(kind === "leave" ? notWaitingLead : {}) } })),
         ])));
-        res.status(200).json({ rights: who.rights, pending });
+        res.status(200).json({ rights: who.rights, pending, budget: await (0, budgetRequestController_1.myBudgetMenu)(who.me) });
     }
     catch (error) {
         (0, bansiHelpers_1.sendError)(res, error, "Error getting my approvals");
@@ -316,16 +334,16 @@ const getMyApprovalList = async (req, res) => {
         }
         const model = modelOf(kind);
         const leaveLike = kind === "leave" || kind === "team";
-        const include = [personInclude, ...(leaveLike ? [{ model: leaveType_1.default, as: "type", attributes: ["name"] }, leaveController_1.leaveFileInclude, leaveController_1.leadInclude] : [])];
+        const include = [personInclude, ...(leaveLike ? [{ model: leaveType_1.default, as: "type", attributes: ["name"] }, leaveController_1.leaveFileInclude, leaveController_1.leadInclude] : []), ...(kind === "budget" ? budgetRequestKit_1.partsInclude : [])];
         const notMine = { employee_id: { [sequelize_1.Op.ne]: who.me } };
         const since = (0, moment_1.default)().subtract(HISTORY_DAYS, "days").toDate();
         // ລາພັກລູກທີມ: ລໍຕົນ / ທີ່ຕົນຕັດສິນແລ້ວໃນ 30 ມື້; ລາພັກ (HR): ທຸກຄຳຂໍ (ທີ່ລໍຫົວໜ້າທີມ = locked)
         const pendingWhere = kind === "team"
             ? { lead_id: who.me, status: PENDING, lead_status: leaveController_1.LEAD_WAITING }
-            : { ...notMine, status: PENDING };
+            : { ...notMine, status: waitingOf(kind) };
         const recentWhere = kind === "team"
             ? { lead_id: who.me, lead_status: { [sequelize_1.Op.in]: [leaveController_1.LEAD_APPROVED, leaveController_1.LEAD_REJECTED] }, lead_at: { [sequelize_1.Op.gte]: since } }
-            : { ...notMine, status: { [sequelize_1.Op.ne]: PENDING }, updatedAt: { [sequelize_1.Op.gte]: since } };
+            : { ...notMine, status: decidedOf(kind), updatedAt: { [sequelize_1.Op.gte]: since } };
         const [pending, recent] = await (0, tenant_1.runInBranches)(kind === "team" ? null : who.branches, () => Promise.all([
             model.findAll({ where: pendingWhere, include, order: [["createdAt", "ASC"], ["_uuid", "ASC"]] }),
             model.findAll({
@@ -349,13 +367,14 @@ const HANDLERS = {
     movement: { approve: movementController_1.approveMovement, reject: movementController_1.rejectMovement },
     resign: { approve: resignationController_1.approveResignation, reject: resignationController_1.rejectResignation },
     asset: { approve: assetController_1.approveAssetRequest, reject: assetController_1.rejectAssetRequest },
+    budget: { approve: budgetRequestController_1.approveBudgetRequest, reject: budgetRequestController_1.rejectBudgetRequest, return: budgetRequestController_1.returnBudgetRequest },
 };
-/** PUT /approve/me/:kind/:id/:action (approve | reject) { note? } — ຂັ້ນຕອນດຽວກັບເວັບ; app ສົ່ງແຕ່ໝາຍເຫດ (ປະເພດ / ຈຳນວນເງິນ ຕາມຄຳຂໍ) */
+/** PUT /approve/me/:kind/:id/:action (approve | reject | return ສະເພາະສະເໜີງົບ) { note? } — ຂັ້ນຕອນດຽວກັບເວັບ; app ສົ່ງແຕ່ໝາຍເຫດ (ປະເພດ / ຈຳນວນເງິນ ຕາມຄຳຂໍ) */
 const decideMyApproval = async (req, res) => {
     try {
         const kind = req.params.kind;
         const action = req.params.action;
-        if (!KINDS.includes(kind) || !["approve", "reject"].includes(action)) {
+        if (!KINDS.includes(kind) || !(["approve", "reject"].includes(action) || (action === "return" && kind === "budget"))) {
             res.status(404).json({ message: "ບໍ່ພົບຄຳສັ່ງ" });
             return;
         }

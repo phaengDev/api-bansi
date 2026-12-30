@@ -10,10 +10,10 @@ import { acrossBranches } from "../../utils/tenant";
  * ຜູ້ອະນຸມັດຜ່ານ app — ພະນັກງານທີ່ຜູກກັບບັນຊີຜູ້ໃຊ້ (tbl_users.employee_id) ແລະ HR ຕິກໃຫ້ສິດແຕ່ລະປະເພດ.
  * ແຍກໄຟລ໌ຈາກ approvalController (ທີ່ເອີ້ນ leave / correction / advance controller) ເພື່ອບໍ່ໃຫ້ import ວົນກັນ
  */
-export type ApprovalKind = "leave" | "correction" | "advance" | "movement" | "resign" | "asset" | "overtime" | "swap";
+export type ApprovalKind = "leave" | "correction" | "advance" | "movement" | "resign" | "asset" | "overtime" | "swap" | "budget";
 
 /** ການລາອອກ (resign) ໃຊ້ສິດດຽວກັບການເຄື່ອນໄຫວພະນັກງານ; ຄຳຂໍ OT ແລະ ແລກກະ ໃຊ້ສິດດຽວກັນ */
-export const APPROVAL_FLAGS: Record<ApprovalKind, "approve_leave" | "approve_correction" | "approve_advance" | "approve_movement" | "approve_asset" | "approve_overtime"> = {
+export const APPROVAL_FLAGS: Record<ApprovalKind, "approve_leave" | "approve_correction" | "approve_advance" | "approve_movement" | "approve_asset" | "approve_overtime" | "approve_budget"> = {
   leave: "approve_leave",
   correction: "approve_correction",
   advance: "approve_advance",
@@ -22,6 +22,7 @@ export const APPROVAL_FLAGS: Record<ApprovalKind, "approve_leave" | "approve_cor
   asset: "approve_asset",
   overtime: "approve_overtime",
   swap: "approve_overtime",
+  budget: "approve_budget",
 };
 
 /** ພະນັກງານທີ່ອະນຸມັດປະເພດນີ້ໄດ້ (ບັນຊີໃຊ້ງານຢູ່ + ພະນັກງານຍັງເຮັດວຽກ) — ຫົວໜ້າສາຂາ ສະເພາະຄຳຂໍຂອງສາຂາທີ່ຄຸມ (branchId ຂອງຜູ້ຂໍ) */

@@ -54,6 +54,7 @@ const payroll_1 = __importDefault(require("../models/payroll"));
 const payrollLine_1 = __importDefault(require("../models/payrollLine"));
 const salaryAdvance_1 = __importDefault(require("../models/salaryAdvance"));
 const salaryAdvanceRepayment_1 = __importDefault(require("../models/salaryAdvanceRepayment"));
+const budgetRequest_1 = require("../models/budgetRequest");
 const userModel_1 = __importDefault(require("../models/userModel"));
 const mainMenuModel_1 = __importDefault(require("../models/mainMenuModel"));
 const companyDocument_1 = __importDefault(require("../models/companyDocument"));
@@ -78,7 +79,7 @@ exports.EMPLOYEE_FIELDS = ["basic_salary", "currency_id", "bank_id", "bank_accou
 const BRANCH_FIELDS = ["branch_code", "name", "latitude", "longitude", "scan_radius", "work_start", "work_end", "break_start", "break_end", "days_off", "status"];
 const SHIFT_FIELDS = ["code", "name", "work_start", "work_end", "break_start", "break_end", "days_off", "allowance", "status"];
 const PAYROLL_LINE_FIELDS = ["allowance", "bonus", "overtime", "other_deduction", "advance_deduction", "tax", "sso_employee", "net", "note"];
-const USER_FIELDS = ["user_name", "status", "type_user", "employee_id", "creates", "updates", "deletes", "menu_access", "branch_scope", "approve_leave", "approve_correction", "approve_advance", "crm_director"];
+const USER_FIELDS = ["user_name", "status", "type_user", "employee_id", "creates", "updates", "deletes", "menu_access", "branch_scope", "approve_leave", "approve_correction", "approve_advance", "approve_budget", "crm_director"];
 const SETTING_FIELDS = ["accounting_mode", "number_format", "tax_id", "chief_accountant", "director", "use_vat", "use_fixed_assets", "use_withholding",
     "use_fx_revaluation", "use_bank_reconciliation", "use_credit", "use_branches", "use_shifts", "profit_tax_rate", "invoice_license", "invoice_account_id", "invoice_copies"];
 const income = { entity: "income", load: byPk(incomeModel_1.default), label: (r) => text(r.number, r.incom_title) };
@@ -87,6 +88,7 @@ const doc = { entity: "invoice", load: byPk(partnerDoc_1.default), label: (r) =>
 const employee = { entity: "employee", load: byPk(employee_1.default), label: (r) => text(r.emp_code, r.first_name, r.last_name) };
 const payroll = { entity: "payroll", load: byPk(payroll_1.default), label: (r) => r.period };
 const advance = { entity: "advance", load: byPk(salaryAdvance_1.default), label: (r) => r.number };
+const budgetRequest = { entity: "budget_request", load: byPk(budgetRequest_1.BudgetRequest), label: (r) => text(r.number, r.title) };
 const user = { entity: "user", load: byPk(userModel_1.default), label: (r) => r.user_name };
 const fiscal = { entity: "fiscal_year", load: byPk(fiscalYear_1.default), label: (r) => r.fiscal_code };
 const menuId = (req) => Number(req.body?.menu_id) || null;
@@ -189,6 +191,12 @@ exports.AUDIT = {
     advancePay: (0, audit_1.audit)({ ...advance, action: "pay", fields: ["status", "amount"] }),
     advanceUnpay: (0, audit_1.audit)({ ...advance, action: "unpay", fields: ["status", "amount"] }),
     advanceCancel: (0, audit_1.audit)({ ...advance, action: "cancel", fields: ["status", "amount"] }),
+    budgetDecide: (0, audit_1.audit)({ ...budgetRequest, action: "decide", fields: ["status", "amount", "review_note"] }),
+    budgetCancel: (0, audit_1.audit)({ ...budgetRequest, action: "cancel", fields: ["status", "amount", "review_note"] }),
+    budgetPay: (0, audit_1.audit)({ ...budgetRequest, action: "pay", fields: ["status", "paid_amount"] }),
+    budgetUnpay: (0, audit_1.audit)({ ...budgetRequest, action: "unpay", fields: ["status", "paid_amount"] }),
+    budgetConfirm: (0, audit_1.audit)({ ...budgetRequest, action: "collect", fields: ["status", "actual"] }),
+    budgetUndo: (0, audit_1.audit)({ ...budgetRequest, action: "reverse", fields: ["status", "actual"] }),
     // ບັນຊີຢືນຢັນຮັບເງິນຄືນ (id = ລາຍການຄືນເງິນ) → ເກັບເປັນປະຫວັດຂອງເງິນເບີກ (ຍອດຄືນ, ສະຖານະ)
     advanceRepayConfirm: (0, audit_1.audit)({
         ...advance, action: "collect", fields: ["repaid", "status"],

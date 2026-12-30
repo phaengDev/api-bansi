@@ -3,7 +3,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.isLinkedExpense = exports.NOT_LINKED = void 0;
+exports.COUNTS_IN_BUDGET = exports.isLinkedExpense = exports.NOT_LINKED = void 0;
 const sequelize_1 = require("sequelize");
 const database_1 = __importDefault(require("../config/database"));
 const autoSync_1 = require("../utils/autoSync");
@@ -76,6 +76,8 @@ Expenses.init({
     payroll_id: sequelize_1.DataTypes.INTEGER,
     tax_payment_id: sequelize_1.DataTypes.INTEGER,
     recurring_id: sequelize_1.DataTypes.INTEGER,
+    budget_request_id: sequelize_1.DataTypes.INTEGER,
+    budget_settle_id: sequelize_1.DataTypes.INTEGER,
     createdAt: {
         type: sequelize_1.DataTypes.DATE,
         defaultValue: sequelize_1.DataTypes.NOW,
@@ -99,10 +101,12 @@ Expenses.hasMany(expenseItemModel_1.default, { foreignKey: "expense_id", as: "it
 (0, tenant_1.companyScoped)(Expenses);
 (0, autoSync_1.autoSync)(Expenses);
 /**
- * ລາຍຈ່າຍທີ່ເປັນບັນທຶກຄູ່ຂອງເອກະສານອື່ນ (ໃບເງິນເດືອນ, ການນຳສົ່ງອາກອນ) — ເງິນ ແລະ ບັນຊີຄູ່ເປັນຂອງເອກະສານນັ້ນ:
+ * ລາຍຈ່າຍທີ່ເປັນບັນທຶກຄູ່ຂອງເອກະສານອື່ນ (ໃບເງິນເດືອນ, ການນຳສົ່ງອາກອນ, ການສະຫຼຸບງົບ) — ເງິນ ແລະ ບັນຊີຄູ່ເປັນຂອງເອກະສານນັ້ນ:
  * ບໍ່ລົງບັນຊີ, ບໍ່ນັບງົບ (ເງິນເດືອນນັບຕາມຕັ້ງຄ່າແລ້ວ), ແກ້ / ຍົກເລີກຢູ່ໜ້າລາຍຈ່າຍບໍ່ໄດ້
  */
-exports.NOT_LINKED = { payroll_id: null, tax_payment_id: null };
-const isLinkedExpense = (row) => !!(row.payroll_id || row.tax_payment_id);
+exports.NOT_LINKED = { payroll_id: null, tax_payment_id: null, budget_settle_id: null };
+const isLinkedExpense = (row) => !!(row.payroll_id || row.tax_payment_id || row.budget_settle_id);
 exports.isLinkedExpense = isLinkedExpense;
+/** ລາຍຈ່າຍທີ່ນັບເຂົ້າງົບປະມານ — ລວມລາຍຈ່າຍຈາກການສະຫຼຸບງົບ (ບໍ່ມີບ່ອນອື່ນນັບໃຫ້) */
+exports.COUNTS_IN_BUDGET = { payroll_id: null, tax_payment_id: null };
 exports.default = Expenses;

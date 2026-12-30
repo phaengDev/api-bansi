@@ -51,6 +51,10 @@ class Expenses extends Model {
   public tax_payment_id!: number | null;
   /** ບັນທຶກຈາກແມ່ແບບລາຍຈ່າຍປະຈຳ (tbl_expense_recurring) — null = ບັນທຶກເອງ */
   public recurring_id!: number | null;
+  /** ບັນຊີຈ່າຍໃຫ້ຮ້ານຕາມໃບສະເໜີງົບ (tbl_budget_request) — ລາຍຈ່າຍທຳມະດາ (ຫັກເງິນ + ລົງບັນຊີເອງ); ຍົກເລີກ = ໃບກັບເປັນ ລໍຈ່າຍ */
+  public budget_request_id!: number | null;
+  /** ລາຍຈ່າຍທີ່ສ້າງຕອນຢືນຢັນການສະຫຼຸບງົບ — ບັນທຶກຄູ່ (ເງິນ ແລະ ບັນຊີຄູ່ເປັນຂອງໃບສະເໜີງົບ) ແຕ່ນັບເຂົ້າງົບປະມານ */
+  public budget_settle_id!: number | null;
   public createdAt!: Date;
   public updatedAt!: Date;
 }
@@ -110,6 +114,8 @@ Expenses.init(
     payroll_id: DataTypes.INTEGER,
     tax_payment_id: DataTypes.INTEGER,
     recurring_id: DataTypes.INTEGER,
+    budget_request_id: DataTypes.INTEGER,
+    budget_settle_id: DataTypes.INTEGER,
     createdAt: {
       type: DataTypes.DATE,
       defaultValue: DataTypes.NOW,
@@ -136,10 +142,13 @@ Expenses.hasMany(ExpenseItems, { foreignKey: "expense_id", as: "items" });
 companyScoped(Expenses);
 autoSync(Expenses);
 /**
- * ລາຍຈ່າຍທີ່ເປັນບັນທຶກຄູ່ຂອງເອກະສານອື່ນ (ໃບເງິນເດືອນ, ການນຳສົ່ງອາກອນ) — ເງິນ ແລະ ບັນຊີຄູ່ເປັນຂອງເອກະສານນັ້ນ:
+ * ລາຍຈ່າຍທີ່ເປັນບັນທຶກຄູ່ຂອງເອກະສານອື່ນ (ໃບເງິນເດືອນ, ການນຳສົ່ງອາກອນ, ການສະຫຼຸບງົບ) — ເງິນ ແລະ ບັນຊີຄູ່ເປັນຂອງເອກະສານນັ້ນ:
  * ບໍ່ລົງບັນຊີ, ບໍ່ນັບງົບ (ເງິນເດືອນນັບຕາມຕັ້ງຄ່າແລ້ວ), ແກ້ / ຍົກເລີກຢູ່ໜ້າລາຍຈ່າຍບໍ່ໄດ້
  */
-export const NOT_LINKED = { payroll_id: null, tax_payment_id: null };
-export const isLinkedExpense = (row: { payroll_id?: unknown; tax_payment_id?: unknown }) => !!(row.payroll_id || row.tax_payment_id);
+export const NOT_LINKED = { payroll_id: null, tax_payment_id: null, budget_settle_id: null };
+export const isLinkedExpense = (row: { payroll_id?: unknown; tax_payment_id?: unknown; budget_settle_id?: unknown }) =>
+  !!(row.payroll_id || row.tax_payment_id || row.budget_settle_id);
+/** ລາຍຈ່າຍທີ່ນັບເຂົ້າງົບປະມານ — ລວມລາຍຈ່າຍຈາກການສະຫຼຸບງົບ (ບໍ່ມີບ່ອນອື່ນນັບໃຫ້) */
+export const COUNTS_IN_BUDGET = { payroll_id: null, tax_payment_id: null };
 
 export default Expenses;

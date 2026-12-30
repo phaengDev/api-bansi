@@ -42,6 +42,7 @@ const userModel_1 = __importDefault(require("../../models/userModel"));
 const employee_1 = __importDefault(require("../../models/employee"));
 const payroll_1 = __importStar(require("../../models/payroll"));
 const salaryAdvance_1 = __importDefault(require("../../models/salaryAdvance"));
+const budgetRequest_1 = require("../../models/budgetRequest");
 const salaryAdvanceRepayment_1 = __importStar(require("../../models/salaryAdvanceRepayment"));
 const menuController_1 = require("../menuController");
 const accountingAccess_1 = require("../../middleware/accountingAccess");
@@ -55,7 +56,8 @@ const users_1 = require("../../queries/users");
 const payCurrency_1 = require("./payCurrency");
 /**
  * ໂຕະບັນຊີ — ວຽກເງິນທີ່ HR ສົ່ງມາໃຫ້ບັນຊີຈ່າຍ / ຮັບ (ຫຼັກ: HR ບໍ່ແຕະເງິນ):
- * ໃບເງິນເດືອນທີ່ສົ່ງໃຫ້ບັນຊີ, ເງິນເບີກທີ່ອະນຸມັດແລ້ວລໍຖ້າຈ່າຍ, ເງິນທີ່ພະນັກງານສົ່ງຄືນລໍຖ້າຢືນຢັນເຂົ້າບັນຊີ.
+ * ໃບເງິນເດືອນທີ່ສົ່ງໃຫ້ບັນຊີ, ເງິນເບີກທີ່ອະນຸມັດແລ້ວລໍຖ້າຈ່າຍ, ເງິນທີ່ພະນັກງານສົ່ງຄືນລໍຖ້າຢືນຢັນເຂົ້າບັນຊີ,
+ * ສະເໜີງົບລໍຈ່າຍ / ລໍຢືນຢັນການສະຫຼຸບ.
  * ແຍກໄຟລ໌ຈາກ payroll / advance controller (ທັງສອງ import ໄຟລ໌ນີ້) ເພື່ອບໍ່ໃຫ້ import ວົນກັນ
  */
 /** ເງິນເບີກທີ່ອະນຸມັດແລ້ວ ລໍຖ້າບັນຊີຈ່າຍ (advanceController APPROVED) */
@@ -126,11 +128,12 @@ const who = (e) => (e ? `${e.emp_code} ${(0, approvers_1.fullName)(e)}`.trim() :
 /**
  * GET /accounting/pending — ວຽກທີ່ລໍຖ້າບັນຊີ (ບັນທຶກບັນຊີປະຈຳວັນ → ວຽກຈາກ HR, ຕົວເລກເທິງໄອຄອນ):
  * payrolls = ໃບເງິນເດືອນທີ່ HR ສົ່ງມາ (ຍອດລວມ, ບໍ່ມີລາຍຄົນ), advances = ເງິນເບີກອະນຸມັດແລ້ວລໍຖ້າຈ່າຍ,
- * repayments = ເງິນທີ່ພະນັກງານສົ່ງຄືນ HR ບັນທຶກແລ້ວ ລໍຖ້າຢືນຢັນເງິນເຂົ້າບັນຊີ
+ * repayments = ເງິນທີ່ພະນັກງານສົ່ງຄືນ HR ບັນທຶກແລ້ວ ລໍຖ້າຢືນຢັນເງິນເຂົ້າບັນຊີ,
+ * counts.budgets / budget_settles = ສະເໜີງົບລໍຈ່າຍ / ລໍຢືນຢັນການສະຫຼຸບ (ລາຍການຢູ່ POST /budget-request/fetch)
  */
 const getAccountingPending = async (_req, res) => {
     try {
-        const [payrolls, advances, repayments] = await Promise.all([
+        const [payrolls, advances, repayments, budgets, budgetSettles] = await Promise.all([
             payroll_1.default.findAll({
                 where: { status: payroll_1.PAYROLL_SUBMITTED },
                 attributes: ["_uuid", "period", "start_date", "end_date", "employees", "total_gross", "total_net", "total_tax", "total_sso_employee", "total_sso_employer", "total_other_deduction", "total_advance_deduction", "submittedbyid", "submittedAt", "currency_id", "fx_rate", "total_sso_employee_lak", "total_sso_employer_lak", "total_tax_lak"],
@@ -143,6 +146,8 @@ const getAccountingPending = async (_req, res) => {
                 include: [{ model: salaryAdvance_1.default, as: "advance", attributes: ["_uuid", "number", "amount", "repaid", "currency_id"], include: [employeeBrief] }],
                 order: [["repay_date", "ASC"], ["_uuid", "ASC"]],
             }),
+            budgetRequest_1.BudgetRequest.count({ where: { status: budgetRequest_1.BR_APPROVED } }),
+            budgetRequest_1.BudgetRequest.count({ where: { status: budgetRequest_1.BR_SETTLING } }),
         ]);
         const nameOf = await (0, users_1.userNames)(payrolls.map((p) => p.submittedbyid), advances.map((a) => a.reviewedbyid), repayments.map((r) => r.createdbyid));
         const data = {
@@ -167,7 +172,10 @@ const getAccountingPending = async (_req, res) => {
         };
         res.status(200).json({
             ...data,
-            counts: { payrolls: data.payrolls.length, advances: data.advances.length, repayments: data.repayments.length, total: data.payrolls.length + data.advances.length + data.repayments.length },
+            counts: {
+                payrolls: data.payrolls.length, advances: data.advances.length, repayments: data.repayments.length, budgets, budget_settles: budgetSettles,
+                total: data.payrolls.length + data.advances.length + data.repayments.length + budgets + budgetSettles,
+            },
         });
     }
     catch (error) {

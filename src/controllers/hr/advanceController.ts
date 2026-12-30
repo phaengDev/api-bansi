@@ -9,8 +9,6 @@ import Department from "../../models/department";
 import Position from "../../models/position";
 import Payroll, { PAYROLL_LOCKED } from "../../models/payroll";
 import TreasuryAccount from "../../models/treasuryAcount";
-import TypeTreasury from "../../models/typeTreasury";
-import Currency from "../../models/currencyModel";
 import { actorOf, decodeId, sendError } from "../bansi/bansiHelpers";
 import { accountInclude, entryDateOf } from "../bansi/journalHelpers";
 import { MOVE_IN, MOVE_OUT, moveBalance } from "../bansi/accountMovement";
@@ -19,6 +17,7 @@ import { postAdvance, postAdvanceRepayment } from "../bansi/glPosting";
 import { selfEmployee } from "./attendanceController";
 import { profileUrl } from "./hrHelpers";
 import { notify } from "./notificationController";
+import { cashAccountOf } from "./cashAccount";
 import { syncDraftPayrolls } from "./payrollController";
 import { currentPayrollPeriod } from "./payCycle";
 import { ADVANCE_ACTIVE, employeePayFx, loadPayrollSettings } from "./payrollRules";
@@ -155,20 +154,6 @@ const notifyAdvance = (row: SalaryAdvance, title: string, lines: (string | null)
   createdbyid: actor,
   push,
 }]);
-
-/** ບັນຊີເງິນຄັງທີ່ຮັບ/ຈ່າຍເງິນເບີກ (ລັອກແຖວ) — ຕ້ອງເປີດໃຊ້ງານ ແລະ ເປັນສະກຸນຂອງໃບເບີກ */
-const cashAccountOf = async (accountId: number, fx: PayFx, t: Transaction): Promise<any | { error: string }> => {
-  const account: any = await TreasuryAccount.findByPk(accountId, { transaction: t, lock: t.LOCK.UPDATE });
-  if (!account || Number(account.status) !== 1) return { error: "ບັນຊີເງິນຄັງບໍ່ມີ ຫຼື ປິດໃຊ້ງານແລ້ວ" };
-  const type: any = await TypeTreasury.findByPk(account.type_treasuryid, {
-    include: [{ model: Currency, as: "currency", attributes: ["_id", "name"] }],
-    transaction: t,
-  });
-  if ((await currencyFx(type?.currency?._id)).currency_id !== fx.currency_id) {
-    return { error: `ເງິນເບີກນີ້ເປັນສະກຸນ ${fx.code} — ໃຊ້ໄດ້ສະເພາະບັນຊີສະກຸນ ${fx.code}` };
-  }
-  return account;
-};
 
 /** ເດືອນຮ່າງທີ່ກະທົບຈາກການປ່ຽນເງິນເບີກຂອງຄົນນີ້ — ຄິດເງິນເດືອນຂອງຄົນນັ້ນໃໝ່ */
 const syncEmployee = (row: SalaryAdvance) => syncDraftPayrolls([Number(row.employee_id)]);
@@ -528,7 +513,7 @@ export const payAdvance = async (req: Request<{ id: string }>, res: Response) =>
     const hasBooks = await companyHasAccounting();
     const accountId = hasBooks ? Number(body.account_id) : null;
     if (accountId !== null && !Number.isInteger(accountId)) return fail(400, "ກະລຸນາເລືອກບັນຊີທີ່ຈ່າຍເງິນ");
-    const account = accountId === null ? null : await cashAccountOf(accountId, fx, t);
+    const account = accountId === null ? null : await cashAccountOf(accountId, fx, "ເງິນເບີກນີ້", t);
     if (account && "error" in account) return fail(400, account.error);
     if (account && n(account.balance_treasury) < amount) return fail(400, "ຍອດເງິນທີ່ໃຊ້ໄດ້ຂອງບັນຊີບໍ່ພໍຈ່າຍເງິນເບີກ");
 
@@ -742,7 +727,7 @@ export const confirmAdvanceRepayment = async (req: Request<{ id: string }>, res:
     if ("error" in date) return fail(400, date.error);
     const accountId = (await companyHasAccounting()) ? Number(body.account_id) : null;
     if (accountId !== null && !Number.isInteger(accountId)) return fail(400, "ກະລຸນາເລືອກບັນຊີທີ່ເງິນເຂົ້າ");
-    const account = accountId === null ? null : await cashAccountOf(accountId, fx, t);
+    const account = accountId === null ? null : await cashAccountOf(accountId, fx, "ເງິນເບີກນີ້", t);
     if (account && "error" in account) return fail(400, account.error);
 
     const actor = Number(actorOf(req)) || null;

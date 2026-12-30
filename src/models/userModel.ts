@@ -22,6 +22,7 @@ interface UserAttributes {
     approve_movement?: number;
     approve_asset?: number;
     approve_overtime?: number;
+    approve_budget?: number;
     crm_director?: number;
     credit_approve_limit?: string | number | null;
     menu_access?: string | null;
@@ -58,6 +59,8 @@ class Users extends Model<UserAttributes, UserCreationAttributes>
     public approve_asset!: number;
     /** ອະນຸມັດຄຳຂໍ OT ແລະ ຄຳຂໍແລກກະ ຂອງພະນັກງານ (ຂັ້ນສຸດທ້າຍ ຫຼັງຫົວໜ້າທີມ) */
     public approve_overtime!: number;
+    /** ອະນຸມັດໃບສະເໜີງົບ (ຈັດງານ / ຈັດຊື້) ທີ່ຫົວໜ້າສະເໜີ — ປົກກະຕິແມ່ນປະທານ */
+    public approve_budget!: number;
     /**
      * 1 = ຜູ້ອຳນວຍການຝ່າຍຂາຍ (CRM): ເຫັນໃບ, ທີມຂາຍ ແລະ ເລືອກຄົນໄດ້ທັງບໍລິສັດ ລວມຜູ້ທີ່ຕຳແໜ່ງສູງກວ່າ (crm/crmPeople.ts).
      * ສະເພາະບັນຊີທີ່ຜູກພະນັກງານ ແລະ ເຫັນທຸກສາຂາ — ບໍ່ດັ່ງນັ້ນ = 0 ສະເໝີ
@@ -133,6 +136,7 @@ Users.init(
         approve_movement: { type: DataTypes.TINYINT, allowNull: false, defaultValue: 0 },
         approve_asset: { type: DataTypes.TINYINT, allowNull: false, defaultValue: 0 },
         approve_overtime: { type: DataTypes.TINYINT, allowNull: false, defaultValue: 0 },
+        approve_budget: { type: DataTypes.TINYINT, allowNull: false, defaultValue: 0 },
         crm_director: { type: DataTypes.TINYINT, allowNull: false, defaultValue: 0 },
         credit_approve_limit: { type: DataTypes.DECIMAL(18, 2), allowNull: true, defaultValue: null },
         menu_access: { type: DataTypes.TEXT, allowNull: true, defaultValue: null },

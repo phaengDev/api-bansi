@@ -47,8 +47,6 @@ const department_1 = __importDefault(require("../../models/department"));
 const position_1 = __importDefault(require("../../models/position"));
 const payroll_1 = __importStar(require("../../models/payroll"));
 const treasuryAcount_1 = __importDefault(require("../../models/treasuryAcount"));
-const typeTreasury_1 = __importDefault(require("../../models/typeTreasury"));
-const currencyModel_1 = __importDefault(require("../../models/currencyModel"));
 const bansiHelpers_1 = require("../bansi/bansiHelpers");
 const journalHelpers_1 = require("../bansi/journalHelpers");
 const accountMovement_1 = require("../bansi/accountMovement");
@@ -57,6 +55,7 @@ const glPosting_1 = require("../bansi/glPosting");
 const attendanceController_1 = require("./attendanceController");
 const hrHelpers_1 = require("./hrHelpers");
 const notificationController_1 = require("./notificationController");
+const cashAccount_1 = require("./cashAccount");
 const payrollController_1 = require("./payrollController");
 const payCycle_1 = require("./payCycle");
 const payrollRules_1 = require("./payrollRules");
@@ -181,20 +180,6 @@ const notifyAdvance = (row, title, lines, actor, push = true) => (0, notificatio
         createdbyid: actor,
         push,
     }]);
-/** ບັນຊີເງິນຄັງທີ່ຮັບ/ຈ່າຍເງິນເບີກ (ລັອກແຖວ) — ຕ້ອງເປີດໃຊ້ງານ ແລະ ເປັນສະກຸນຂອງໃບເບີກ */
-const cashAccountOf = async (accountId, fx, t) => {
-    const account = await treasuryAcount_1.default.findByPk(accountId, { transaction: t, lock: t.LOCK.UPDATE });
-    if (!account || Number(account.status) !== 1)
-        return { error: "ບັນຊີເງິນຄັງບໍ່ມີ ຫຼື ປິດໃຊ້ງານແລ້ວ" };
-    const type = await typeTreasury_1.default.findByPk(account.type_treasuryid, {
-        include: [{ model: currencyModel_1.default, as: "currency", attributes: ["_id", "name"] }],
-        transaction: t,
-    });
-    if ((await (0, payCurrency_1.currencyFx)(type?.currency?._id)).currency_id !== fx.currency_id) {
-        return { error: `ເງິນເບີກນີ້ເປັນສະກຸນ ${fx.code} — ໃຊ້ໄດ້ສະເພາະບັນຊີສະກຸນ ${fx.code}` };
-    }
-    return account;
-};
 /** ເດືອນຮ່າງທີ່ກະທົບຈາກການປ່ຽນເງິນເບີກຂອງຄົນນີ້ — ຄິດເງິນເດືອນຂອງຄົນນັ້ນໃໝ່ */
 const syncEmployee = (row) => (0, payrollController_1.syncDraftPayrolls)([Number(row.employee_id)]);
 // ================= ພະນັກງານ (app ມືຖື)
@@ -572,7 +557,7 @@ const payAdvance = async (req, res) => {
         const accountId = hasBooks ? Number(body.account_id) : null;
         if (accountId !== null && !Number.isInteger(accountId))
             return fail(400, "ກະລຸນາເລືອກບັນຊີທີ່ຈ່າຍເງິນ");
-        const account = accountId === null ? null : await cashAccountOf(accountId, fx, t);
+        const account = accountId === null ? null : await (0, cashAccount_1.cashAccountOf)(accountId, fx, "ເງິນເບີກນີ້", t);
         if (account && "error" in account)
             return fail(400, account.error);
         if (account && n(account.balance_treasury) < amount)
@@ -804,7 +789,7 @@ const confirmAdvanceRepayment = async (req, res) => {
         const accountId = (await (0, accountingAccess_1.companyHasAccounting)()) ? Number(body.account_id) : null;
         if (accountId !== null && !Number.isInteger(accountId))
             return fail(400, "ກະລຸນາເລືອກບັນຊີທີ່ເງິນເຂົ້າ");
-        const account = accountId === null ? null : await cashAccountOf(accountId, fx, t);
+        const account = accountId === null ? null : await (0, cashAccount_1.cashAccountOf)(accountId, fx, "ເງິນເບີກນີ້", t);
         if (account && "error" in account)
             return fail(400, account.error);
         const actor = Number((0, bansiHelpers_1.actorOf)(req)) || null;

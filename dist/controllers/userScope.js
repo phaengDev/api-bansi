@@ -17,7 +17,7 @@ const menuController_1 = require("./menuController");
  * ຕັ້ງລະຫັດບັນຊີທີ່ໃຫຍ່ກວ່າຕົນເອງ ແລ້ວເຂົ້າໃຊ້ແທນໄດ້. ຜູ້ດູແລລະບົບ (branch_scope NULL) ບໍ່ຜ່ານກົດນີ້
  */
 exports.USER_FLAGS = ["creates", "updates", "deletes"];
-exports.USER_APPROVALS = ["approve_leave", "approve_correction", "approve_advance", "approve_movement", "approve_asset", "approve_overtime"];
+exports.USER_APPROVALS = ["approve_leave", "approve_correction", "approve_advance", "approve_movement", "approve_asset", "approve_overtime", "approve_budget"];
 /** null = ບໍ່ແມ່ນບັນຊີຂອງສາຂາ (ບໍ່ຈຳກັດ) */
 const branchActor = async (account) => {
     const branches = (0, branchAccess_1.branchesOf)(account);

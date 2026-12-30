@@ -17,6 +17,7 @@ import Payroll from "../models/payroll";
 import PayrollLine from "../models/payrollLine";
 import SalaryAdvance from "../models/salaryAdvance";
 import SalaryAdvanceRepayment from "../models/salaryAdvanceRepayment";
+import { BudgetRequest } from "../models/budgetRequest";
 import Users from "../models/userModel";
 import MainMenu from "../models/mainMenuModel";
 import CompanyDocument from "../models/companyDocument";
@@ -45,7 +46,7 @@ export const EMPLOYEE_FIELDS = ["basic_salary", "currency_id", "bank_id", "bank_
 const BRANCH_FIELDS = ["branch_code", "name", "latitude", "longitude", "scan_radius", "work_start", "work_end", "break_start", "break_end", "days_off", "status"];
 const SHIFT_FIELDS = ["code", "name", "work_start", "work_end", "break_start", "break_end", "days_off", "allowance", "status"];
 const PAYROLL_LINE_FIELDS = ["allowance", "bonus", "overtime", "other_deduction", "advance_deduction", "tax", "sso_employee", "net", "note"];
-const USER_FIELDS = ["user_name", "status", "type_user", "employee_id", "creates", "updates", "deletes", "menu_access", "branch_scope", "approve_leave", "approve_correction", "approve_advance", "crm_director"];
+const USER_FIELDS = ["user_name", "status", "type_user", "employee_id", "creates", "updates", "deletes", "menu_access", "branch_scope", "approve_leave", "approve_correction", "approve_advance", "approve_budget", "crm_director"];
 const SETTING_FIELDS = ["accounting_mode", "number_format", "tax_id", "chief_accountant", "director", "use_vat", "use_fixed_assets", "use_withholding",
   "use_fx_revaluation", "use_bank_reconciliation", "use_credit", "use_branches", "use_shifts", "profit_tax_rate", "invoice_license", "invoice_account_id", "invoice_copies"];
 
@@ -55,6 +56,7 @@ const doc = { entity: "invoice", load: byPk(PartnerDoc), label: (r: any) => r.do
 const employee = { entity: "employee", load: byPk(Employee), label: (r: any) => text(r.emp_code, r.first_name, r.last_name) };
 const payroll = { entity: "payroll", load: byPk(Payroll), label: (r: any) => r.period };
 const advance = { entity: "advance", load: byPk(SalaryAdvance), label: (r: any) => r.number };
+const budgetRequest = { entity: "budget_request", load: byPk(BudgetRequest), label: (r: any) => text(r.number, r.title) };
 const user = { entity: "user", load: byPk(Users), label: (r: any) => r.user_name };
 const fiscal = { entity: "fiscal_year", load: byPk(FiscalYear), label: (r: any) => r.fiscal_code };
 const menuId = (req: Request) => Number(req.body?.menu_id) || null;
@@ -159,6 +161,12 @@ export const AUDIT = {
   advancePay: audit({ ...advance, action: "pay", fields: ["status", "amount"] }),
   advanceUnpay: audit({ ...advance, action: "unpay", fields: ["status", "amount"] }),
   advanceCancel: audit({ ...advance, action: "cancel", fields: ["status", "amount"] }),
+  budgetDecide: audit({ ...budgetRequest, action: "decide", fields: ["status", "amount", "review_note"] }),
+  budgetCancel: audit({ ...budgetRequest, action: "cancel", fields: ["status", "amount", "review_note"] }),
+  budgetPay: audit({ ...budgetRequest, action: "pay", fields: ["status", "paid_amount"] }),
+  budgetUnpay: audit({ ...budgetRequest, action: "unpay", fields: ["status", "paid_amount"] }),
+  budgetConfirm: audit({ ...budgetRequest, action: "collect", fields: ["status", "actual"] }),
+  budgetUndo: audit({ ...budgetRequest, action: "reverse", fields: ["status", "actual"] }),
   // ບັນຊີຢືນຢັນຮັບເງິນຄືນ (id = ລາຍການຄືນເງິນ) → ເກັບເປັນປະຫວັດຂອງເງິນເບີກ (ຍອດຄືນ, ສະຖານະ)
   advanceRepayConfirm: audit({
     ...advance, action: "collect", fields: ["repaid", "status"],

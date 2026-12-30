@@ -306,6 +306,12 @@ const INDEXES = [
     ["tbl_asset_issue", "idx_asset_issue_item", ["item_id", "status"], false],
     ["tbl_asset_issue", "idx_asset_issue_deduct", ["deduct_period", "employee_id"], false],
     ["tbl_asset_request", "idx_asset_request_employee", ["employee_id", "status"], false],
+    // ສະເໜີງົບ: ໃບຂອງຂ້ອຍ, ໃບທີ່ລໍ, ລາຍການ / ໄຟລ໌ / ເສັ້ນທາງຂອງໃບ
+    ["tbl_budget_request", "idx_budget_request_employee", ["employee_id", "status"], false],
+    ["tbl_budget_request", "idx_budget_request_status", ["status", "submittedAt"], false],
+    ["tbl_budget_request_item", "idx_budget_request_item_request", ["request_id"], false],
+    ["tbl_budget_request_file", "idx_budget_request_file_request", ["request_id"], false],
+    ["tbl_budget_request_log", "idx_budget_request_log_request", ["request_id"], false],
     // ຄຳຂໍ OT / ແລກກະ ຈາກ app
     ["tbl_overtime_request", "idx_overtime_request_employee", ["employee_id", "work_date"], false],
     ["tbl_overtime_request", "idx_overtime_request_status", ["status", "lead_id"], false],
@@ -419,6 +425,8 @@ const ACCOUNT_MENUS = [
     { name_la: "ປະເມີນຜົນງານ", name_en: "Performance appraisal", name_cn: "绩效考核", icons: "fa-solid fa-ranking-star", path: "/hr/appraisals" },
     // ການປະຊຸມ (2026-12-19) — ນັດປະຊຸມ, ຫ້ອງປະຊຸມ, ການເຂົ້າ, ບົດບັນທຶກ → ປະທານອະນຸມັດ, ວຽກເຂົ້າກະດານມອບໝາຍວຽກ
     { name_la: "ການປະຊຸມ", name_en: "Meetings", name_cn: "会议", icons: "fa-solid fa-people-arrows", path: "/hr/meetings" },
+    // ສະເໜີງົບ (2026-12-30) — ຫົວໜ້າວາງແຜນ + ລວມລາຍການ, ປະທານອະນຸມັດ, ບັນຊີຈ່າຍ, ສະຫຼຸບການໃຊ້
+    { name_la: "ສະເໜີງົບ", name_en: "Budget requests", name_cn: "预算申请", icons: "fa-solid fa-hand-holding-dollar", path: "/hr/budget-requests" },
 ];
 /**
  * ສ່ວນກາງຂອງລະບົບ (ເອີ້ນເທື່ອດຽວຕອນເປີດ server, ບໍ່ມີບໍລິສັດໃນ context): index, ສະກຸນເງິນ, ລະດັບຜູ້ໃຊ້,

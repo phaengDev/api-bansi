@@ -60,7 +60,7 @@ const userScope_1 = require("./userScope");
  * ສິດ creates / updates / deletes: 1 = ອະນຸຍາດ, 2 = ບໍ່ອະນຸຍາດ; status 1 ໃຊ້ງານ, 0 ປິດ (login ບໍ່ໄດ້).
  * ຜູກກັບພະນັກງານໄດ້ (employee_id) — ໜຶ່ງພະນັກງານມີໄດ້ບັນຊີດຽວ. ສິດຂອງຜູ້ເອີ້ນກວດຢູ່ routes (requirePermission);
  * ຕົນເອງປິດບັນຊີ, ຖອນສິດແກ້ໄຂ ຫຼື ລຶບບັນຊີຂອງຕົນເອງບໍ່ໄດ້ (ກັນລັອກຕົວເອງອອກຈາກລະບົບ).
- * ສິດອະນຸມັດຜ່ານ app (approve_leave / approve_correction / approve_advance / approve_movement / approve_asset / approve_overtime: 1 ໄດ້, 0 ບໍ່ໄດ້) ໃຊ້ໄດ້ສະເພາະບັນຊີທີ່ຜູກພະນັກງານ —
+ * ສິດອະນຸມັດຜ່ານ app (approve_leave / approve_correction / approve_advance / approve_movement / approve_asset / approve_overtime / approve_budget: 1 ໄດ້, 0 ບໍ່ໄດ້) ໃຊ້ໄດ້ສະເພາະບັນຊີທີ່ຜູກພະນັກງານ —
  * ບໍ່ຜູກ / ຖອນການຜູກ = ລ້າງເປັນ 0.
  * crm_director (1 = ຜູ້ອຳນວຍການຝ່າຍຂາຍ — ກົດຢູ່ crm/crmPeople.ts) ຕ້ອງຜູກພະນັກງານ ແລະ ເຫັນທຸກສາຂາ; ບໍ່ດັ່ງນັ້ນ = ລ້າງເປັນ 0.
  * ຂອບເຂດສາຂາ (branch_scope): null = ທຸກສາຂາ, array ຂອງ tbl_branch._uuid (0 = ສຳນັກງານໃຫຍ່) = ສະເພາະສາຂານັ້ນ.

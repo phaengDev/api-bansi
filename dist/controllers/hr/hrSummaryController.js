@@ -63,6 +63,7 @@ const journalHelpers_1 = require("../bansi/journalHelpers");
 const overtimeRequest_1 = require("../../models/overtimeRequest");
 const otRequestController_1 = require("./otRequestController");
 const shiftSwapController_1 = require("./shiftSwapController");
+const budgetRequestController_1 = require("./budgetRequestController");
 /** ພາບລວມທີ່ດຶງຂໍ້ມູນຂ້າມໂມດູນ HR — ຄຳຮ້ອງທີ່ລໍຖ້າ HR ແລະ ສະຫຼຸບຂອງພະນັກງານ 1 ຄົນ */
 const PENDING = 1;
 /**
@@ -123,7 +124,7 @@ exports.getExpiring = getExpiring;
 /** GET /hr/pending — ຈຳນວນຄຳຮ້ອງທີ່ລໍຖ້າ HR (ໜ້າ desktop): ລາພັກ, ແຈ້ງລືມສະແກນ, ເບີກເງິນ (ລໍຖ້າອະນຸມັດ / ລໍຖ້າຈ່າຍ), ການເຄື່ອນໄຫວ */
 const getHrPending = async (_req, res) => {
     try {
-        const [leave, correction, advance, expiring, companyDocs, movement, resign, appraisal, asset, otRequest, swap, offdayOt] = await Promise.all([
+        const [leave, correction, advance, expiring, companyDocs, movement, resign, appraisal, asset, otRequest, swap, offdayOt, budget] = await Promise.all([
             // ລໍຫົວໜ້າທີມຢູ່ = HR ຍັງເຮັດຫຍັງບໍ່ໄດ້ — ບໍ່ນັບ
             leaveRequest_1.default.count({ where: { status: PENDING, [sequelize_1.Op.or]: [{ lead_status: null }, { lead_status: { [sequelize_1.Op.ne]: leaveController_1.LEAD_WAITING } }] } }),
             attendanceRequest_1.default.count({ where: { status: PENDING } }),
@@ -140,6 +141,7 @@ const getHrPending = async (_req, res) => {
             overtimeRequest_1.OvertimeRequest.count({ where: { status: 1, [sequelize_1.Op.or]: [{ lead_status: null }, { lead_status: { [sequelize_1.Op.ne]: leaveController_1.LEAD_WAITING } }] } }),
             (0, shiftSwapController_1.pendingSwapCount)(),
             (0, otRequestController_1.offdayWorkCount)(),
+            (0, budgetRequestController_1.pendingBudgets)(),
         ]);
         res.status(200).json({
             data: {
@@ -157,6 +159,8 @@ const getHrPending = async (_req, res) => {
                 swap,
                 // ມື້ມາວຽກວັນພັກ (45 ມື້) ທີ່ຍັງບໍ່ມີ OT — ຕ້ອງຕິດຕາມ
                 offday_ot: offdayOt,
+                // ໃບສະເໜີງົບທີ່ລໍອະນຸມັດ (ບໍລິສັດບໍ່ມີໂມດູນບັນຊີ: + ລໍ HR ຈ່າຍ / ຢືນຢັນ)
+                budget,
                 // ຈຳນວນຄົນທີ່ມີເອກະສານ / ສັນຍາ ໃກ້ໝົດອາຍຸ
                 expiring: new Set(expiring.map((item) => item.employee_id)).size,
                 // ເອກະສານບໍລິສັດ ໝົດແລ້ວ / ໝົດພາຍໃນ 60 ມື້

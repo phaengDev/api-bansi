@@ -16,6 +16,9 @@ import { approveResignation, rejectResignation, resignLines, resignTitle } from 
 import { AssetRequest } from "../../models/asset";
 import { approveAssetRequest, assetRequestLines, assetRequestTitle, rejectAssetRequest } from "./assetController";
 import { assetCategories } from "./assetCategories";
+import { BR_WAITING, BudgetRequest } from "../../models/budgetRequest";
+import { DECIDED, approveBudgetRequest, budgetApproval, myBudgetMenu, rejectBudgetRequest, returnBudgetRequest } from "./budgetRequestController";
+import { partsInclude } from "./budgetRequestKit";
 import { decodeId, sendError } from "../bansi/bansiHelpers";
 import { selfEmployee, selfEmployeeId } from "./attendanceController";
 import { profileUrl } from "./hrHelpers";
@@ -48,6 +51,7 @@ import { runInBranches } from "../../utils/tenant";
  * - GET /approve/me — ສິດ + ຈຳນວນທີ່ລໍຖ້າ (app ສະແດງເມນູສະເພາະຄົນທີ່ມີສິດ)
  * - GET /approve/me/:kind — ລໍຖ້າອະນຸມັດ (ເກົ່າສຸດກ່ອນ) + ທີ່ຕັດສິນແລ້ວໃນ 30 ມື້
  * - PUT /approve/me/:kind/:id/approve { note? }, PUT /approve/me/:kind/:id/reject { note? }
+ * ສະເໜີງົບ (kind "budget"): ມີ PUT …/return { note } ສົ່ງກັບໃຫ້ແກ້ ນຳ; ລໍ = ໃບໃໝ່ ຫຼື ສ່ວນເກີນຕອນສະຫຼຸບ (budgetRequestController.budgetApproval)
  * ລາພັກລູກທີມ (kind "team"): ຫົວໜ້າທີມອະນຸມັດຂັ້ນທຳອິດ — ບໍ່ຕ້ອງມີສິດຈາກ HR, ເຫັນສະເພາະຄຳຂໍທີ່ລໍຕົນ (lead_id).
  * ລາພັກ (kind "leave", HR): ເຫັນທຸກຄຳຂໍ — ທີ່ຍັງລໍຫົວໜ້າທີມ = locked (ຕັດສິນບໍ່ໄດ້ຈົນກວ່າຫົວໜ້າອະນຸມັດ, ບໍ່ນັບໃນຈຳນວນ),
  * ຍົກເວັ້ນຜູ້ອະນຸມັດເປັນຫົວໜ້າທີມຂອງຄຳຂໍນັ້ນເອງ = ກົດເທື່ອດຽວໄດ້ທັງສອງຂັ້ນ (ຜ່ານ kind leave ຫຼື team)
@@ -71,9 +75,9 @@ const personInclude = {
 
 /** team = ລາພັກຂອງລູກທີມ (ຂັ້ນຫົວໜ້າທີມ) */
 type Kind = ApprovalKind | "team";
-const KINDS: Kind[] = ["leave", "correction", "advance", "movement", "resign", "asset", "team", "overtime", "swap"];
+const KINDS: Kind[] = ["leave", "correction", "advance", "movement", "resign", "asset", "team", "overtime", "swap", "budget"];
 type SimpleKind = Exclude<ApprovalKind, "overtime" | "swap">;
-const HR_KINDS: SimpleKind[] = ["leave", "correction", "advance", "movement", "resign", "asset"];
+const HR_KINDS: SimpleKind[] = ["leave", "correction", "advance", "movement", "resign", "asset", "budget"];
 /** ປະເພດທີ່ມີຂັ້ນຫົວໜ້າທີມ + ຂັ້ນສຸດທ້າຍໃນລາຍການດຽວ */
 const CHAINS = { overtime: otApproval, swap: swapApproval } as const;
 const isChain = (kind: Kind): kind is keyof typeof CHAINS => kind === "overtime" || kind === "swap";
@@ -129,8 +133,12 @@ const approverOf = async (req: Request) => {
 
 const modelOf = (kind: Kind): any => (
   kind === "leave" || kind === "team" ? LeaveRequest : kind === "correction" ? AttendanceRequest : kind === "movement" ? EmployeeMovement
-    : kind === "resign" ? Resignation : kind === "asset" ? AssetRequest : SalaryAdvance
+    : kind === "resign" ? Resignation : kind === "asset" ? AssetRequest : kind === "budget" ? BudgetRequest : SalaryAdvance
 );
+
+/** ສະຖານະທີ່ລໍຜູ້ອະນຸມັດ / ທີ່ຕັດສິນແລ້ວ (ສະເໜີງົບ: ລໍມີ 2 ແບບ, ຮ່າງບໍ່ສະແດງ) */
+const waitingOf = (kind: Kind) => (kind === "budget" ? { [Op.in]: BR_WAITING } : PENDING);
+const decidedOf = (kind: Kind) => (kind === "budget" ? DECIDED : { [Op.ne]: PENDING });
 
 /** ຂັ້ນຫົວໜ້າທີມ: "ລໍຖ້າ" = ລໍຕົນ; ອະນຸມັດແລ້ວ = ສົ່ງຕໍ່ HR */
 const isPending = (kind: Kind, r: any) => (kind === "team" ? Number(r.status) === PENDING && Number(r.lead_status) === LEAD_WAITING : Number(r.status) === PENDING);
@@ -150,6 +158,14 @@ const scansOf = async (rows: any[]) => {
  * ຂໍ້ມູນເສີມ (ສິດວັນລາ, ສະແກນ, ເບີກຄ້າງ, ຊື່ໃນການເຄື່ອນໄຫວ) ອ່ານເທື່ອດຽວສຳລັບທຸກແຖວ
  */
 const itemsOf = async (kind: Kind, rows: any[], me: number) => {
+  if (kind === "budget") {
+    const [cards, branchOf] = await Promise.all([budgetApproval(rows), branchNamer()]);
+    return rows.map((row, index) => ({
+      _uuid: row._uuid, kind, ...cards[index], locked: null, reason: row.reason ?? null, files: [...cards[index].budget.quotes ?? [], ...cards[index].budget.receipts ?? []],
+      created_at: row.submittedAt ?? row.createdAt, reviewed_at: row.reviewedAt ?? null, review_note: row.review_note ?? null, reviewer: cards[index].budget.reviewer,
+      person: approvalPerson(row.employee?.get({ plain: true }) ?? {}, branchOf),
+    }));
+  }
   const waiting = rows.filter((row) => isPending(kind, row));
   const leaveLike = kind === "leave" || kind === "team";
   const asked = waiting.filter((r) => leaveLike && r.leave_type_id);
@@ -260,7 +276,10 @@ const itemsOf = async (kind: Kind, rows: any[], me: number) => {
   }));
 };
 
-/** GET /approve/me — ສິດຂອງຂ້ອຍ + ຈຳນວນຄຳຂໍທີ່ລໍຖ້າ (ບໍ່ລວມຂອງຕົນເອງ); ບໍ່ມີສິດ = ທຸກອັນ false */
+/**
+ * GET /approve/me — ສິດຂອງຂ້ອຍ + ຈຳນວນຄຳຂໍທີ່ລໍຖ້າ (ບໍ່ລວມຂອງຕົນເອງ); ບໍ່ມີສິດ = ທຸກອັນ false.
+ * budget = ສະເໜີງົບຂອງຂ້ອຍ: ສະແດງເມນູບໍ (ສະເໜີໄດ້ ຫຼື ເຄີຍມີໃບ) + ຈຳນວນໃບທີ່ຕ້ອງສະຫຼຸບການໃຊ້ (ໜ້າຈໍຫຼັກຂອງ app ແລະ ເວັບ ອ່ານຈາກນີ້ ບໍ່ຕ້ອງຖາມແຍກ)
+ */
 export const getMyApprovals = async (req: Request, res: Response) => {
   try {
     const who = await approverOf(req);
@@ -276,9 +295,9 @@ export const getMyApprovals = async (req: Request, res: Response) => {
           ? await CHAINS[kind].count(who.chain)
           : kind === "team"
           ? await LeaveRequest.count({ where: { lead_id: who.me, status: PENDING, lead_status: LEAD_WAITING } })
-          : await runInBranches(who.branches, () => modelOf(kind).count({ where: { status: PENDING, employee_id: { [Op.ne]: who.me }, ...(kind === "leave" ? notWaitingLead : {}) } })),
+          : await runInBranches(who.branches, () => modelOf(kind).count({ where: { status: waitingOf(kind), employee_id: { [Op.ne]: who.me }, ...(kind === "leave" ? notWaitingLead : {}) } })),
     ])));
-    res.status(200).json({ rights: who.rights, pending });
+    res.status(200).json({ rights: who.rights, pending, budget: await myBudgetMenu(who.me) });
   } catch (error) {
     sendError(res, error, "Error getting my approvals");
   }
@@ -307,16 +326,16 @@ export const getMyApprovalList = async (req: Request<{ kind: string }>, res: Res
     }
     const model = modelOf(kind);
     const leaveLike = kind === "leave" || kind === "team";
-    const include = [personInclude, ...(leaveLike ? [{ model: LeaveType, as: "type", attributes: ["name"] }, leaveFileInclude, leadInclude] : [])];
+    const include = [personInclude, ...(leaveLike ? [{ model: LeaveType, as: "type", attributes: ["name"] }, leaveFileInclude, leadInclude] : []), ...(kind === "budget" ? partsInclude : [])];
     const notMine = { employee_id: { [Op.ne]: who.me } };
     const since = moment().subtract(HISTORY_DAYS, "days").toDate();
     // ລາພັກລູກທີມ: ລໍຕົນ / ທີ່ຕົນຕັດສິນແລ້ວໃນ 30 ມື້; ລາພັກ (HR): ທຸກຄຳຂໍ (ທີ່ລໍຫົວໜ້າທີມ = locked)
     const pendingWhere = kind === "team"
       ? { lead_id: who.me, status: PENDING, lead_status: LEAD_WAITING }
-      : { ...notMine, status: PENDING };
+      : { ...notMine, status: waitingOf(kind) };
     const recentWhere = kind === "team"
       ? { lead_id: who.me, lead_status: { [Op.in]: [LEAD_APPROVED, LEAD_REJECTED] }, lead_at: { [Op.gte]: since } }
-      : { ...notMine, status: { [Op.ne]: PENDING }, updatedAt: { [Op.gte]: since } };
+      : { ...notMine, status: decidedOf(kind), updatedAt: { [Op.gte]: since } };
     const [pending, recent] = await runInBranches(kind === "team" ? null : who.branches, () => Promise.all([
       model.findAll({ where: pendingWhere, include, order: [["createdAt", "ASC"], ["_uuid", "ASC"]] }),
       model.findAll({
@@ -332,21 +351,23 @@ export const getMyApprovalList = async (req: Request<{ kind: string }>, res: Res
   }
 };
 
-const HANDLERS: Record<SimpleKind, { approve: (req: any, res: Response) => Promise<unknown>; reject: (req: any, res: Response) => Promise<unknown> }> = {
+type Handler = (req: any, res: Response) => Promise<unknown>;
+const HANDLERS: Record<SimpleKind, { approve: Handler; reject: Handler; return?: Handler }> = {
   leave: { approve: approveLeave, reject: rejectLeave },
   correction: { approve: approveCorrection, reject: rejectCorrection },
   advance: { approve: approveAdvance, reject: rejectAdvance },
   movement: { approve: approveMovement, reject: rejectMovement },
   resign: { approve: approveResignation, reject: rejectResignation },
   asset: { approve: approveAssetRequest, reject: rejectAssetRequest },
+  budget: { approve: approveBudgetRequest, reject: rejectBudgetRequest, return: returnBudgetRequest },
 };
 
-/** PUT /approve/me/:kind/:id/:action (approve | reject) { note? } — ຂັ້ນຕອນດຽວກັບເວັບ; app ສົ່ງແຕ່ໝາຍເຫດ (ປະເພດ / ຈຳນວນເງິນ ຕາມຄຳຂໍ) */
+/** PUT /approve/me/:kind/:id/:action (approve | reject | return ສະເພາະສະເໜີງົບ) { note? } — ຂັ້ນຕອນດຽວກັບເວັບ; app ສົ່ງແຕ່ໝາຍເຫດ (ປະເພດ / ຈຳນວນເງິນ ຕາມຄຳຂໍ) */
 export const decideMyApproval = async (req: Request<{ kind: string; id: string; action: string }>, res: Response) => {
   try {
     const kind = req.params.kind as Kind;
-    const action = req.params.action as "approve" | "reject";
-    if (!KINDS.includes(kind) || !["approve", "reject"].includes(action)) {
+    const action = req.params.action as "approve" | "reject" | "return";
+    if (!KINDS.includes(kind) || !(["approve", "reject"].includes(action) || (action === "return" && kind === "budget"))) {
       res.status(404).json({ message: "ບໍ່ພົບຄຳສັ່ງ" });
       return;
     }
@@ -401,7 +422,7 @@ export const decideMyApproval = async (req: Request<{ kind: string; id: string; 
     // ລາພັກທີ່ລໍຂ້ອຍເປັນຫົວໜ້າທີມ = ຜ່ານທັງສອງຂັ້ນ (ລໍຫົວໜ້າຄົນອື່ນ = ຍັງບລັອກ)
     (req as any).leadSelf = who.me;
     req.body = { note: req.body?.note };
-    await HANDLERS[kind as SimpleKind][action](req, res);
+    await HANDLERS[kind as SimpleKind][action]!(req, res);
   } catch (error) {
     sendError(res, error, "Error deciding approval");
   }

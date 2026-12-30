@@ -36,7 +36,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.rebuildFromDocuments = exports.postAccountOpening = exports.accountOpeningId = exports.postAdvanceRepayment = exports.postAdvance = exports.postPayroll = exports.PAYROLL_BOOKED_SQL = exports.payrollCycleEnd = exports.postTransfer = exports.postExpense = exports.postIncome = exports.treasurySide = void 0;
+exports.rebuildFromDocuments = exports.postAccountOpening = exports.accountOpeningId = exports.postBudgetSettle = exports.postBudgetPay = exports.postAdvanceRepayment = exports.postAdvance = exports.postPayroll = exports.PAYROLL_BOOKED_SQL = exports.payrollCycleEnd = exports.postTransfer = exports.postExpense = exports.postIncome = exports.treasurySide = void 0;
 const sequelize_1 = require("sequelize");
 const moment_1 = __importDefault(require("moment"));
 const incomeModel_1 = __importDefault(require("../../models/incomeModel"));
@@ -45,6 +45,7 @@ const transferMoney_1 = __importDefault(require("../../models/transferMoney"));
 const payroll_1 = __importDefault(require("../../models/payroll"));
 const salaryAdvance_1 = __importDefault(require("../../models/salaryAdvance"));
 const salaryAdvanceRepayment_1 = __importStar(require("../../models/salaryAdvanceRepayment"));
+const budgetRequest_1 = require("../../models/budgetRequest");
 const treasuryAcount_1 = __importDefault(require("../../models/treasuryAcount"));
 const typeTreasury_1 = __importDefault(require("../../models/typeTreasury"));
 const journalEntry_1 = __importDefault(require("../../models/journalEntry"));
@@ -64,6 +65,9 @@ const glCore_1 = require("./glCore");
  *             (ໜີ້ ເງິນເດືອນຄ້າງຈ່າຍ / ມີ ເງິນສົດ/ທະນາຄານ) — ເບິ່ງ postPayroll
  * - ADVANCE:  ໜີ້ ເງິນລ່ວງໜ້າພະນັກງານ / ມີ ເງິນສົດ/ທະນາຄານ (ຈ່າຍເງິນເບີກ)
  * - ADVANCE_REPAY: ໜີ້ ເງິນສົດ/ທະນາຄານ / ມີ ເງິນລ່ວງໜ້າພະນັກງານ (ຮັບຄືນເງິນເບີກເປັນເງິນສົດ)
+ * - BUDGET_PAY: ໜີ້ ເງິນລ່ວງໜ້າພະນັກງານ / ມີ ເງິນສົດ/ທະນາຄານ (ມອບເງິນຕາມໃບສະເໜີງົບ ໃຫ້ຜູ້ສະເໜີ)
+ * - BUDGET_SETTLE: ໜີ້ ລາຍຈ່າຍ (ໃຊ້ຈິງ) + ໜີ້ ເງິນ (ເຫຼືອຄືນ) / ມີ ເງິນລ່ວງໜ້າ (ທີ່ມອບ) + ມີ ເງິນ (ຈ່າຍເພີ່ມສ່ວນເກີນ)
+ *             ຈ່າຍໃຫ້ຮ້ານໂດຍກົງ = EXPENSE ທຳມະດາ
  * ຍອດຍົກມາຕົ້ນປີ (tbl_opening_balance): ບັນຊີທີ່ເລີ່ມໃຊ້ໃນປີນັ້ນ = ລົງເປັນ OPENING; ບັນຊີທີ່ໃຊ້ມາກ່ອນ = ພາບຖ່າຍ ບໍ່ລົງບັນຊີ
  *   (ລົງແລ້ວຈະນັບຊ້ຳ) — ເບິ່ງ openingBalanceController.startsOf
  * ທຸກຟັງຊັນບໍ່ເຮັດຫຍັງ ຖ້າຍັງບໍ່ໄດ້ສ້າງຕາຕະລາງ (glReady)
@@ -191,7 +195,7 @@ const roleOrNull = async (role, t) => {
  * ແຖວ FX ທີ່ເຮັດໃຫ້ໜີ້ = ມີ ເປັນກີບ (ຄືກັບ glCore.buildLines ແປງແຕ່ລະແຖວ): ເສດປັດຂອງອາກອນ / ປກສ ທີ່ຄິດເປັນກີບແລ້ວແປງເປັນສະກຸນເງິນເດືອນ
  * ແລະ ສ່ວນຕ່າງອັດຕາລະຫວ່າງວັນລົງລາຍຈ່າຍ (ອັດຕາຂອງໃບ) ກັບວັນທີຈ່າຍ (ອັດຕາຂອງບັນຊີເງິນ) → ກຳໄລ / ຂາດທຶນອັດຕາແລກປ່ຽນ
  */
-const fxBalanced = async (lines, t) => {
+const fxBalanced = async (lines, t, what = "ເງິນເດືອນ") => {
     const live = lines.filter((l) => (0, glCore_1.round2)(l.amount) !== 0);
     // ໜີ້ − ມີ ເປັນກີບ; ຍອດຕິດລົບ = ສະຫຼັບຝັ່ງ (ຄືກັບ buildLines)
     const diff = (0, glCore_1.round2)(live.reduce((n, l) => {
@@ -203,8 +207,8 @@ const fxBalanced = async (lines, t) => {
     return [
         ...live,
         diff > 0
-            ? { accountId: await (0, glCore_1.roleAccountId)("FX_GAIN", t), side: glCore_1.CREDIT, amount: diff, description: "ສ່ວນຕ່າງອັດຕາແລກປ່ຽນ — ເງິນເດືອນ" }
-            : { accountId: await (0, glCore_1.roleAccountId)("FX_LOSS", t), side: glCore_1.DEBIT, amount: -diff, description: "ສ່ວນຕ່າງອັດຕາແລກປ່ຽນ — ເງິນເດືອນ" },
+            ? { accountId: await (0, glCore_1.roleAccountId)("FX_GAIN", t), side: glCore_1.CREDIT, amount: diff, description: `ສ່ວນຕ່າງອັດຕາແລກປ່ຽນ — ${what}` }
+            : { accountId: await (0, glCore_1.roleAccountId)("FX_LOSS", t), side: glCore_1.DEBIT, amount: -diff, description: `ສ່ວນຕ່າງອັດຕາແລກປ່ຽນ — ${what}` },
     ];
 };
 /**
@@ -309,6 +313,53 @@ const postAdvanceRepayment = async (row, reference, t, actorId) => {
     }, t);
 };
 exports.postAdvanceRepayment = postAdvanceRepayment;
+/** ມອບເງິນຕາມໃບສະເໜີງົບໃຫ້ຜູ້ສະເໜີ — ຍັງບໍ່ແມ່ນລາຍຈ່າຍ ຈົນກວ່າຈະສະຫຼຸບ */
+const postBudgetPay = async (row, t, actorId) => {
+    if (!(await (0, glCore_1.glReady)(t)))
+        return null;
+    const amount = (0, glCore_1.round2)(Number(row.paid_amount) || 0);
+    const cash = await (0, exports.treasurySide)(Number(row.account_id), row.pay_date, t);
+    return (0, glCore_1.postSource)({
+        date: row.pay_date, sourceType: "BUDGET_PAY", sourceId: row._uuid, reference: row.number, description: row.title,
+        lines: [
+            { accountId: await (0, glCore_1.roleAccountId)("EMPLOYEE_ADVANCE", t), side: glCore_1.DEBIT, amount, ...(await advanceSide(cash)) },
+            { accountId: cash.accountId, side: glCore_1.CREDIT, amount, currencyId: cash.currencyId, rate: cash.rate, treasuryAccountId: Number(row.account_id) },
+        ],
+        actorId,
+    }, t);
+};
+exports.postBudgetPay = postBudgetPay;
+/**
+ * ບັນຊີຢືນຢັນການສະຫຼຸບງົບ: ລາຍຈ່າຍ = ໃຊ້ຈິງ, ເງິນເຫຼືອເຂົ້າ / ຈ່າຍເພີ່ມອອກ confirm_account_id, ລ້າງເງິນລ່ວງໜ້າດ້ວຍອັດຕາຕອນຈ່າຍ
+ * (pay_rate) — ສະກຸນຕ່າງປະເທດ ອັດຕາປ່ຽນລະຫວ່າງນັ້ນ = ກຳໄລ / ຂາດທຶນອັດຕາແລກປ່ຽນ
+ */
+const postBudgetSettle = async (row, t, actorId) => {
+    if (!(await (0, glCore_1.glReady)(t)))
+        return null;
+    const date = row.confirm_date;
+    const paid = (0, glCore_1.round2)(Number(row.paid_amount) || 0);
+    const actual = (0, glCore_1.round2)(Number(row.actual) || 0);
+    const treasuryId = Number(row.confirm_account_id || row.account_id);
+    const cash = await (0, exports.treasurySide)(treasuryId, date, t);
+    const side = await advanceSide(cash);
+    const paidSide = "rate" in side && Number(row.pay_rate) > 0 ? { ...side, rate: Number(row.pay_rate) } : side;
+    const lines = [];
+    if (actual)
+        lines.push({ accountId: await entryAccountId(row.sub_category_id, 2, t), side: glCore_1.DEBIT, amount: actual, ...side });
+    const back = (0, glCore_1.round2)(paid - actual);
+    if (back) {
+        lines.push({
+            accountId: cash.accountId, side: back > 0 ? glCore_1.DEBIT : glCore_1.CREDIT, amount: Math.abs(back),
+            currencyId: cash.currencyId, rate: cash.rate, treasuryAccountId: treasuryId,
+        });
+    }
+    lines.push({ accountId: await (0, glCore_1.roleAccountId)("EMPLOYEE_ADVANCE", t), side: glCore_1.CREDIT, amount: paid, ...paidSide });
+    return (0, glCore_1.postSource)({
+        date, sourceType: "BUDGET_SETTLE", sourceId: row._uuid, reference: row.number, description: `ສະຫຼຸບງົບ — ${row.title}`.slice(0, 255),
+        lines: "rate" in side ? await fxBalanced(lines, t, "ສະຫຼຸບງົບ") : lines, actorId,
+    }, t);
+};
+exports.postBudgetSettle = postBudgetSettle;
 /** source_id ຂອງໃບຍອດເລີ່ມຕົ້ນຂອງບັນຊີເງິນຄັງ */
 const accountOpeningId = (treasuryId) => `TA-${treasuryId}`;
 exports.accountOpeningId = accountOpeningId;
@@ -417,6 +468,15 @@ const rebuildFromDocuments = async (actorId) => {
     const repayments = await salaryAdvanceRepayment_1.default.findAll({ where: { kind: 2, status: salaryAdvanceRepayment_1.REPAY_CONFIRMED, ...fromAccount }, order: [["_uuid", "ASC"]] });
     for (const row of repayments)
         await run("ADVANCE_REPAY", row._uuid, `ADVANCE_REPAY #${row._uuid}`, (t) => (0, exports.postAdvanceRepayment)(row, null, t, actorId));
+    // ໃບສະເໜີງົບທີ່ມອບເງິນໃຫ້ຜູ້ສະເໜີ (ຈ່າຍໃຫ້ຮ້ານ = ລາຍຈ່າຍທຳມະດາ ລົງແລ້ວຂ້າງເທິງ)
+    const budgets = await budgetRequest_1.BudgetRequest.findAll({
+        where: { pay_mode: budgetRequest_1.PAY_TO_REQUESTER, status: [budgetRequest_1.BR_PAID, budgetRequest_1.BR_SETTLING, budgetRequest_1.BR_OVER, budgetRequest_1.BR_DONE], ...fromAccount }, order: [["_uuid", "ASC"]],
+    });
+    for (const row of budgets) {
+        await run("BUDGET_PAY", row._uuid, row.number ?? `BUDGET_PAY #${row._uuid}`, (t) => (0, exports.postBudgetPay)(row, t, actorId));
+        if (Number(row.status) === budgetRequest_1.BR_DONE)
+            await run("BUDGET_SETTLE", row._uuid, row.number ?? `BUDGET_SETTLE #${row._uuid}`, (t) => (0, exports.postBudgetSettle)(row, t, actorId));
+    }
     // ສຸດທ້າຍ: ຍອດເລີ່ມຕົ້ນຂອງແຕ່ລະບັນຊີເງິນຄັງ ໃຫ້ຍອດໃນສະໝຸດບັນຊີກົງກັບຍອດປັດຈຸບັນ (ຄິດໃໝ່ທຸກເທື່ອ)
     const accounts = await treasuryAcount_1.default.findAll({ order: [["_uuid", "ASC"]] });
     for (const account of accounts) {

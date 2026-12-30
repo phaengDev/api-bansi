@@ -39,6 +39,8 @@ import { branchNamer } from "./branchView";
 import { selfEmployee, selfEmployeeId } from "./attendanceController";
 import { ATT_MODES, ATT_NORMAL } from "./workCalendar";
 import { advanceBalanceOf, closeAdvancesOfResigned } from "./advanceController";
+import { closeBudgetsOfResigned } from "./budgetRequestController";
+import { BudgetRequest } from "../../models/budgetRequest";
 import { syncDraftPayrolls } from "./payrollController";
 import { employeePayFx, payFxOfCompany, payrollSetting } from "./payrollRules";
 import { currencyKeys, fxJson, type PayFxOf } from "./payCurrency";
@@ -525,6 +527,7 @@ export const closeAccountIfResigned = async (employeeId: number, status: unknown
   await LeaveRequest.update(closed, pending);
   await AttendanceRequest.update(closed, pending);
   await closeAdvancesOfResigned(employeeId);
+  await closeBudgetsOfResigned(employeeId);
 };
 
 /** POST /employee/create (multipart, ຮູບ field "profile") — emp_code ບໍ່ປ້ອນ = ອອກເລກໃຫ້ */
@@ -653,7 +656,7 @@ export const deleteEmployee = async (req: Request<{ id: string }>, res: Response
     }
     // ມີປະຫວັດແລ້ວ ຫ້າມລຶບ — ບໍ່ດັ່ງນັ້ນເງິນເດືອນ / ການເຂົ້າວຽກ / ເງິນເບີກ ຈະກາຍເປັນຂໍ້ມູນທີ່ບໍ່ມີເຈົ້າຂອງ
     const history = [
-      [Attendance, "ການເຂົ້າວຽກ"], [LeaveRequest, "ລາພັກ"], [AttendanceRequest, "ແຈ້ງລືມສະແກນ"], [Overtime, "OT"], [SalaryAdvance, "ເງິນເບີກ"],
+      [Attendance, "ການເຂົ້າວຽກ"], [LeaveRequest, "ລາພັກ"], [AttendanceRequest, "ແຈ້ງລືມສະແກນ"], [Overtime, "OT"], [SalaryAdvance, "ເງິນເບີກ"], [BudgetRequest, "ສະເໜີງົບ"],
     ] as const;
     const used: string[] = [];
     for (const [model, label] of history) {

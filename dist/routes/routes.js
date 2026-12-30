@@ -107,6 +107,8 @@ const resumeController_1 = require("../controllers/hr/resumeController");
 const correctionController_1 = require("../controllers/hr/correctionController");
 const hrHelpers_1 = require("../controllers/hr/hrHelpers");
 const advanceController_1 = require("../controllers/hr/advanceController");
+const budgetRequestController_1 = require("../controllers/hr/budgetRequestController");
+const budgetRequestMoney_1 = require("../controllers/hr/budgetRequestMoney");
 const approvalController_1 = require("../controllers/hr/approvalController");
 const hrSummaryController_1 = require("../controllers/hr/hrSummaryController");
 const companyDocumentController_1 = require("../controllers/hr/companyDocumentController");
@@ -162,6 +164,8 @@ router.post("/app-release/publish", appReleaseController_1.requireReleaseKey, ap
 router.get("/task/file/open/:token", taskController_1.openTaskFile);
 // ໃບລາທີ່ແນບກັບຄຳຂໍລາພັກ — ລິ້ງເຊັນຊົ່ວຄາວ (ອອກໂດຍ GET /leave/me/file/:id/link)
 router.get("/leave/file/open/:token", leaveController_1.openLeaveFile);
+// ໄຟລ໌ຂອງໃບສະເໜີງົບ — ລິ້ງເຊັນຊົ່ວຄາວ (ອອກໂດຍ GET /budget-request/me/file/:id/link)
+router.get("/budget-request/file/open/:token", budgetRequestController_1.openBudgetFile);
 // ໄຟລ໌ຂອງໃບສະເໜີລາຄາ (CRM) ທີ່ app ພະນັກງານເປີດ — ລິ້ງເຊັນຊົ່ວຄາວ (ອອກໂດຍ GET /crm/me/quote/:id/file)
 router.get("/crm/file/open/:token", crmAppController_1.openCrmFile);
 // ໄຟລ໌ໃນແຊັດ — ລິ້ງເຊັນຊົ່ວຄາວ (ອອກໂດຍ GET /chat/me/file/:id/link)
@@ -932,6 +936,36 @@ router.post("/advance/repay/:id", salaryAccess_1.requireSalaryAccess, (0, permis
 router.post("/advance/repayment/fetch", accountingAccess_1.requireSalaryOrAccounting, accountingDesk_1.getAdvanceRepayments);
 router.delete("/advance/repayment/:id", accountingAccess_1.requireSalaryOrAccounting, (0, permission_1.requirePermission)("deletes"), advanceController_1.deleteAdvanceRepayment);
 router.get("/advance/:id", accountingAccess_1.requireSalaryOrAccounting, (0, permission_1.requirePermission)("updates"), advanceController_1.getAdvance);
+// ================= ສະເໜີງົບ (ຈັດງານ / ຈັດຊື້) — ຫົວໜ້າສະເໜີ (app + ຂອງຂ້ອຍ), ປະທານອະນຸມັດ (approve_budget), ບັນຊີຈ່າຍ, ຫົວໜ້າສະຫຼຸບ
+router.get("/budget-request/me", budgetRequestController_1.getMyBudgetRequests);
+router.get("/budget-request/me/options", budgetRequestController_1.getMyBudgetOptions);
+router.get("/budget-request/me/file/:id", budgetRequestController_1.getMyBudgetFile);
+router.get("/budget-request/me/file/:id/link", budgetRequestController_1.getMyBudgetFileLink);
+router.post("/budget-request/me", planAccess_1.requireActivePlan, hrHelpers_1.budgetFileUpload, budgetRequestController_1.createMyBudgetRequest);
+router.put("/budget-request/me/:id/recall", planAccess_1.requireActivePlan, budgetRequestController_1.recallMyBudgetRequest);
+router.put("/budget-request/me/:id/cancel", planAccess_1.requireActivePlan, budgetRequestController_1.cancelMyBudgetRequest);
+router.put("/budget-request/me/:id/settle", planAccess_1.requireActivePlan, hrHelpers_1.budgetFileUpload, budgetRequestController_1.settleMyBudgetRequest);
+router.get("/budget-request/me/:id", budgetRequestController_1.getMyBudgetRequest);
+router.put("/budget-request/me/:id", planAccess_1.requireActivePlan, hrHelpers_1.budgetFileUpload, budgetRequestController_1.updateMyBudgetRequest);
+router.delete("/budget-request/me/:id", planAccess_1.requireActivePlan, budgetRequestController_1.deleteMyBudgetRequest);
+// HR / ບັນຊີ / ຜູ້ອະນຸມັດ (ໃຜເປີດໄດ້ ກວດໃນ controller)
+const budgetMenu = (0, menuAccess_1.requireMenu)("/hr/budget-requests", "ທ່ານບໍ່ມີສິດເຂົ້າເມນູ ສະເໜີງົບ");
+router.post("/budget-request/fetch", branchAccess_1.inChosenBranch, budgetRequestController_1.getBudgetRequests);
+router.get("/budget-request/file/download/:id", budgetRequestController_1.downloadBudgetFile);
+router.get("/budget-request/setting", budgetMenu, budgetRequestController_1.getBudgetSetting);
+router.put("/budget-request/setting", budgetMenu, (0, permission_1.requirePermission)("updates"), budgetRequestController_1.saveBudgetSetting);
+router.put("/budget-request/approve/:id", planAccess_1.requireActivePlan, auditRoutes_1.AUDIT.budgetDecide, budgetRequestController_1.approveBudgetRequest);
+router.put("/budget-request/reject/:id", planAccess_1.requireActivePlan, auditRoutes_1.AUDIT.budgetDecide, budgetRequestController_1.rejectBudgetRequest);
+router.put("/budget-request/return/:id", planAccess_1.requireActivePlan, auditRoutes_1.AUDIT.budgetDecide, budgetRequestController_1.returnBudgetRequest);
+router.put("/budget-request/cancel/:id", budgetMenu, (0, permission_1.requirePermission)("updates"), auditRoutes_1.AUDIT.budgetCancel, budgetRequestController_1.cancelBudgetRequest);
+router.put("/budget-request/pay/:id", accountingAccess_1.requireBudgetPay, (0, permission_1.requirePermission)("updates"), auditRoutes_1.AUDIT.budgetPay, budgetRequestMoney_1.payBudgetRequest);
+router.put("/budget-request/unpay/:id", accountingAccess_1.requireBudgetPay, (0, permission_1.requirePermission)("updates"), auditRoutes_1.AUDIT.budgetUnpay, budgetRequestMoney_1.unpayBudgetRequest);
+router.put("/budget-request/settle/confirm/:id", accountingAccess_1.requireBudgetPay, (0, permission_1.requirePermission)("updates"), auditRoutes_1.AUDIT.budgetConfirm, budgetRequestMoney_1.confirmBudgetSettle);
+router.put("/budget-request/settle/return/:id", accountingAccess_1.requireBudgetPay, (0, permission_1.requirePermission)("updates"), budgetRequestMoney_1.returnBudgetSettle);
+router.put("/budget-request/settle/undo/:id", accountingAccess_1.requireBudgetPay, (0, permission_1.requirePermission)("updates"), auditRoutes_1.AUDIT.budgetUndo, budgetRequestMoney_1.undoBudgetSettle);
+// HR ສະຫຼຸບແທນຜູ້ສະເໜີ (ເຊັ່ນ ລາອອກແລ້ວ)
+router.put("/budget-request/settle/:id", budgetMenu, (0, permission_1.requirePermission)("updates"), hrHelpers_1.budgetFileUpload, budgetRequestController_1.settleBudgetFor);
+router.get("/budget-request/:id", budgetRequestController_1.getBudgetRequest);
 // ================= ມອບໝາຍວຽກ — HR ມອບໝາຍໃນເວັບ (ແຈ້ງເຕືອນເດັ້ງຂຶ້ນຈໍ), ພະນັກງານອັບເດດໃນ app
 router.get("/task/me", taskController_1.getMyTasks);
 router.put("/task/me/item/:id", taskController_1.updateMyTaskItem);

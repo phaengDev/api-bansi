@@ -74,6 +74,8 @@ const branchView_1 = require("./branchView");
 const attendanceController_1 = require("./attendanceController");
 const workCalendar_1 = require("./workCalendar");
 const advanceController_1 = require("./advanceController");
+const budgetRequestController_1 = require("./budgetRequestController");
+const budgetRequest_1 = require("../../models/budgetRequest");
 const payrollController_1 = require("./payrollController");
 const payrollRules_1 = require("./payrollRules");
 const payCurrency_1 = require("./payCurrency");
@@ -598,6 +600,7 @@ const closeAccountIfResigned = async (employeeId, status) => {
     await leaveRequest_1.default.update(closed, pending);
     await attendanceRequest_1.default.update(closed, pending);
     await (0, advanceController_1.closeAdvancesOfResigned)(employeeId);
+    await (0, budgetRequestController_1.closeBudgetsOfResigned)(employeeId);
 };
 exports.closeAccountIfResigned = closeAccountIfResigned;
 /** POST /employee/create (multipart, ຮູບ field "profile") — emp_code ບໍ່ປ້ອນ = ອອກເລກໃຫ້ */
@@ -731,7 +734,7 @@ const deleteEmployee = async (req, res) => {
         }
         // ມີປະຫວັດແລ້ວ ຫ້າມລຶບ — ບໍ່ດັ່ງນັ້ນເງິນເດືອນ / ການເຂົ້າວຽກ / ເງິນເບີກ ຈະກາຍເປັນຂໍ້ມູນທີ່ບໍ່ມີເຈົ້າຂອງ
         const history = [
-            [attendance_1.default, "ການເຂົ້າວຽກ"], [leaveRequest_1.default, "ລາພັກ"], [attendanceRequest_1.default, "ແຈ້ງລືມສະແກນ"], [overtime_1.default, "OT"], [salaryAdvance_1.default, "ເງິນເບີກ"],
+            [attendance_1.default, "ການເຂົ້າວຽກ"], [leaveRequest_1.default, "ລາພັກ"], [attendanceRequest_1.default, "ແຈ້ງລືມສະແກນ"], [overtime_1.default, "OT"], [salaryAdvance_1.default, "ເງິນເບີກ"], [budgetRequest_1.BudgetRequest, "ສະເໜີງົບ"],
         ];
         const used = [];
         for (const [model, label] of history) {

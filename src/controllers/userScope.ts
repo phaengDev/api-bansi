@@ -12,7 +12,7 @@ import { allowedMenusOf, readMenuAccess } from "./menuController";
  * ຕັ້ງລະຫັດບັນຊີທີ່ໃຫຍ່ກວ່າຕົນເອງ ແລ້ວເຂົ້າໃຊ້ແທນໄດ້. ຜູ້ດູແລລະບົບ (branch_scope NULL) ບໍ່ຜ່ານກົດນີ້
  */
 export const USER_FLAGS = ["creates", "updates", "deletes"] as const;
-export const USER_APPROVALS = ["approve_leave", "approve_correction", "approve_advance", "approve_movement", "approve_asset", "approve_overtime"] as const;
+export const USER_APPROVALS = ["approve_leave", "approve_correction", "approve_advance", "approve_movement", "approve_asset", "approve_overtime", "approve_budget"] as const;
 
 type Rights = Partial<Record<PermissionFlag, unknown> & Record<(typeof USER_APPROVALS)[number], unknown>> & {
   type_user?: unknown;

@@ -12,6 +12,7 @@ import { scheduleResignationFinish } from "./controllers/hr/resignationControlle
 import { scheduleCrmReminders } from "./controllers/crm/crmController";
 import { scheduleArApReminders } from "./controllers/bansi/arapReminder";
 import { scheduleMeetingReminders } from "./controllers/hr/meetingReminder";
+import { scheduleBudgetRequestReminders } from "./controllers/hr/budgetRequestReminder";
 import { networkInterfaces } from "os";
 
 const PORT = process.env.PORT || 8888;
@@ -84,6 +85,8 @@ async function startServer() {
     scheduleArApReminders();
     // ການປະຊຸມ: ເຕືອນຜູ້ເຂົ້າຮ່ວມ 1 ມື້ ແລະ 30 ນາທີ ກ່ອນເລີ່ມ (ເດັ້ງຂຶ້ນຈໍມືຖື)
     scheduleMeetingReminders();
+    // ສະເໜີງົບ: ໄດ້ຮັບເງິນແລ້ວ ຍັງບໍ່ສະຫຼຸບ
+    scheduleBudgetRequestReminders();
     app.listen(PORT, () => {
         console.log(`🚀 Server running at:`);
         console.log(`   Local:   http://localhost:${PORT}`);

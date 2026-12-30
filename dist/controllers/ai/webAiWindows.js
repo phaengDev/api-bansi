@@ -8,7 +8,7 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.WINDOW_DOCS = exports.windowOf = exports.AI_WINDOWS = void 0;
 exports.AI_WINDOWS = [
-    { id: "journal", path: "/account/journal", name: "ບັນທຶກບັນຊີປະຈຳວັນ", tabs: { overview: "ພາບລວມລາຍຮັບ-ລາຍຈ່າຍ", income: "ລາຍຮັບ", expense: "ລາຍຈ່າຍ", recurring: "ລາຍຈ່າຍປະຈຳ", salaryPay: "ຈ່າຍເງິນເດືອນ", advancePay: "ເງິນເບີກ / ຮັບຄືນ", generalEntry: "ບັນທຶກທົ່ວໄປ", journalBook: "ສະໝຸດລາຍວັນ", incomeReport: "ລາຍງານລາຍຮັບ", expenseReport: "ລາຍງານລາຍຈ່າຍ" } },
+    { id: "journal", path: "/account/journal", name: "ບັນທຶກບັນຊີປະຈຳວັນ", tabs: { overview: "ພາບລວມລາຍຮັບ-ລາຍຈ່າຍ", income: "ລາຍຮັບ", expense: "ລາຍຈ່າຍ", recurring: "ລາຍຈ່າຍປະຈຳ", salaryPay: "ຈ່າຍເງິນເດືອນ", advancePay: "ເງິນເບີກ / ຮັບຄືນ", budgetPay: "ສະເໜີງົບ (ຈ່າຍ / ກວດໃບບິນ)", generalEntry: "ບັນທຶກທົ່ວໄປ", journalBook: "ສະໝຸດລາຍວັນ", incomeReport: "ລາຍງານລາຍຮັບ", expenseReport: "ລາຍງານລາຍຈ່າຍ" } },
     { id: "chartOfAccounts", path: "/account/chart", name: "ຜັງບັນຊີ", rail: "chart", tabs: { chart: "ຜັງບັນຊີ", mapping: "ຜູກບັນຊີ", setup: "ການເປີດໃຊ້" } },
     { id: "generalLedger", path: "/account/ledger", name: "ປຶ້ມບັນຊີໃຫຍ່" },
     { id: "cashBank", path: "/account/cash-bank", name: "ເງິນສົດ ແລະ ທະນາຄານ" },
@@ -31,6 +31,7 @@ exports.AI_WINDOWS = [
     { id: "crmQuotes", path: "/crm/quotations", name: "ໃບສະເໜີລາຄາ" },
     { id: "employees", path: "/hr/employees", name: "ພະນັກງານ" },
     { id: "movements", path: "/hr/movements", name: "ການເຄື່ອນໄຫວພະນັກງານ" },
+    { id: "budgetRequests", path: "/hr/budget-requests", name: "ສະເໜີງົບ" },
     { id: "tasks", path: "/hr/tasks", name: "ມອບໝາຍວຽກ" },
     { id: "meetings", path: "/hr/meetings", name: "ການປະຊຸມ" },
     { id: "hr", path: "/hr", name: "ຕັ້ງຄ່າຂໍ້ມູນພື້ນຖານ", tabs: { users: "ຜູ້ໃຊ້ລະບົບ", appRelease: "ອັບເດດແອັບພະນັກງານ", auditLog: "ປະຫວັດການແກ້ໄຂ", company: "ຂໍ້ມູນບໍລິສັດ", branches: "ສາຂາ", shifts: "ກະເຮັດວຽກ", departments: "ພະແນກ", positions: "ຕຳແໜ່ງ", empOptions: "ຕົວເລືອກຂໍ້ມູນພະນັກງານ", skills: "ທັກສະ", orgChart: "ໂຄງຮ່າງການຈັດຕັ້ງ", currency: "ສະກຸນເງິນ ແລະ ອັດຕາແລກປ່ຽນ (ສະເພາະບໍລິສັດທີ່ບໍ່ມີໂມດູນບັນຊີ)", bankAccount: "ທະນາຄານ (ສະເພາະບໍລິສັດທີ່ບໍ່ມີໂມດູນບັນຊີ)", menuLock: "ລະຫັດຜ່ານເມນູ (ສະເພາະບໍລິສັດທີ່ບໍ່ມີໂມດູນບັນຊີ)" } },

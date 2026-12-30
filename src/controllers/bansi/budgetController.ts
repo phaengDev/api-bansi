@@ -5,23 +5,26 @@ import Budget from "../../models/budget";
 import BudgetMonth from "../../models/budgetMonth";
 import FiscalYear from "../../models/fiscalYear";
 import FinanceCategories from "../../models/typeIncomeModel";
-import Expenses, { NOT_LINKED } from "../../models/expenseModel";
+import Expenses, { COUNTS_IN_BUDGET } from "../../models/expenseModel";
 import FinanceSubCategory from "../../models/financeSubCategory";
 import TreasuryAccount from "../../models/treasuryAcount";
 import TypeTreasury from "../../models/typeTreasury";
 import Currency from "../../models/currencyModel";
 import Payroll from "../../models/payroll";
+import { BR_APPROVED, BR_OVER, BR_PAID, BR_SETTLING, BudgetRequest } from "../../models/budgetRequest";
 import { actorOf, decodeId, sendError, toDateOnly } from "./bansiHelpers";
 import { ACTIVE, todayLao } from "./journalHelpers";
 import { BASE_CURRENCY, isBaseCurrency, round2 } from "./glCore";
 import { currencyMap } from "../../queries/currencies";
 import { companyRates, rateIn } from "../../queries/exchangeRates";
 import { loadPayrollSettings } from "../hr/payrollRules";
+import { acrossBranches } from "../../utils/tenant";
 
 /**
  * ງົບປະມານລາຍຈ່າຍ — ຕັ້ງຕາມໝວດລາຍຈ່າຍ ຕໍ່ປີການເງິນ (ແບ່ງລາຍເດືອນໄດ້), ເປັນ LAK.
  * ຍອດໃຊ້ຈິງ = ຍອດຈ່າຍອອກແທ້ (balance_expense ລວມອາກອນ) ຂອງລາຍຈ່າຍທີ່ໃຊ້ງານ ຕາມວັນທີຈ່າຍ, ແປງເປັນ LAK
  * ດ້ວຍອັດຕາແລກປ່ຽນຂອງວັນນັ້ນ (ຄືກັບການລົງບັນຊີ GL) + ເງິນເດືອນທີ່ຈ່າຍແລ້ວ ໃນໝວດທີ່ຕັ້ງໄວ້ຢູ່ຕັ້ງຄ່າເງິນເດືອນ (budget_category_id).
+ * ຈອງໄວ້ (reserved) = ໃບສະເໜີງົບທີ່ອະນຸມັດແລ້ວ ແຕ່ຍັງບໍ່ທັນເປັນລາຍຈ່າຍ (reservedIn) — ຫັກອອກຈາກຍອດເຫຼືອ ບໍ່ໃຫ້ອະນຸມັດຊ້ຳເກີນງົບ.
  * ເກີນງົບ = ເຕືອນເທົ່ານັ້ນ ບໍ່ກັ້ນການບັນທຶກລາຍຈ່າຍ
  * (ຟອມລາຍຈ່າຍຖາມ POST /budget/check)
  */
@@ -112,7 +115,7 @@ const expensesIn = (fiscal: Fiscal, filter: { categoryId?: number; subId?: numbe
   Expenses.findAll({
     where: {
       status: ACTIVE,
-      ...NOT_LINKED,
+      ...COUNTS_IN_BUDGET,
       expense_date: { [Op.between]: [fiscal.start_date, fiscal.end_date] },
       ...(filter.subId ? { sub_category_id: filter.subId } : {}),
       ...(filter.excludeId && filter.excludeId > 0 ? { _uuid: { [Op.ne]: filter.excludeId } } : {}),
@@ -208,6 +211,50 @@ const addPayrollSpend = (byCategory: Map<number, Spend>, payroll: Awaited<Return
   return own;
 };
 
+/** ໃບສະເໜີງົບທີ່ອະນຸມັດແລ້ວ ແຕ່ລາຍຈ່າຍຍັງບໍ່ທັນບັນທຶກ */
+const HOLDS_BUDGET = [BR_APPROVED, BR_PAID, BR_SETTLING, BR_OVER];
+/** ຍອດທີ່ໃບສະເໜີງົບຈອງໄວ້: ສະຫຼຸບແລ້ວ = ໃຊ້ຈິງ, ໄດ້ຮັບເງິນແລ້ວ = ເງິນທີ່ຈ່າຍ, ຍັງບໍ່ຈ່າຍ = ທີ່ອະນຸມັດ */
+const heldOf = (row: any) => Number(
+  Number(row.status) === BR_SETTLING ? row.actual : [BR_PAID, BR_OVER].includes(Number(row.status)) ? row.paid_amount : row.amount,
+) || 0;
+
+/**
+ * ຍອດຈອງ (LAK) ຂອງໃບສະເໜີງົບໃນປີການເງິນ ຕາມວັນທີທີ່ຕ້ອງໃຊ້ເງິນ (ບໍ່ໃສ່ = ວັນທີ່ສົ່ງ) — ທຸກສາຂາ (ງົບເປັນຂອງທັງບໍລິສັດ).
+ * excludeId = ບໍ່ນັບໃບນີ້ (ໃບທີ່ກຳລັງພິຈາລະນາ / ກຳລັງຈ່າຍ)
+ */
+const reservedIn = async (fiscal: Fiscal, convert: Converter, excludeId?: number | null) => {
+  const rows = (await acrossBranches(() => BudgetRequest.findAll({
+    where: {
+      status: { [Op.in]: HOLDS_BUDGET },
+      sub_category_id: { [Op.ne]: null },
+      ...(excludeId ? { _uuid: { [Op.ne]: excludeId } } : {}),
+    },
+    attributes: ["_uuid", "status", "amount", "paid_amount", "actual", "currency_id", "sub_category_id", "needed_date", "submittedAt"],
+    raw: true,
+  }))) as any[];
+  const byCategory = new Map<number, Spend>();
+  const bySub = new Map<number, Spend>();
+  if (!rows.length) return { byCategory, bySub };
+  const subs = (await FinanceSubCategory.findAll({
+    where: { _uuid: [...new Set(rows.map((r) => Number(r.sub_category_id)))] }, attributes: ["_uuid", "category_id"], raw: true,
+  })) as any[];
+  const categoryOf = new Map(subs.map((s) => [Number(s._uuid), Number(s.category_id)]));
+  const put = (map: Map<number, Spend>, key: number, period: string, lak: number) => {
+    const item = map.get(key) ?? { total: 0, months: {}, count: 0 };
+    addSpend(item, period, lak);
+    map.set(key, item);
+  };
+  for (const row of rows) {
+    const date = row.needed_date ? String(row.needed_date) : moment(row.submittedAt ?? undefined).utcOffset(7 * 60).format("YYYY-MM-DD");
+    const lak = convert(heldOf(row), row.currency_id, date);
+    const categoryId = categoryOf.get(Number(row.sub_category_id));
+    if (!lak || !categoryId || date < fiscal.start_date || date > fiscal.end_date) continue;
+    put(byCategory, categoryId, date.slice(0, 7), lak);
+    put(bySub, Number(row.sub_category_id), date.slice(0, 7), lak);
+  }
+  return { byCategory, bySub };
+};
+
 const monthMap = (months: any[] = []): Record<string, number> =>
   Object.fromEntries(months.map((m) => [m.period, Number(m.amount) || 0]));
 
@@ -241,12 +288,14 @@ export const getBudgets = async (req: Request, res: Response) => {
       payrollsIn(fiscal),
     ]);
     const { byCategory, bySub, missingRate } = spendOf(expenses, convert);
+    const reserved = await reservedIn(fiscal, convert);
     const payrollSpend = addPayrollSpend(byCategory, payroll);
 
     const data = budgets.map((budget) => {
       const r: any = budget.get({ plain: true });
       const subId = Number(r.sub_category_id) || null;
       const spend = (subId ? bySub.get(subId) : byCategory.get(Number(r.category_id))) ?? NO_SPEND;
+      const held = (subId ? reserved.bySub.get(subId) : reserved.byCategory.get(Number(r.category_id))) ?? NO_SPEND;
       return {
         _uuid: r._uuid,
         fiscal_id: r.fiscal_id,
@@ -261,6 +310,9 @@ export const getBudgets = async (req: Request, res: Response) => {
         actual: spend.total,
         actual_months: spend.months,
         count: spend.count,
+        /** ໃບສະເໜີງົບທີ່ອະນຸມັດແລ້ວ ແຕ່ຍັງບໍ່ທັນເປັນລາຍຈ່າຍ */
+        reserved: held.total,
+        reserved_count: held.count,
       };
     }).sort(byCode);
 
@@ -504,10 +556,82 @@ export const getBudgetExpenses = async (req: Request, res: Response) => {
   }
 };
 
+type BudgetQuestion = {
+  categoryId: number;
+  subId: number | null;
+  date: string;
+  /** ຍອດທີ່ຈະໃຊ້ ເປັນສະກຸນ currencyId (null = ກີບ) */
+  amount: number;
+  currencyId: number | null | undefined;
+  /** ລາຍຈ່າຍ / ໃບສະເໜີງົບ ທີ່ກຳລັງພິຈາລະນາ — ບໍ່ນັບຊ້ຳ */
+  excludeExpenseId?: number;
+  excludeRequestId?: number | null;
+};
+
 /**
- * POST /budget/check { category_id, sub_category_id?, expense_date?, acount_id_fk?, amount?, exclude_id? } — ສຳລັບຟອມລາຍຈ່າຍ:
- * ງົບຂອງປະເພດຍ່ອຍ (ຖ້າຕັ້ງແຍກ) ຫຼື ງົບທັງປະເພດ ໃນປີການເງິນທີ່ມີວັນທີຈ່າຍ, ຍອດໃຊ້ແລ້ວ ແລະ ຍອດເຫຼືອຫຼັງບັນທຶກລາຍຈ່າຍນີ້ (amount ເປັນສະກຸນຂອງ
- * ບັນຊີທີ່ຈ່າຍ → ແປງເປັນ LAK). exclude_id = ລາຍຈ່າຍທີ່ກຳລັງແກ້ໄຂ (ບໍ່ນັບຊ້ຳ). ບໍ່ມີງົບ = has_budget false
+ * ງົບຂອງປະເພດຍ່ອຍ (ຖ້າຕັ້ງແຍກ) ຫຼື ງົບທັງປະເພດ ໃນປີການເງິນທີ່ມີ date: ໃຊ້ແລ້ວ, ຈອງໄວ້ (ໃບສະເໜີງົບ) ແລະ ເຫຼືອຫຼັງໃຊ້ amount ນີ້ (LAK).
+ * ໃຊ້ໃນຟອມລາຍຈ່າຍ (POST /budget/check) ແລະ ຕອນປະທານພິຈາລະນາໃບສະເໜີງົບ. ບໍ່ມີງົບ = has_budget false
+ */
+export const budgetStateOf = async ({ categoryId, subId, date, amount, currencyId, excludeExpenseId, excludeRequestId }: BudgetQuestion) => {
+  const fiscal = (await FiscalYear.findOne({
+    where: { start_date: { [Op.lte]: date }, end_date: { [Op.gte]: date } },
+    raw: true,
+  })) as Fiscal | null;
+  const budgets: any[] = fiscal
+    ? await Budget.findAll({
+      where: { fiscal_id: fiscal._uuid, category_id: categoryId },
+      include: [{ model: BudgetMonth, as: "months" }, subInclude],
+    })
+    : [];
+  // ງົບຂອງປະເພດຍ່ອຍນີ້ກ່ອນ, ບໍ່ມີ → ງົບທັງປະເພດ
+  const budget: any = budgets.find((b) => subId && Number(b.sub_category_id) === subId) ?? budgets.find((b) => !b.sub_category_id) ?? null;
+  if (!fiscal || !budget) return { has_budget: false as const, fiscal_code: fiscal?.fiscal_code ?? null };
+
+  const budgetSub = Number(budget.sub_category_id) || undefined;
+  const [rows, convert, payroll] = await Promise.all([
+    expensesIn(fiscal, { categoryId, subId: budgetSub, excludeId: excludeExpenseId }),
+    lakConverter(),
+    budgetSub ? Promise.resolve({ categoryId: null, rows: [] as any[] }) : payrollsIn(fiscal, categoryId),
+  ]);
+  const { byCategory, missingRate } = spendOf(rows, convert);
+  addPayrollSpend(byCategory, payroll);
+  const spend = byCategory.get(categoryId) ?? NO_SPEND;
+  const held = await reservedIn(fiscal, convert, excludeRequestId);
+  const reserved = (budgetSub ? held.bySub.get(budgetSub) : held.byCategory.get(categoryId)) ?? NO_SPEND;
+
+  const amountLak = amount > 0 ? convert(amount, currencyId, date) : 0;
+  const adding = amountLak ?? 0;
+  const plain = budget.get({ plain: true });
+  const total = Number(plain.amount) || 0;
+  const period = date.slice(0, 7);
+  const monthBudget = monthMap(plain.months)[period] ?? 0;
+  const monthUsed = spend.months[period] ?? 0;
+  const monthReserved = reserved.months[period] ?? 0;
+  return {
+    has_budget: true as const,
+    budget_id: plain._uuid as number,
+    /** ງົບນີ້ເປັນຂອງປະເພດຍ່ອຍ (ຊື່) — null = ງົບທັງປະເພດ */
+    sub_name: (plain.sub?.name ?? null) as string | null,
+    fiscal_code: fiscal.fiscal_code,
+    period,
+    budget: total,
+    used: spend.total,
+    /** ໃບສະເໜີງົບອື່ນທີ່ອະນຸມັດແລ້ວ ຍັງບໍ່ທັນເປັນລາຍຈ່າຍ */
+    reserved: reserved.total,
+    amount_lak: amountLak,
+    after: round2(total - spend.total - reserved.total - adding),
+    month: Number(plain.is_monthly) === 1
+      ? { budget: monthBudget, used: monthUsed, reserved: monthReserved, after: round2(monthBudget - monthUsed - monthReserved - adding) }
+      : null,
+    missing_rate: missingRate,
+  };
+};
+export type BudgetState = Awaited<ReturnType<typeof budgetStateOf>>;
+
+/**
+ * POST /budget/check { category_id, sub_category_id?, expense_date?, acount_id_fk?, amount?, exclude_id?, budget_request_id? } —
+ * ສຳລັບຟອມລາຍຈ່າຍ (budgetStateOf): amount ເປັນສະກຸນຂອງບັນຊີທີ່ຈ່າຍ → ແປງເປັນ LAK. exclude_id = ລາຍຈ່າຍທີ່ກຳລັງແກ້ໄຂ,
+ * budget_request_id = ໃບສະເໜີງົບທີ່ກຳລັງຈ່າຍ (ຍອດຈອງຂອງມັນເອງບໍ່ນັບ)
  */
 export const checkBudget = async (req: Request, res: Response) => {
   try {
@@ -517,70 +641,20 @@ export const checkBudget = async (req: Request, res: Response) => {
       res.status(400).json({ message: "ກະລຸນາເລືອກປະເພດລາຍຈ່າຍ" });
       return;
     }
-    const date = toDateOnly(body.expense_date) ?? todayLao();
-    const fiscal = (await FiscalYear.findOne({
-      where: { start_date: { [Op.lte]: date }, end_date: { [Op.gte]: date } },
-      raw: true,
-    })) as Fiscal | null;
-    const subId = Number(body.sub_category_id) || null;
-    const budgets: any[] = fiscal
-      ? await Budget.findAll({
-        where: { fiscal_id: fiscal._uuid, category_id: categoryId },
-        include: [{ model: BudgetMonth, as: "months" }, subInclude],
-      })
-      : [];
-    // ງົບຂອງປະເພດຍ່ອຍນີ້ກ່ອນ, ບໍ່ມີ → ງົບທັງປະເພດ
-    const budget: any = budgets.find((b) => subId && Number(b.sub_category_id) === subId) ?? budgets.find((b) => !b.sub_category_id) ?? null;
-    if (!fiscal || !budget) {
-      res.status(200).json({ data: { has_budget: false, fiscal_code: fiscal?.fiscal_code ?? null } });
-      return;
-    }
-
-    const excludeId = Number(body.exclude_id);
-    const budgetSub = Number(budget.sub_category_id) || undefined;
-    const [rows, convert, payroll] = await Promise.all([
-      expensesIn(fiscal, { categoryId, subId: budgetSub, excludeId }),
-      lakConverter(),
-      budgetSub ? Promise.resolve({ categoryId: null, rows: [] as any[] }) : payrollsIn(fiscal, categoryId),
-    ]);
-    const { byCategory, missingRate } = spendOf(rows, convert);
-    addPayrollSpend(byCategory, payroll);
-    const spend = byCategory.get(categoryId) ?? NO_SPEND;
-
-    const amount = Number(body.amount) || 0;
-    let amountLak: number | null = 0;
-    if (amount > 0) {
-      const accountId = Number(body.acount_id_fk);
-      const account: any = accountId > 0
-        ? await TreasuryAccount.findByPk(accountId, { include: [{ model: TypeTreasury, as: "treasury", attributes: ["currencyId"] }] })
-        : null;
-      amountLak = convert(amount, account?.treasury?.currencyId, date);
-    }
-    const adding = amountLak ?? 0;
-    const plain = budget.get({ plain: true });
-    const total = Number(plain.amount) || 0;
-    const period = date.slice(0, 7);
-    const monthBudget = monthMap(plain.months)[period] ?? 0;
-    const monthUsed = spend.months[period] ?? 0;
-
-    res.status(200).json({
-      data: {
-        has_budget: true,
-        budget_id: plain._uuid,
-        /** ງົບນີ້ເປັນຂອງປະເພດຍ່ອຍ (ຊື່) — null = ງົບທັງປະເພດ */
-        sub_name: plain.sub?.name ?? null,
-        fiscal_code: fiscal.fiscal_code,
-        period,
-        budget: total,
-        used: spend.total,
-        amount_lak: amountLak,
-        after: round2(total - spend.total - adding),
-        month: Number(plain.is_monthly) === 1
-          ? { budget: monthBudget, used: monthUsed, after: round2(monthBudget - monthUsed - adding) }
-          : null,
-        missing_rate: missingRate,
-      },
+    const accountId = Number(body.acount_id_fk);
+    const account: any = accountId > 0
+      ? await TreasuryAccount.findByPk(accountId, { include: [{ model: TypeTreasury, as: "treasury", attributes: ["currencyId"] }] })
+      : null;
+    const data = await budgetStateOf({
+      categoryId,
+      subId: Number(body.sub_category_id) || null,
+      date: toDateOnly(body.expense_date) ?? todayLao(),
+      amount: Number(body.amount) || 0,
+      currencyId: account?.treasury?.currencyId,
+      excludeExpenseId: Number(body.exclude_id) || undefined,
+      excludeRequestId: Number(body.budget_request_id) || null,
     });
+    res.status(200).json({ data });
   } catch (error) {
     sendError(res, error, "Error checking budget");
   }

@@ -40,5 +40,11 @@ export const requireAccounting = guard(isAccounting, () => NOT_ACCOUNTING);
 /** ຈ່າຍ / ຍົກເລີກການຈ່າຍ ເງິນເດືອນ ແລະ ເງິນເບີກ (canHandlePay) */
 export const requirePayAccess = guard(canHandlePay, async () => ((await companyHasAccounting()) ? NOT_ACCOUNTING : NO_SALARY));
 
+/** ຈ່າຍ / ຢືນຢັນ ເງິນຂອງໃບສະເໜີງົບ: ຝ່າຍບັນຊີ; ບໍລິສັດບໍ່ມີໂມດູນບັນຊີ = HR (ເມນູສະເໜີງົບ) */
+export const requireBudgetPay = guard(
+  async (req) => ((await companyHasAccounting()) ? isAccounting(req) : hasMenu(req, "/hr/budget-requests")),
+  async () => ((await companyHasAccounting()) ? NOT_ACCOUNTING : "ທ່ານບໍ່ມີສິດເມນູ ສະເໜີງົບ"),
+);
+
 /** HR (ເມນູເງິນເດືອນ) ຫຼື ບັນຊີ — ຂໍ້ມູນທີ່ທັງສອງຝ່າຍໃຊ້ (ເຊັ່ນ ລາຍການຍ່ອຍລາຍຈ່າຍເງິນເດືອນຄັ້ງກ່ອນ ໃນຟອມຈ່າຍ) */
 export const requireSalaryOrAccounting = guard(async (req) => (await canSeeSalary(req)) || (await isAccounting(req)), () => NO_SALARY);

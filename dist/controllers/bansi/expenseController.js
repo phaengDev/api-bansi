@@ -54,6 +54,7 @@ const accountMovement_1 = require("./accountMovement");
 const journalHelpers_1 = require("./journalHelpers");
 const glCore_1 = require("./glCore");
 const glPosting_1 = require("./glPosting");
+const budgetRequestDirect_1 = require("../hr/budgetRequestDirect");
 /**
  * ລາຍຈ່າຍ — ຫົວ (tbl_expenses) + ລາຍການຍ່ອຍ (tbl_expense_items). ບັນທຶກແລ້ວເງິນອອກຈາກ "ຍອດໃຊ້ໄດ້" ຂອງບັນຊີທີ່ຈ່າຍທັນທີ
  * (ຍອດບໍ່ພໍ = ບັນທຶກບໍ່ໄດ້), ຍົກເລີກ (status 2) = ຄືນເງິນເຂົ້າບັນຊີ.
@@ -167,13 +168,11 @@ const nextExpenseNumber = async (t) => {
 /** ລາຍຈ່າຍທີ່ມາຈາກເອກະສານອື່ນ ແກ້ / ຍົກເລີກຢູ່ໜ້ານີ້ບໍ່ໄດ້ (ເງິນ ແລະ ບັນຊີຄູ່ເປັນຂອງເອກະສານນັ້ນ) */
 const lockedMessage = (row) => (row.payroll_id
     ? "ລາຍຈ່າຍນີ້ມາຈາກການຈ່າຍເງິນເດືອນ — ຍົກເລີກຢູ່ໜ້າເງິນເດືອນ"
-    : "ລາຍຈ່າຍນີ້ມາຈາກການນຳສົ່ງອາກອນ / ປກສ — ຍົກເລີກຢູ່ ປິດງວດບັນຊີ → ນຳສົ່ງອາກອນ");
-/**
- * ບັນທຶກເປັນລາຍຈ່າຍ ຄູ່ກັບເອກະສານທີ່ຈ່າຍເງິນແລ້ວ (ໃນ transaction ດຽວກັນ) — ໃບເງິນເດືອນ (ຍອດສຸດທິ) ຫຼື ການນຳສົ່ງອາກອນເງິນເດືອນ / ປກສ:
- * ບໍ່ຫັກເງິນ ແລະ ບໍ່ລົງບັນຊີຄູ່ຊ້ຳ (ເອກະສານນັ້ນເຮັດແລ້ວ). link = ເອກະສານຕົ້ນທາງ (ລຶບພ້ອມກັນຕອນຍົກເລີກ)
- */
+    : row.budget_settle_id
+        ? "ລາຍຈ່າຍນີ້ມາຈາກການສະຫຼຸບງົບ — ແກ້ / ຍົກເລີກຢູ່ໃບສະເໜີງົບ (ຍົກເລີກການຢືນຢັນ)"
+        : "ລາຍຈ່າຍນີ້ມາຈາກການນຳສົ່ງອາກອນ / ປກສ — ຍົກເລີກຢູ່ ປິດງວດບັນຊີ → ນຳສົ່ງອາກອນ");
 const recordLinkedExpense = async (input, t) => {
-    const amount = Math.round(input.amount);
+    const amount = input.items ? (0, glCore_1.round2)(input.amount) : Math.round(input.amount);
     const row = await expenseModel_1.default.create({
         number: await nextExpenseNumber(t),
         expense_date: input.date,
@@ -192,20 +191,12 @@ const recordLinkedExpense = async (input, t) => {
         createdbyid: input.actorId,
         ...input.link,
     }, { transaction: t });
-    await expenseItemModel_1.default.create({
-        expense_id: row.get("_uuid"),
-        line_no: 1,
-        item_name: input.itemName.slice(0, 255),
-        quantity: 1,
-        unit: null,
-        unit_price: amount,
-        discount: 0,
-        amount,
-    }, { transaction: t });
+    const items = input.items ?? [{ item_name: input.itemName.slice(0, 255), quantity: 1, unit: null, unit_price: amount, amount }];
+    await expenseItemModel_1.default.bulkCreate(items.map((item, index) => ({ ...item, expense_id: row.get("_uuid"), line_no: index + 1, discount: 0 })), { transaction: t });
     return row;
 };
 exports.recordLinkedExpense = recordLinkedExpense;
-/** ຍົກເລີກເອກະສານຕົ້ນທາງ (ການຈ່າຍເງິນເດືອນ / ການນຳສົ່ງອາກອນ) — ລຶບລາຍຈ່າຍທີ່ບັນທຶກຄູ່ໄວ້ (ບໍ່ມີເງິນ / ບັນຊີຄູ່ຂອງມັນເອງໃຫ້ຄືນ) */
+/** ຍົກເລີກເອກະສານຕົ້ນທາງ (ການຈ່າຍເງິນເດືອນ / ການນຳສົ່ງອາກອນ / ການຢືນຢັນສະຫຼຸບງົບ) — ລຶບລາຍຈ່າຍທີ່ບັນທຶກຄູ່ໄວ້ (ບໍ່ມີເງິນ / ບັນຊີຄູ່ຂອງມັນເອງໃຫ້ຄືນ) */
 const removeLinkedExpenses = async (link, t) => {
     const rows = await expenseModel_1.default.findAll({ where: link, attributes: ["_uuid"], transaction: t });
     if (!rows.length)
@@ -267,7 +258,8 @@ exports.getExpenses = getExpenses;
  * { expense_date?, sub_category_id (ປະເພດມາຈາກລາຍການຍ່ອຍ), expense_title? (ບໍ່ສົ່ງ = ຊື່ລາຍການຍ່ອຍ),
  *   payee_name?, bill_no?, acount_id_fk,
  *   items (JSON: [{ item_name, quantity, unit?, unit_price, discount? }]), tax_id? | (tax, calc_method)?,
- *   payee_bank_id?, payee_account_number?, partner_id?, description? }
+ *   payee_bank_id?, payee_account_number?, partner_id?, description?,
+ *   budget_request_id? (ຈ່າຍໃຫ້ຮ້ານຕາມໃບສະເໜີງົບທີ່ອະນຸມັດແລ້ວ — ບໍ່ເກີນຍອດທີ່ອະນຸມັດ) }
  * — pay_type ຄິດຈາກໝວດຂອງບັນຊີເອງ; ຍອດໃຊ້ໄດ້ຂອງບັນຊີຕ້ອງພໍກັບຍອດຈ່າຍ (ລວມອາກອນ)
  */
 const createExpense = async (req, res) => {
@@ -308,6 +300,11 @@ const createExpense = async (req, res) => {
         if ((Number(account.balance_treasury) || 0) < taxed.total) {
             return fail(400, "ຍອດເງິນທີ່ໃຊ້ໄດ້ຂອງບັນຊີບໍ່ພໍຈ່າຍ");
         }
+        // ຈ່າຍຕາມໃບສະເໜີງົບ: ໃບຕ້ອງລໍຈ່າຍຢູ່, ສະກຸນດຽວກັນ ແລະ ບໍ່ເກີນຍອດທີ່ອະນຸມັດ
+        const budgetId = Number(body.budget_request_id) || null;
+        const budget = budgetId ? await (0, budgetRequestDirect_1.lockBudgetToPay)(budgetId, account, taxed.total, t) : null;
+        if (budget && "error" in budget)
+            return fail(400, budget.error);
         const payType = (await (0, journalHelpers_1.isCashAccount)(account, t)) ? journalHelpers_1.CASH : journalHelpers_1.TRANSFER;
         const number = await nextExpenseNumber(t);
         const actor = Number((0, bansiHelpers_1.actorOf)(req));
@@ -330,6 +327,7 @@ const createExpense = async (req, res) => {
             file_doct: uploadedName(req) ?? null,
             // ບັນທຶກຈາກແມ່ແບບລາຍຈ່າຍປະຈຳ — ໃຊ້ບອກວ່າເດືອນນີ້ບັນທຶກແລ້ວ
             recurring_id: Number(body.recurring_id) > 0 ? Number(body.recurring_id) : null,
+            budget_request_id: budgetId,
             status: journalHelpers_1.ACTIVE,
             createdbyid: Number.isInteger(actor) ? actor : null,
         }, { transaction: t });
@@ -341,7 +339,9 @@ const createExpense = async (req, res) => {
         }, t);
         // ລົງບັນຊີຄູ່ (ໜີ້ ລາຍຈ່າຍ + ອາກອນ / ມີ ເງິນສົດ/ທະນາຄານ) — ບໍ່ສຳເລັດ = ບໍ່ບັນທຶກລາຍຈ່າຍ
         await (0, glPosting_1.postExpense)(row, t, Number.isInteger(actor) ? actor : null);
+        const announce = budget ? await (0, budgetRequestDirect_1.budgetPaidDirect)(budget.row, row, Number.isInteger(actor) ? actor : null, t) : null;
         await t.commit();
+        await announce?.();
         const saved = await findFull(expenseId);
         res.status(200).json({ message: "Successfully created expense", data: saved && present(saved) });
     }
@@ -383,6 +383,9 @@ const updateExpense = async (req, res) => {
             const picked = await (0, journalHelpers_1.resolveSubCategory)(body.sub_category_id, EXPENSE_KIND, { keepId: row.sub_category_id });
             if ("error" in picked)
                 return fail(400, picked.error);
+            // ບັນຊີຄູ່ຂອງການສະຫຼຸບງົບ ລົງຕາມລາຍການຍ່ອຍນີ້ແລ້ວ
+            if (row.budget_settle_id && picked.sub._uuid !== Number(row.sub_category_id))
+                return fail(400, lockedMessage(row));
             patch.sub_category_id = picked.sub._uuid;
             if (picked.sub._uuid !== Number(row.sub_category_id) && body.expense_title === undefined)
                 patch.expense_title = picked.sub.name;
@@ -468,6 +471,8 @@ const cancelExpense = async (req, res) => {
         // ກັບລາຍການໃບບັນທຶກບັນຊີຂອງລາຍຈ່າຍນີ້
         await (0, glCore_1.reverseSource)("EXPENSE", row._uuid, t, Number((0, bansiHelpers_1.actorOf)(req)) || null);
         await row.update({ status: journalHelpers_1.CANCELLED, updatedAt: new Date() }, { transaction: t });
+        if (row.budget_request_id)
+            await (0, budgetRequestDirect_1.reopenBudgetOfExpense)(row, Number((0, bansiHelpers_1.actorOf)(req)) || null, t);
         await t.commit();
         res.status(200).json({ message: "Successfully cancelled expense" });
     }

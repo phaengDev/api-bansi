@@ -21,6 +21,7 @@ exports.APPROVAL_FLAGS = {
     asset: "approve_asset",
     overtime: "approve_overtime",
     swap: "approve_overtime",
+    budget: "approve_budget",
 };
 /** ພະນັກງານທີ່ອະນຸມັດປະເພດນີ້ໄດ້ (ບັນຊີໃຊ້ງານຢູ່ + ພະນັກງານຍັງເຮັດວຽກ) — ຫົວໜ້າສາຂາ ສະເພາະຄຳຂໍຂອງສາຂາທີ່ຄຸມ (branchId ຂອງຜູ້ຂໍ) */
 const approverIds = async (kind, branchId) => {

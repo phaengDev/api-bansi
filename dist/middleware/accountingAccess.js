@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.requireSalaryOrAccounting = exports.requirePayAccess = exports.requireAccounting = exports.canHandlePay = exports.companyHasAccounting = exports.isAccounting = exports.ACCOUNTING_MENU_PATH = void 0;
+exports.requireSalaryOrAccounting = exports.requireBudgetPay = exports.requirePayAccess = exports.requireAccounting = exports.canHandlePay = exports.companyHasAccounting = exports.isAccounting = exports.ACCOUNTING_MENU_PATH = void 0;
 const menuController_1 = require("../controllers/menuController");
 const menuAccess_1 = require("./menuAccess");
 const salaryAccess_1 = require("./salaryAccess");
@@ -37,5 +37,7 @@ const guard = (allowed, message) => async (req, res, next) => {
 exports.requireAccounting = guard(exports.isAccounting, () => NOT_ACCOUNTING);
 /** ຈ່າຍ / ຍົກເລີກການຈ່າຍ ເງິນເດືອນ ແລະ ເງິນເບີກ (canHandlePay) */
 exports.requirePayAccess = guard(exports.canHandlePay, async () => ((await (0, exports.companyHasAccounting)()) ? NOT_ACCOUNTING : NO_SALARY));
+/** ຈ່າຍ / ຢືນຢັນ ເງິນຂອງໃບສະເໜີງົບ: ຝ່າຍບັນຊີ; ບໍລິສັດບໍ່ມີໂມດູນບັນຊີ = HR (ເມນູສະເໜີງົບ) */
+exports.requireBudgetPay = guard(async (req) => ((await (0, exports.companyHasAccounting)()) ? (0, exports.isAccounting)(req) : (0, menuAccess_1.hasMenu)(req, "/hr/budget-requests")), async () => ((await (0, exports.companyHasAccounting)()) ? NOT_ACCOUNTING : "ທ່ານບໍ່ມີສິດເມນູ ສະເໜີງົບ"));
 /** HR (ເມນູເງິນເດືອນ) ຫຼື ບັນຊີ — ຂໍ້ມູນທີ່ທັງສອງຝ່າຍໃຊ້ (ເຊັ່ນ ລາຍການຍ່ອຍລາຍຈ່າຍເງິນເດືອນຄັ້ງກ່ອນ ໃນຟອມຈ່າຍ) */
 exports.requireSalaryOrAccounting = guard(async (req) => (await (0, salaryAccess_1.canSeeSalary)(req)) || (await (0, exports.isAccounting)(req)), () => NO_SALARY);

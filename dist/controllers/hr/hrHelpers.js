@@ -3,7 +3,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.originalNameOf = exports.removeQuietly = exports.companyDocUpload = exports.COMPANY_DOC_DIR = exports.chatFileUpload = exports.CHAT_VOICE = exports.CHAT_IMAGE = exports.CHAT_FILE_DIR = exports.leaveFileUpload = exports.LEAVE_FILE_DIR = exports.meetingFileUpload = exports.MEETING_FILE_DIR = exports.taskFileUpload = exports.TASK_FILE_DIR = exports.creditDocUpload = exports.CREDIT_DOC_DIR = exports.documentUpload = exports.receiptUpload = exports.RECEIPT_DIR = exports.uniformPhotoUpload = exports.partnerLogoUpload = exports.companyLogoUpload = exports.profileUpload = exports.asJson = exports.storageIn = exports.MAX_FILE = exports.companyLogoUrl = exports.profileUrl = exports.districtInclude = exports.phoneDigits = exports.APP_PHONE = exports.DEFAULT_APP_PASSWORD = exports.DOCUMENT_DIR = exports.COMPANY_FOLDER = exports.PROFILE_FOLDER = void 0;
+exports.originalNameOf = exports.removeQuietly = exports.companyDocUpload = exports.COMPANY_DOC_DIR = exports.chatFileUpload = exports.CHAT_VOICE = exports.CHAT_IMAGE = exports.CHAT_FILE_DIR = exports.budgetFileUpload = exports.BUDGET_FILE_DIR = exports.MAX_BUDGET_FILES = exports.leaveFileUpload = exports.LEAVE_FILE_DIR = exports.meetingFileUpload = exports.MEETING_FILE_DIR = exports.taskFileUpload = exports.TASK_FILE_DIR = exports.creditDocUpload = exports.CREDIT_DOC_DIR = exports.documentUpload = exports.receiptUpload = exports.RECEIPT_DIR = exports.uniformPhotoUpload = exports.partnerLogoUpload = exports.companyLogoUpload = exports.profileUpload = exports.asJson = exports.storageIn = exports.MAX_FILE = exports.companyLogoUrl = exports.profileUrl = exports.districtInclude = exports.phoneDigits = exports.APP_PHONE = exports.DEFAULT_APP_PASSWORD = exports.DOCUMENT_DIR = exports.COMPANY_FOLDER = exports.PROFILE_FOLDER = void 0;
 const path_1 = __importDefault(require("path"));
 const fs_1 = __importDefault(require("fs"));
 const multer_1 = __importDefault(require("multer"));
@@ -77,12 +77,12 @@ exports.receiptUpload = (0, exports.asJson)((0, multer_1.default)({
     limits: { fileSize: exports.MAX_FILE },
     fileFilter: (_req, file, cb) => IMAGE_TYPES.test(file.originalname) ? cb(null, true) : cb(new Error("ຮູບຕ້ອງເປັນ JPG, PNG ຫຼື WEBP")),
 }).single("photo"));
-/** ເອກະສານສູງສຸດ 5 ໄຟລ໌ຕໍ່ເທື່ອ field "files" */
-const documentsIn = (dir, types, typesMessage) => (0, exports.asJson)((0, multer_1.default)({
+/** ເອກະສານຫຼາຍໄຟລ໌ຕໍ່ເທື່ອ field "files" (ປົກກະຕິບໍ່ເກີນ 5) */
+const documentsIn = (dir, types, typesMessage, max = 5) => (0, exports.asJson)((0, multer_1.default)({
     storage: (0, exports.storageIn)(dir),
-    limits: { fileSize: exports.MAX_FILE, files: 5 },
+    limits: { fileSize: exports.MAX_FILE, files: max },
     fileFilter: (_req, file, cb) => (types.test(file.originalname) ? cb(null, true) : cb(new Error(typesMessage))),
-}).array("files", 5));
+}).array("files", max));
 exports.documentUpload = documentsIn(exports.DOCUMENT_DIR, DOCUMENT_TYPES, "ອະນຸຍາດສະເພາະຮູບ, PDF, Word, Excel");
 /** ເອກະສານຂອງລະບົບສິນເຊື່ອ (ບັດ, ສຳມະໂນຄົວ, ສັນຍາທີ່ເຊັນ, ໃບຕາດິນ, ຮູບຫຼັກຊັບ) — ບໍ່ຢູ່ໃຕ້ /image */
 exports.CREDIT_DOC_DIR = path_1.default.join(__dirname, "..", "..", "private", "credit-docs");
@@ -97,6 +97,10 @@ exports.meetingFileUpload = documentsIn(exports.MEETING_FILE_DIR, /\.(jpe?g|png|
  *  multer ຂ້າມ request ທີ່ບໍ່ແມ່ນ multipart (app ລຸ້ນເກົ່າສົ່ງ JSON ໄດ້ຄືເກົ່າ) */
 exports.LEAVE_FILE_DIR = path_1.default.join(__dirname, "..", "..", "private", "leave-files");
 exports.leaveFileUpload = documentsIn(exports.LEAVE_FILE_DIR, /\.(jpe?g|png|webp|pdf)$/i, "ໃບລາຕ້ອງເປັນຮູບ (JPG, PNG, WEBP) ຫຼື PDF");
+/** ເອກະສານຂອງໃບສະເໜີງົບ (ໃບສະເໜີລາຄາ, ໃບບິນ) — ນອກ uploads; field "files" ໃບລະບໍ່ເກີນ 10 ໄຟລ໌ */
+exports.MAX_BUDGET_FILES = 10;
+exports.BUDGET_FILE_DIR = path_1.default.join(__dirname, "..", "..", "private", "budget-files");
+exports.budgetFileUpload = documentsIn(exports.BUDGET_FILE_DIR, DOCUMENT_TYPES, "ອະນຸຍາດສະເພາະຮູບ, PDF, Word, Excel", exports.MAX_BUDGET_FILES);
 /** ໄຟລ໌ໃນແຊັດ (ຮູບ, ຂໍ້ຄວາມສຽງ, ເອກະສານ) — 1 ໄຟລ໌ field "file", ນອກ uploads: ເປີດໄດ້ສະເພາະຄົນໃນຫ້ອງລົມ.
  *  ບໍ່ຮັບໄຟລ໌ທີ່ browser / ມືຖືແລ່ນໄດ້ (html, svg, apk, exe…) */
 exports.CHAT_FILE_DIR = path_1.default.join(__dirname, "..", "..", "private", "chat-files");
