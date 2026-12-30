@@ -70,7 +70,8 @@ const mineById = (id: number, me: number, t?: Transaction, include: any[] = []) 
   BudgetRequest.findOne({ where: { _uuid: id, employee_id: me }, include, transaction: t, ...(t ? { lock: t.LOCK.UPDATE } : {}) }));
 
 const myDetail = async (id: number, me: number) => {
-  const row = await mineById(id, me, undefined, partsInclude);
+  // ຂໍ້ມູນຜູ້ສະເໜີ ຕ້ອງມີໃນໃບພິມ
+  const row = await mineById(id, me, undefined, [...partsInclude, personInclude]);
   if (!row) return null;
   return { ...(await presentRequests([row]))[0], can: myActions(statusOf(row)), logs: await logsOf(id) };
 };

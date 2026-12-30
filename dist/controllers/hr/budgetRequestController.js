@@ -59,7 +59,8 @@ const selfOf = async (req) => {
 /** ໃບຂອງຂ້ອຍ (ທຸກສາຂາ — ຂອງຕົນເອງ) */
 const mineById = (id, me, t, include = []) => (0, tenant_1.acrossBranches)(() => budgetRequest_1.BudgetRequest.findOne({ where: { _uuid: id, employee_id: me }, include, transaction: t, ...(t ? { lock: t.LOCK.UPDATE } : {}) }));
 const myDetail = async (id, me) => {
-    const row = await mineById(id, me, undefined, budgetRequestKit_1.partsInclude);
+    // ຂໍ້ມູນຜູ້ສະເໜີ ຕ້ອງມີໃນໃບພິມ
+    const row = await mineById(id, me, undefined, [...budgetRequestKit_1.partsInclude, budgetRequestKit_1.personInclude]);
     if (!row)
         return null;
     return { ...(await (0, budgetRequestKit_1.presentRequests)([row]))[0], can: (0, budgetRequestKit_1.myActions)((0, budgetRequestKit_1.statusOf)(row)), logs: await (0, budgetRequestKit_1.logsOf)(id) };
